@@ -1,4 +1,4 @@
-# hidefhoops
+# Pixel Props
 
 A new Flutter project.
 
