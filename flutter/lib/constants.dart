@@ -1,0 +1,215 @@
+library Constants;
+
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:PixelProps/compat.dart';
+import 'package:flutter_blue_plus/flutter_blue_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Every text message received from the prop over Bluetooth. The main page's
+/// listener feeds this so other screens (e.g. Update prop) can react too.
+final StreamController<String> propMessages =
+    StreamController<String>.broadcast();
+
+const int VERSIONMAJOR=2;
+const int VERSIONMINOR=6;
+
+String? propvMa;
+String? propvMi;
+
+String propName="";
+
+const String FIRST_START="first_start";
+const String SUCCESS_MESSAGE=" You will be contacted by us very soon.";
+const String PATTERN_DIRECTORY ="proppatterns";
+const String LEDHOOP_WEBSITE="www.ledhoop.co.uk";
+const String COUNT_FILES=PATTERN_DIRECTORY+"/count_files.php";
+const String LIST_FILES=PATTERN_DIRECTORY+"/list_files.php";
+const String LIST_DIRS=PATTERN_DIRECTORY+"/count_hd_directories.php";
+
+const String HOOP_SPEED="100%";
+const String POI36_SPEED="65%";
+const String POI72_SPEED="80%";
+const String POI128_SPEED="85%";
+const String SWORD_SPEED="85%";
+
+
+String chipid_patterns_directory = "";
+String chipid_patterns_string = "";
+
+const String HTTP_HEADER="http://";
+
+const String MY_PATTERNS="My Patterns";
+const String PATTERNS_ON_HOOP="Patterns on Prop";
+const String RECENTLY_DOWNLOADED="Recently Downloaded";
+const String SEQUENCE_DIRECTORY="sequences";
+const String TMP_DIRECTORY="tmp";
+const int SHOW_MAX_NEW_PATTERNS=50;
+const double sequencefontsize=12;
+double brightness=5.0;
+
+
+String myApplicationDocumentsDirectory="";
+
+const int FILE_DELAY=100;
+const int FILE_COPY_DELAY=1000;
+const int FILE_SYSTEM=1144811;
+
+const int INITIAL_BLE_MTU =150;
+const int INITIAL_BLE_MTU_MAX_DATA=147;
+
+const int s10delay=500;
+int MTU=23;
+int ble_upload_packet_size=20;
+
+const double fullpower=4.1;
+const double lowpower=2.8;
+const int powerupdate=5;
+const int sequenceupdate=100;
+//const String SAMPLE_SEQUENCE_JSON='''[["afkrc","Rainbows/afkrc.bmp","2","5"],["firey","Psychedelics/firey.bmp","3","2"]]''';
+
+const String SAMPLE_SEQUENCE_JSON='''
+[
+["!Rainbow","Specials/Rainbow.bmp","3","5","100%"],  
+["!00fabricbl","Fabrics/fabricbl.bmp","10","5","100%"],
+["!Fade Out","Specials/Fade Out.bmp","10","5","100%"],
+["!01spiral","Fabrics/spiral.bmp","10","5","100%"],
+["!Flash RGB","Specials/Flash RGB.bmp","10","5","100%"],
+["!02mooncake","Fabrics/mooncake.bmp","10","5","100%"],
+["!03SM_sine","Motion/SM_sine.bmp","10","5","100%"],
+["!04a62","Fabrics/a62.bmp","10","5","100%"],
+["!05burst_blue_sun","Psychedelics/burst_blue_sun.bmp","10","5","100%"],
+["!Fade In","Specials/Fade In.bmp","10","5","100%"],
+["!06flake1","Pictures/flake1.bmp","10","5","100%"],
+["!07sacred_honeycomb_teal","Textures/sacred_honeycomb_teal.bmp","10","5","100%"],
+["!08zbears2","Pictures/zbears2.bmp","10","4","100%"],
+["!09chaser_sparkle","Chasers/chaser_sparkle.bmp","10","5","100%"],
+["!R Rotate","Specials/R Rotate.bmp","10","5","100%"],
+["!10science_rbw_waveform","Strobes/science_rbw_waveform.bmp","10","5","100%"],
+["!11greek_rainbow_01","Rainbows/greek_rainbow_01.bmp","10","5","100%"],
+["!Random","Specials/Random.bmp","10","5","100%"],
+["!12element_flames_blue_2","Strobes/element_flames_blue_2.bmp","10","5","100%"],
+["!13flower_of_life_rainbow_1","Rainbows/flower_of_life_rainbow_1.bmp","10","5","100%"],
+["!14arrow_blue_green","Rainbows/arrow_blue_green.bmp","10","5","100%"],
+["!15burst_flower_rbw","Pictures/burst_flower_rbw.bmp","10","5","100%"],
+["!16cretan_meander_rbw","Rainbows/cretan_meander_rbw.bmp","10","5","100%"],
+["!Sparkles","Specials/Sparkles.bmp","10","5","100%"],
+["!17element_lightning_sunset","Strobes/element_lightning_sunset.bmp","10","5","100%"],
+["!18snowfall","Motion/snowfall.bmp","10","5","100%"],
+["!19stars_grad_sunset_sparkle","Pictures/stars_grad_sunset_sparkle.bmp","10","5","100%"],
+["!No Light","Specials/No Light.bmp","2","5","100%"]
+]
+''';
+
+const String SAMPLE_SEQUENCE_FILENAME="sample_sequences";
+const String CURRENT_SEQUENCE="current_sequence";
+
+String defaultspeed="100%";
+
+const bool debug=true;
+const bool debug1=false;
+
+const String POWERATSTART="power_at_start";
+const String PROP_TYPE="prop_type";
+String prop_type="h";
+
+const String HOOPCHAR="h";
+const String POI36CHAR="3";
+const String POI72CHAR="7";
+const String POI128CHAR="1";
+const String SWORDCHAR="s";
+
+const int MAXSEQUENCELENGTH=5000;
+
+const String files_list_downloaded="files_list_downloaded";
+
+final alphanumeric = RegExp(r'^[a-zA-Z0-9]+$');
+final alphanumericspace = RegExp(r'^[a-zA-Z0-9 ]+$');
+
+bool sequence_changed=false;
+
+double screen_width=0;
+double screen_height=0;
+
+String multipropname="";
+String connect_to_prop="n";
+
+void pleaseconnect(BuildContext context)
+{
+  showDialog(
+        context: context,
+        builder: (BuildContext context) {
+          // return object of type Dialog
+          return AlertDialog(
+            title: new Text("Warning"),
+            content: new Text("No prop connected - please return to main page and connect."),
+            actions: <Widget>[
+              // usually buttons at the bottom of the dialog
+              new FlatButton(
+                child: new Text("ok"),
+                onPressed: () {
+                  print("Pressed ok");
+                  Navigator.of(context).pop();
+                  return false;
+                },
+              ),
+            ],
+          );
+      },
+    );
+}
+
+  Future<bool> sendData(String data, BluetoothCharacteristic? bleCharacteristic) async 
+  {
+    
+
+        List<int> send = [];
+  
+        for (int f=0;f<data.length;f++)
+        {
+          send.add(data.codeUnitAt(f));
+        }
+        await Future.delayed(Duration(milliseconds: 500));
+        await bleCharacteristic?.write(send);
+        
+
+        return true;
+
+  }
+
+    Future<String?> loadDataString(String nameKey) async {
+    SharedPreferences preferences = await SharedPreferences.getInstance();
+
+    await Future.delayed(Duration(milliseconds: 500));
+
+    return preferences.getString(nameKey);
+
+  }
+
+  Future<bool> saveDataString(String nameKey, String data) async {
+    SharedPreferences preferences = await SharedPreferences.getInstance();
+
+    return await preferences.setString(nameKey, data);
+  }
+
+
+  Future<int?> loadDataInt(String nameKey) async {
+    SharedPreferences preferences = await SharedPreferences.getInstance();
+
+    await Future.delayed(Duration(milliseconds: 500));
+
+    return preferences.getInt(nameKey);
+
+  }
+
+
+    Future<bool> saveDataInt(String nameKey, int inty) async {
+    SharedPreferences preferences = await SharedPreferences.getInstance();
+
+    await Future.delayed(Duration(milliseconds: 500));
+
+    return await preferences.setInt(nameKey, inty);
+
+  }
+
+

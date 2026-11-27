@@ -1,0 +1,2268 @@
+import 'package:flutter/material.dart';
+import 'package:PixelProps/app_theme.dart';
+import 'package:PixelProps/ui_kit.dart';
+import 'package:PixelProps/compat.dart';
+import 'package:flutter_blue_plus/flutter_blue_plus.dart';
+import 'package:PixelProps/appbar.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:image_picker/image_picker.dart';
+import 'dart:async';
+import 'dart:io';
+import 'package:path_provider/path_provider.dart';
+import 'dart:typed_data';
+import 'package:file_picker/file_picker.dart';
+import 'package:PixelProps/constants.dart' as Constants;
+import 'package:path/path.dart' as p;
+import 'package:flutter/services.dart';
+import 'package:network_info_plus/network_info_plus.dart';
+import 'package:permission_handler/permission_handler.dart';
+
+class UpdateHoop extends StatefulWidget {
+  //UpdateHoop({Key key, this.bleCharacteristic}) : super(key: key);
+  UpdateHoop(this.bleCharacteristic);
+
+  final BluetoothCharacteristic? bleCharacteristic;
+
+  @override
+  State<StatefulWidget> createState() {
+    //  device.discoverServices();
+
+    //  _asyncAction();
+    return new UpdateHoopState(this.bleCharacteristic);
+  }
+}
+
+class _LoginData {
+  String wifiname = '';
+  String wifipassword = '';
+}
+
+class UpdateHoopState extends State<UpdateHoop> {
+  BluetoothCharacteristic? bleCharacteristic;
+
+  UpdateHoopState(this.bleCharacteristic);
+
+  final TextEditingController routerController = TextEditingController();
+  final TextEditingController passWordController = TextEditingController();
+  final _formKey = GlobalKey<FormState>();
+  final alphanumeric = RegExp(r'^[a-zA-Z0-9]+$');
+  // WiFi names and passwords may contain spaces and normal keyboard symbols
+  // (e.g. "BT-Hub6", "Sky_1234"). The prop stores each in a 32-byte buffer
+  // (hoopSsid / hoopPassword in the firmware), so 31 characters max.
+  final wifiAllowed = RegExp(r'^[\x20-\x7E]+$');
+  static const int wifiMaxLength = 31;
+
+  /// Name of the WiFi network the phone is connected to, or null if Android
+  /// won't say (no location permission, location off, or not on WiFi).
+  Future<String?> _currentWifiName() async {
+    try {
+      final status = await Permission.locationWhenInUse.request();
+      if (!status.isGranted) return null;
+      String? name = await NetworkInfo().getWifiName();
+      if (name == null) return null;
+      // Android wraps the name in double quotes.
+      if (name.length >= 2 && name.startsWith('"') && name.endsWith('"')) {
+        name = name.substring(1, name.length - 1);
+      }
+      if (name.isEmpty || name == '<unknown ssid>') return null;
+      return name;
+    } catch (e) {
+      print("Could not read WiFi name: $e");
+      return null;
+    }
+  }
+
+  Future<void> _fillCurrentWifi({bool showMessage = false}) async {
+    final String? name = await _currentWifiName();
+    if (!mounted) return;
+    if (name != null) {
+      setState(() {
+        wifinamecontroller.text = name;
+        _data.wifiname = name;
+      });
+    } else if (showMessage) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text(
+              "Couldn't read the WiFi name - make sure the phone is on WiFi, "
+              "Location is switched on, and location permission is allowed.")));
+    }
+  }
+  _LoginData _data = new _LoginData();
+
+  Future<bool> _UpdateHoop() async {
+    await Future.delayed(Duration(milliseconds: 250));
+    //send.add('b'.toString().codeUnits[0]);
+    List<int> send = [];
+
+    send.add(0x77);
+    _data.wifiname.split('').forEach((ch) => send.add(ch.codeUnitAt(0)));
+    await bleCharacteristic?.write(send);
+
+    send = [];
+    send.add(0x70);
+    await Future.delayed(Duration(milliseconds: 250));
+    _data.wifipassword.split('').forEach((ch) => send.add(ch.codeUnitAt(0)));
+    await bleCharacteristic?.write(send);
+
+    await Future.delayed(Duration(milliseconds: 250));
+    bleCharacteristic?.write([0x75]);
+
+    return true;
+  }
+
+  Future<bool> saveDataString(String nameKey, String data) async {
+    SharedPreferences preferences = await SharedPreferences.getInstance();
+
+    return await preferences.setString(nameKey, data);
+  }
+
+  void loadDataString() async {
+    SharedPreferences preferences = await SharedPreferences.getInstance();
+
+    await Future.delayed(Duration(milliseconds: 1250));
+
+    _data.wifiname = preferences.getString("wifiname") ?? "";
+
+    print(_data.wifiname);
+
+    _data.wifipassword = preferences.getString("wifipassword") ?? "";
+
+    wifinamecontroller.text = _data.wifiname;
+    pwcontroller.text = _data.wifipassword;
+
+    // Prefer the network the phone is on right now.
+    await _fillCurrentWifi();
+  }
+
+  void submit() {
+    // First validate form.
+    if (this._formKey.currentState!.validate()) {
+      _formKey.currentState!.save(); // Save our form now.
+
+      print('Printing the login data.');
+      print('Email: ${_data.wifiname}');
+      print('Password: ${_data.wifipassword}');
+
+      saveDataString("wifiname", _data.wifiname.toString());
+      saveDataString("wifipassword", _data.wifipassword.toString());
+      _UpdateHoop();
+    }
+  }
+
+  void submitsave(BuildContext context) {
+    // First validate form.
+    if (this._formKey.currentState!.validate()) {
+      _formKey.currentState!.save(); // Save our form now.
+
+      print('Printing the login data.');
+      print('Email: ${_data.wifiname}');
+      print('Password: ${_data.wifipassword}');
+
+      saveDataString("wifiname", _data.wifiname.toString());
+      saveDataString("wifipassword", _data.wifipassword.toString());
+      _startUpdate();
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Update progress. The prop reports over Bluetooth:
+  //   {-ouS            download starting
+  //   {-ouP:K:T        P% done, K KB/s, about T seconds left
+  //   {-ouD            finished  -> app replies ^ok (prop repeats D until then)
+  //   {-ouF            failed
+  // ---------------------------------------------------------------------
+  _UpdateStage _stage = _UpdateStage.idle;
+  int _percent = 0;
+  int _kbPerSec = 0;
+  int _secondsLeft = 0;
+  StreamSubscription<String>? _propSub;
+  Timer? _noReplyTimer;
+
+  static const Duration _startTimeout = Duration(seconds: 60);
+  static const Duration _stallTimeout = Duration(seconds: 45);
+
+  Future<void> _startUpdate() async {
+    _propSub?.cancel();
+    _propSub = Constants.propMessages.stream.listen(_onPropMessage);
+    setState(() {
+      _stage = _UpdateStage.waiting;
+      _percent = 0;
+      _kbPerSec = 0;
+      _secondsLeft = 0;
+    });
+    _armTimer(_startTimeout);
+    await _UpdateHoop(); // sends WiFi name, password and the update command
+  }
+
+  void _armTimer(Duration d) {
+    _noReplyTimer?.cancel();
+    _noReplyTimer = Timer(d, () {
+      if (!mounted) return;
+      if (_stage == _UpdateStage.waiting ||
+          _stage == _UpdateStage.downloading) {
+        setState(() => _stage = _UpdateStage.noReply);
+      }
+    });
+  }
+
+  void _onPropMessage(String msg) {
+    if (!msg.startsWith("{-ou")) return;
+    final body = msg.substring(4).trim();
+    if (body.startsWith("S")) {
+      _armTimer(_stallTimeout);
+      setState(() => _stage = _UpdateStage.downloading);
+    } else if (body.startsWith("D")) {
+      // Acknowledge every D: the prop keeps sending it until it hears ^ok.
+      Constants.sendData("^ok", bleCharacteristic);
+      _noReplyTimer?.cancel();
+      if (_stage != _UpdateStage.done) {
+        setState(() {
+          _stage = _UpdateStage.done;
+          _percent = 100;
+          _secondsLeft = 0;
+        });
+      }
+    } else if (body.startsWith("F")) {
+      _noReplyTimer?.cancel();
+      setState(() => _stage = _UpdateStage.failed);
+    } else {
+      final parts = body.split(":");
+      final p = int.tryParse(parts[0]);
+      if (p == null) return;
+      _armTimer(_stallTimeout);
+      setState(() {
+        _stage = _UpdateStage.downloading;
+        _percent = p.clamp(0, 100);
+        if (parts.length > 1) _kbPerSec = int.tryParse(parts[1]) ?? _kbPerSec;
+        if (parts.length > 2) {
+          _secondsLeft = int.tryParse(parts[2]) ?? _secondsLeft;
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _propSub?.cancel();
+    _noReplyTimer?.cancel();
+    super.dispose();
+  }
+
+  String _timeLeft(int s) {
+    if (s <= 0) return "almost done";
+    if (s < 60) return "about $s s left";
+    final m = s ~/ 60, r = s % 60;
+    return r == 0 ? "about $m min left" : "about $m min $r s left";
+  }
+
+  Widget _progressCard() {
+    late IconData icon;
+    late Color colour;
+    late String title;
+    late String detail;
+    switch (_stage) {
+      case _UpdateStage.waiting:
+        icon = Icons.wifi_find_rounded;
+        colour = AppColors.cyan;
+        title = "Waiting for the prop";
+        detail = "Sent your WiFi details. The prop is joining WiFi…";
+        break;
+      case _UpdateStage.downloading:
+        icon = Icons.downloading_rounded;
+        colour = AppColors.cyan;
+        title = "Updating  $_percent%";
+        detail = _kbPerSec > 0
+            ? "$_kbPerSec KB/s · ${_timeLeft(_secondsLeft)}"
+            : "Downloading the new software…";
+        break;
+      case _UpdateStage.done:
+        icon = Icons.check_circle_rounded;
+        colour = const Color(0xFF4ADE80);
+        title = "Update finished";
+        detail = "The prop is restarting with its new software.";
+        break;
+      case _UpdateStage.failed:
+        icon = Icons.error_outline_rounded;
+        colour = const Color(0xFFFF6B6B);
+        title = "Update failed";
+        detail =
+            "Check the WiFi name and password, and that it's a 2.4GHz network, then try again.";
+        break;
+      case _UpdateStage.noReply:
+        icon = Icons.portable_wifi_off_rounded;
+        colour = AppColors.orange;
+        title = "No reply from the prop";
+        detail =
+            "It may still be updating. Wait a minute, or check the WiFi details and try again.";
+        break;
+      case _UpdateStage.idle:
+        return const SizedBox.shrink();
+    }
+
+    final bool busy = _stage == _UpdateStage.waiting ||
+        _stage == _UpdateStage.downloading;
+
+    return SectionCard(
+      children: [
+        Row(children: [
+          Icon(icon, color: colour, size: 28),
+          const SizedBox(width: 12),
+          Expanded(
+              child: Text(title, style: heading(size: 18, colour: colour))),
+        ]),
+        const SizedBox(height: 14),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: LinearProgressIndicator(
+            value: _stage == _UpdateStage.waiting
+                ? null
+                : (_stage == _UpdateStage.downloading
+                    ? _percent / 100
+                    : (_stage == _UpdateStage.done ? 1 : 0)),
+            minHeight: 12,
+            backgroundColor: AppColors.track,
+            color: colour,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Text(detail,
+            style: const TextStyle(
+                color: AppColors.mutedText, fontSize: 13.5, height: 1.4)),
+        if (!busy) ...[
+          const SizedBox(height: 14),
+          _stage == _UpdateStage.done
+              ? PrimaryButton(
+                  icon: Icons.done_rounded,
+                  label: "Done",
+                  onPressed: () => Navigator.pop(context))
+              : SecondaryButton(
+                  icon: Icons.refresh_rounded,
+                  label: "Try again",
+                  onPressed: () => submitsave(context)),
+        ],
+      ],
+    );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    loadDataString();
+  }
+
+  final wifinamecontroller = TextEditingController();
+  final pwcontroller = TextEditingController();
+
+  bool _showPassword = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return SettingsPage(
+      title: "Update prop",
+      children: [
+        Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // The prop's ESP32 only has a 2.4GHz radio, so it cannot
+              // join a 5GHz network to download the update.
+              const NoteBox(
+                  'The prop can only join a 2.4GHz WiFi network. If your router has separate 2.4GHz and 5GHz networks, choose the 2.4GHz one (often ending "-2.4G").',
+                  icon: Icons.wifi_tethering_error_rounded),
+              SectionCard(
+                title: 'WiFi details',
+                icon: Icons.wifi_rounded,
+                subtitle:
+                    'The prop joins this network to download its new software.',
+                children: [
+                  const FieldLabel('NETWORK NAME'),
+                  TextFormField(
+                      controller: wifinamecontroller,
+                      maxLength: wifiMaxLength,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      decoration: fieldDecoration(
+                        hint: 'e.g. BT-Hub6-ABCD',
+                        icon: Icons.router_outlined,
+                        suffix: IconButton(
+                          icon: const Icon(Icons.wifi_find_rounded,
+                              color: AppColors.cyan),
+                          tooltip: "Use the phone's current WiFi",
+                          onPressed: () => _fillCurrentWifi(showMessage: true),
+                        ),
+                      ),
+                      validator: (value) {
+                        value ??= "";
+                        if (value.trim().isEmpty) {
+                          return 'Enter the network name';
+                        }
+                        if (!wifiAllowed.hasMatch(value)) {
+                          return 'Use normal keyboard characters only';
+                        }
+                        return null;
+                      },
+                      onSaved: (String? value) {
+                        this._data.wifiname = value ?? "";
+                      }),
+                  const SizedBox(height: 6),
+                  const FieldLabel('PASSWORD'),
+                  TextFormField(
+                      controller: pwcontroller,
+                      maxLength: wifiMaxLength,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      obscureText: !_showPassword,
+                      decoration: fieldDecoration(
+                        hint: 'WiFi password',
+                        icon: Icons.lock_outline_rounded,
+                        suffix: IconButton(
+                          icon: Icon(
+                              _showPassword
+                                  ? Icons.visibility_off_outlined
+                                  : Icons.visibility_outlined,
+                              color: AppColors.mutedText),
+                          tooltip:
+                              _showPassword ? 'Hide password' : 'Show password',
+                          onPressed: () =>
+                              setState(() => _showPassword = !_showPassword),
+                        ),
+                      ),
+                      validator: (value) {
+                        value ??= "";
+                        if (value.trim().isEmpty) {
+                          return 'Enter the WiFi password';
+                        }
+                        if (!wifiAllowed.hasMatch(value)) {
+                          return 'Use normal keyboard characters only';
+                        }
+                        return null;
+                      },
+                      onSaved: (String? value) {
+                        this._data.wifipassword = value ?? "";
+                      }),
+                ],
+              ),
+              _progressCard(),
+              if (_stage == _UpdateStage.idle)
+                PrimaryButton(
+                  icon: Icons.system_update_rounded,
+                  label: 'Save and update prop',
+                  onPressed: () => submitsave(context),
+                ),
+              const HintText(
+                  'The prop restarts when the update finishes. Restart the app afterwards.'),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _HoopParameters {
+  String hoop_name = '';
+  String number_leds = '';
+}
+
+class HoopParameters extends StatefulWidget {
+  //UpdateHoop({Key key, this.bleCharacteristic}) : super(key: key);
+  HoopParameters(this.bleCharacteristic);
+
+  final BluetoothCharacteristic? bleCharacteristic;
+
+  @override
+  State<StatefulWidget> createState() {
+    //  device.discoverServices();
+
+    //  _asyncAction();
+    return new HoopParametersState(this.bleCharacteristic);
+  }
+}
+
+class HoopParametersState extends State<HoopParameters> {
+  BluetoothCharacteristic? bleCharacteristic;
+
+  HoopParametersState(this.bleCharacteristic);
+
+  final TextEditingController hoopnameController = TextEditingController();
+  final TextEditingController numberledsController = TextEditingController();
+
+  final _formKey = GlobalKey<FormState>();
+  final alphanumericspace = RegExp(r'^[a-zA-Z0-9 ]+$');
+  final numeric = RegExp(r'^[0-9]+$');
+  _HoopParameters _dataP = new _HoopParameters();
+
+  bool power_at_start = true;
+
+  bool _result = false;
+
+  String? prop_type;
+
+  Future<bool> _UpdateHoop() async {
+    await Future.delayed(Duration(milliseconds: 250));
+    //send.add('b'.toString().codeUnits[0]);
+    List<int> send = [];
+
+    send.add(68);
+    _dataP.hoop_name.split('').forEach((ch) => send.add(ch.codeUnitAt(0)));
+    bleCharacteristic?.write(send);
+
+    send = [];
+    send.add(0x6E);
+    await Future.delayed(Duration(milliseconds: 250));
+    _dataP.number_leds.split('').forEach((ch) => send.add(ch.codeUnitAt(0)));
+    bleCharacteristic?.write(send);
+
+    await Future.delayed(Duration(milliseconds: 250));
+
+    return true;
+  }
+
+  Future<bool> saveDataString(String nameKey, String data) async {
+    SharedPreferences preferences = await SharedPreferences.getInstance();
+
+    return await preferences.setString(nameKey, data);
+  }
+
+  Future<bool> loadDataString() async {
+    SharedPreferences preferences = await SharedPreferences.getInstance();
+
+    await Future.delayed(Duration(milliseconds: 1250));
+
+    _dataP.hoop_name = preferences.getString("hoop_name") ?? "";
+
+    print(_dataP.hoop_name);
+
+    _dataP.number_leds = preferences.getString("number_leds") ?? "";
+
+    hoopnameController.text = _dataP.hoop_name;
+    if (!numeric.hasMatch(_dataP.number_leds)) {
+      numberledsController.text = "Enter LED count";
+    } else {
+      numberledsController.text = _dataP.number_leds;
+    }
+
+    if (preferences.getString(Constants.POWERATSTART) == "y") {
+      power_at_start = true;
+    } else {
+      power_at_start = false;
+    }
+
+    prop_type = preferences.getString(Constants.PROP_TYPE);
+    return true;
+  }
+
+  Future<bool> _UpdateHoopP() async {
+    await Future.delayed(Duration(milliseconds: 250));
+    //send.add('b'.toString().codeUnits[0]);
+    List<int> send = [];
+
+    send.add(0x68);
+    _dataP.hoop_name.split('').forEach((ch) => send.add(ch.codeUnitAt(0)));
+    await bleCharacteristic?.write(send);
+
+    send = [];
+    send.add(0x6E);
+    await Future.delayed(Duration(milliseconds: 250));
+    _dataP.number_leds.split('').forEach((ch) => send.add(ch.codeUnitAt(0)));
+    await bleCharacteristic?.write(send);
+
+    await Future.delayed(Duration(milliseconds: 250));
+    // bleCharacteristic?.write([0x75]);
+    send = [];
+    if (power_at_start) {
+      await bleCharacteristic?.write([0x5B]);
+    } else {
+      await bleCharacteristic?.write([0x5D]);
+    }
+    saveDataString("hoop_name", _dataP.hoop_name.toString());
+    Constants.sendData("~" + (prop_type ?? Constants.prop_type), bleCharacteristic);
+
+    return true;
+  }
+
+  void submit(BuildContext context) {
+    // First validate form.
+    if (this._formKey.currentState!.validate()) {
+      _formKey.currentState!.save(); // Save our form now.
+
+      saveDataString("hoop_name", _dataP.hoop_name.toString());
+      saveDataString("number_leds", _dataP.number_leds.toString());
+      if (power_at_start) {
+        saveDataString(Constants.POWERATSTART, 'y');
+      } else {
+        saveDataString(Constants.POWERATSTART, 'n');
+      }
+      saveDataString(Constants.PROP_TYPE, prop_type ?? Constants.prop_type);
+
+      print('Hoop name: ${_dataP.hoop_name}');
+      print('number leds: ${_dataP.number_leds}');
+
+      print("Prop Type  ${prop_type}");
+
+      _UpdateHoopP();
+      Navigator.pop(context);
+    }
+  }
+
+  void _value1Changed(bool? value) =>
+      setState(() => power_at_start = value ?? false);
+
+  @override
+  void initState() {
+    super.initState();
+    _result = false;
+    loadDataString().then((result) {
+      // If we need to rebuild the widget with the resulting data,
+      // make sure to use `setState`
+      if (!mounted) return;
+      setState(() {
+        _result = result;
+      });
+    });
+  }
+
+  static const List<List<String>> _propTypes = [
+    ["h", "Hoop"],
+    ["3", "Poi 36"],
+    ["7", "Poi 72"],
+    ["1", "Poi 128HD"],
+    ["c", "Contact Poi"],
+    ["g", "Pixel Grenades"],
+    ["a", "Pixel Handles"],
+    ["s", "Pixel Sword"],
+    ["d", "Pixel Dragon"],
+    ["f", "Pixel Fans"],
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    if (_result == false) {
+      return Scaffold(
+        appBar: AppBar(title: const LogoTitle("Prop settings")),
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
+    return SettingsPage(
+      title: "Prop settings",
+      children: [
+        Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SectionCard(
+                title: 'Your prop',
+                icon: Icons.tune_rounded,
+                children: [
+                  const FieldLabel('PROP NAME'),
+                  TextFormField(
+                      controller: hoopnameController,
+                      decoration: fieldDecoration(
+                          hint: 'e.g. My Hoop', icon: Icons.badge_outlined),
+                      validator: (value) {
+                        value ??= "";
+                        if (value.isEmpty) {
+                          return 'Enter a name';
+                        }
+                        if (!alphanumericspace.hasMatch(value)) {
+                          return 'Letters, numbers and spaces only';
+                        }
+                        return null;
+                      },
+                      onSaved: (String? value) {
+                        this._dataP.hoop_name = value ?? "";
+                      }),
+                  const SizedBox(height: 14),
+                  const FieldLabel('NUMBER OF LEDS'),
+                  TextFormField(
+                      controller: numberledsController,
+                      keyboardType: TextInputType.number,
+                      decoration: fieldDecoration(
+                          hint: '10 to 600', icon: Icons.light_mode_outlined),
+                      validator: (value) {
+                        value ??= "";
+                        if (value.isEmpty || !numeric.hasMatch(value)) {
+                          return 'Enter a number between 10 and 600';
+                        }
+                        final n = int.parse(value);
+                        if (n < 10 || n > 600) {
+                          return 'Enter a number between 10 and 600';
+                        }
+                        return null;
+                      },
+                      onSaved: (String? value) {
+                        this._dataP.number_leds = value ?? "";
+                      }),
+                ],
+              ),
+              SectionCard(
+                title: 'Prop type',
+                icon: Icons.category_outlined,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final t in _propTypes)
+                        choiceChip(
+                          label: t[1],
+                          selected: prop_type == t[0],
+                          onTap: () => setState(() => prop_type = t[0]),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+              SectionCard(
+                title: 'Start-up',
+                icon: Icons.power_settings_new_rounded,
+                children: [
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Show power bars when switched on'),
+                    value: power_at_start,
+                    onChanged: _value1Changed,
+                  ),
+                ],
+              ),
+              PrimaryButton(
+                icon: Icons.save_rounded,
+                label: 'Save to prop',
+                onPressed: () => submit(context),
+              ),
+              const HintText('Restart the app after saving.'),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class customCommand extends StatefulWidget {
+  //UpdateHoop({Key key, this.bleCharacteristic}) : super(key: key);
+  customCommand(this.bleCharacteristic);
+
+  final BluetoothCharacteristic? bleCharacteristic;
+
+  @override
+  State<StatefulWidget> createState() {
+    //  device.discoverServices();
+
+    //  _asyncAction();
+    return new customCommandState(this.bleCharacteristic);
+  }
+}
+
+class customCommandState extends State<customCommand> {
+  BluetoothCharacteristic? bleCharacteristic;
+
+  customCommandState(this.bleCharacteristic);
+
+  final TextEditingController hoopnameController = TextEditingController();
+  final TextEditingController numberledsController = TextEditingController();
+
+  final _formKey = GlobalKey<FormState>();
+  final alphanumericspace = RegExp(r'^[a-zA-Z0-9 ]+$');
+  final alphanumericspacequestion = RegExp(r'^[a-zA-Z0-9? ]+$');
+  final alphanumericspacequestiongt = RegExp(r'^[a-zA-Z0-9? >]+$');
+  final numeric = RegExp(r'^[0-9]+$');
+  _HoopParameters _dataP = new _HoopParameters();
+
+
+  Future<bool> _UpdateHoop() async {
+    await Future.delayed(Duration(milliseconds: 250));
+    //send.add('b'.toString().codeUnits[0]);
+    List<int> send = [];
+
+    send.add(68);
+    _dataP.hoop_name.split('').forEach((ch) => send.add(ch.codeUnitAt(0)));
+    bleCharacteristic?.write(send);
+
+    send = [];
+    send.add(0x6E);
+    await Future.delayed(Duration(milliseconds: 250));
+    _dataP.number_leds.split('').forEach((ch) => send.add(ch.codeUnitAt(0)));
+    bleCharacteristic?.write(send);
+
+    await Future.delayed(Duration(milliseconds: 250));
+
+    return true;
+  }
+
+  Future<bool> saveDataString(String nameKey, String data) async {
+    SharedPreferences preferences = await SharedPreferences.getInstance();
+
+    return await preferences.setString(nameKey, data);
+  }
+
+  void loadDataString() async {
+    SharedPreferences preferences = await SharedPreferences.getInstance();
+
+    await Future.delayed(Duration(milliseconds: 1250));
+
+    _dataP.hoop_name = preferences.getString("hoop_name") ?? "";
+
+    print(_dataP.hoop_name);
+
+    _dataP.number_leds = preferences.getString("number_leds") ?? "";
+
+    hoopnameController.text = _dataP.hoop_name;
+    if (!numeric.hasMatch(_dataP.number_leds)) {
+      numberledsController.text = "Enter LED count";
+    } else {
+      numberledsController.text = _dataP.number_leds;
+    }
+  }
+
+  Future<bool> _UpdateHoopP() async {
+    await Future.delayed(Duration(milliseconds: 250));
+    //send.add('b'.toString().codeUnits[0]);
+    List<int> send = [];
+
+    _dataP.hoop_name.split('').forEach((ch) => send.add(ch.codeUnitAt(0)));
+    bleCharacteristic?.write(send);
+
+    return true;
+  }
+
+  void submit() {
+    // First validate form.
+    if (this._formKey.currentState!.validate()) {
+      _formKey.currentState!.save(); // Save our form now.
+
+      _UpdateHoopP();
+    }
+  }
+
+  void _setUploadSize(int value) {
+    Constants.saveDataInt("ble_mtu", value + 3);
+    Constants.saveDataInt("ble_mtu_max_data", value);
+    Constants.MTU = value + 3;
+    setState(() {
+      Constants.ble_upload_packet_size = value;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SettingsPage(
+      title: "Custom command",
+      children: [
+        Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SectionCard(
+                title: 'Send a command',
+                icon: Icons.terminal_rounded,
+                subtitle:
+                    'Sends text straight to the prop. For testing and advanced use.',
+                children: [
+                  TextFormField(
+                      controller: hoopnameController,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      decoration: fieldDecoration(
+                          hint: 'Command', icon: Icons.chevron_right_rounded),
+                      validator: (value) {
+                        value ??= "";
+                        if (value.isEmpty) {
+                          return 'Enter a command';
+                        }
+                        if (!alphanumericspacequestiongt.hasMatch(value)) {
+                          return 'Letters, numbers, spaces, ? and > only';
+                        }
+                        return null;
+                      },
+                      onSaved: (String? value) {
+                        this._dataP.hoop_name = value ?? "";
+                      }),
+                  const SizedBox(height: 14),
+                  PrimaryButton(
+                    icon: Icons.send_rounded,
+                    label: 'Send',
+                    onPressed: submit,
+                  ),
+                ],
+              ),
+              SectionCard(
+                title: 'Upload speed',
+                icon: Icons.speed_rounded,
+                subtitle: 'Choose Slow if uploads to the prop keep failing.',
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      choiceChip(
+                        label: 'Fast',
+                        selected: Constants.ble_upload_packet_size == 147,
+                        onTap: () => _setUploadSize(147),
+                      ),
+                      choiceChip(
+                        label: 'Slow',
+                        selected: Constants.ble_upload_packet_size == 20,
+                        onTap: () => _setUploadSize(20),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class aboutHoop extends StatefulWidget {
+  //UpdateHoop({Key key, this.bleCharacteristic}) : super(key: key);
+  aboutHoop(this.bleCharacteristic, this.drive_space, this.chipid);
+
+  final BluetoothCharacteristic? bleCharacteristic;
+  final int drive_space;
+  final String chipid;
+
+  @override
+  State<StatefulWidget> createState() {
+    //  device.discoverServices();
+
+    //  _asyncAction();
+    return new aboutHoopState(
+        this.bleCharacteristic, this.drive_space, this.chipid);
+  }
+}
+
+class aboutHoopState extends State<aboutHoop> {
+  BluetoothCharacteristic? bleCharacteristic;
+  final int drive_space;
+  String chipid;
+  aboutHoopState(this.bleCharacteristic, this.drive_space, this.chipid);
+
+  final TextEditingController hoopnameController = TextEditingController();
+  final TextEditingController numberledsController = TextEditingController();
+
+  final _formKey = GlobalKey<FormState>();
+  final alphanumericspace = RegExp(r'^[a-zA-Z0-9 ]+$');
+  final numeric = RegExp(r'^[0-9]+$');
+  _HoopParameters _dataP = new _HoopParameters();
+
+  Future<bool> _UpdateHoop() async {
+    await Future.delayed(Duration(milliseconds: 250));
+    //send.add('b'.toString().codeUnits[0]);
+    List<int> send = [];
+
+    send.add(68);
+    _dataP.hoop_name.split('').forEach((ch) => send.add(ch.codeUnitAt(0)));
+    bleCharacteristic?.write(send);
+
+    send = [];
+    send.add(0x6E);
+    await Future.delayed(Duration(milliseconds: 250));
+    _dataP.number_leds.split('').forEach((ch) => send.add(ch.codeUnitAt(0)));
+    bleCharacteristic?.write(send);
+
+    await Future.delayed(Duration(milliseconds: 250));
+
+    return true;
+  }
+
+  Future<bool> saveDataString(String nameKey, String data) async {
+    SharedPreferences preferences = await SharedPreferences.getInstance();
+
+    return await preferences.setString(nameKey, data);
+  }
+
+  void loadDataString() async {
+    SharedPreferences preferences = await SharedPreferences.getInstance();
+
+    await Future.delayed(Duration(milliseconds: 1250));
+
+    _dataP.hoop_name = preferences.getString("hoop_name") ?? "";
+
+    print(_dataP.hoop_name);
+
+    _dataP.number_leds = preferences.getString("number_leds") ?? "";
+
+    hoopnameController.text = _dataP.hoop_name;
+    if (!numeric.hasMatch(_dataP.number_leds)) {
+      numberledsController.text = "Enter LED count";
+    } else {
+      numberledsController.text = _dataP.number_leds;
+    }
+  }
+
+  Future<bool> resetall() async {
+    await Future.delayed(Duration(milliseconds: 250));
+    //send.add('b'.toString().codeUnits[0]);
+
+    bleCharacteristic?.write([105]);
+
+    final directory = await getApplicationDocumentsDirectory();
+    Directory d = Directory(directory.path + "/" + Constants.PATTERN_DIRECTORY);
+    if (d.existsSync()) {
+      d.deleteSync(recursive: true);
+    }
+    Directory s =
+        Directory(directory.path + "/" + Constants.SEQUENCE_DIRECTORY);
+    if (s.existsSync()) {
+      s.deleteSync(recursive: true);
+    }
+
+    SharedPreferences preferences = await SharedPreferences.getInstance();
+
+    await preferences.remove("files_already_downloaded");
+    await preferences.remove("files_list_downloaded");
+    await preferences.remove("latest_patterns");
+    await preferences.remove(Constants.chipid_patterns_string);
+    await preferences.setString(Constants.FIRST_START, "Y");
+
+    await Future.delayed(Duration(milliseconds: 250));
+
+    SystemChannels.platform.invokeMethod('SystemNavigator.pop');
+    exit(0);
+
+    return true;
+  }
+
+  Future<bool> resetallh() async {
+    await Future.delayed(Duration(milliseconds: 250));
+    //send.add('b'.toString().codeUnits[0]);
+
+    bleCharacteristic?.write([105]);
+
+    final directory = await getApplicationDocumentsDirectory();
+    Directory d =
+        Directory(directory.path + "/" + Constants.chipid_patterns_directory);
+    if (d.existsSync()) {
+      d.deleteSync(recursive: true);
+    }
+    d.createSync();
+
+    Directory d1 = Directory(directory.path +
+        "/" +
+        Constants.PATTERN_DIRECTORY +
+        "/" +
+        Constants.SEQUENCE_DIRECTORY);
+    if (d1.existsSync()) {
+      d1.deleteSync(recursive: true);
+    }
+    d1.createSync();
+
+    SharedPreferences preferences = await SharedPreferences.getInstance();
+
+    await preferences.remove(Constants.chipid_patterns_string);
+
+    return true;
+  }
+
+  Future<bool> resetallhp() async {
+    await Future.delayed(Duration(milliseconds: 250));
+    //send.add('b'.toString().codeUnits[0]);
+
+    bleCharacteristic?.write([105]);
+
+    final directory = await getApplicationDocumentsDirectory();
+    Directory d =
+        Directory(directory.path + "/" + Constants.chipid_patterns_directory);
+    if (d.existsSync()) {
+      d.deleteSync(recursive: true);
+    }
+    d.createSync();
+
+    SharedPreferences preferences = await SharedPreferences.getInstance();
+
+    await preferences.remove(Constants.chipid_patterns_string);
+
+    return true;
+  }
+
+  void submit() {
+    // First validate form.
+    // if (this._formKey.currentState!.validate()) {
+    //    _formKey.currentState!.save(); // Save our form now.
+    showDialog(
+      context: context,
+      builder: (BuildContext context) {
+        // return object of type Dialog
+        return AlertDialog(
+          title: new Text("Pixel Props"),
+          content: new Text(
+              "Press OK to reset your prop and all patterns on the app - App and prop will restart."),
+          actions: <Widget>[
+            // usually buttons at the bottom of the dialog
+            new Container(
+                child: Row(
+              children: [
+                FlatButton(
+                  child: new Text("ok"),
+                  onPressed: () {
+                    print("Pressed ok");
+
+                    resetall();
+
+                    Navigator.of(context).pop();
+
+                    return true;
+                  },
+                ),
+                FlatButton(
+                  child: new Text("cancel"),
+                  onPressed: () {
+                    print("Pressed caNCEL");
+                    Navigator.of(context).pop();
+                    return false;
+                  },
+                ),
+              ],
+            )),
+          ],
+        );
+      },
+    );
+
+    // }
+  }
+
+  void submitH() {
+    // First validate form.
+    // if (this._formKey.currentState!.validate()) {
+    //    _formKey.currentState!.save(); // Save our form now.
+    showDialog(
+      context: context,
+      builder: (BuildContext context) {
+        // return object of type Dialog
+        return AlertDialog(
+          title: new Text("Pixel Props"),
+          content: new Text("Press OK to reset your prop"),
+          actions: <Widget>[
+            // usually buttons at the bottom of the dialog
+            new Container(
+                child: Row(
+              children: [
+                FlatButton(
+                  child: new Text("ok"),
+                  onPressed: () {
+                    print("Pressed ok");
+
+                    resetallh();
+
+                    Navigator.of(context).pop();
+
+                    return true;
+                  },
+                ),
+                FlatButton(
+                  child: new Text("cancel"),
+                  onPressed: () {
+                    print("Pressed caNCEL");
+                    Navigator.of(context).pop();
+                    return false;
+                  },
+                ),
+              ],
+            )),
+          ],
+        );
+      },
+    );
+
+    // }
+  }
+
+  void submitHP() {
+    // First validate form.
+    // if (this._formKey.currentState!.validate()) {
+    //    _formKey.currentState!.save(); // Save our form now.
+    showDialog(
+      context: context,
+      builder: (BuildContext context) {
+        // return object of type Dialog
+        return AlertDialog(
+          title: new Text("Pixel Props"),
+          content: new Text("Press OK to remove patterns off your prop"),
+          actions: <Widget>[
+            // usually buttons at the bottom of the dialog
+            new Container(
+                child: Row(
+              children: [
+                FlatButton(
+                  child: new Text("ok"),
+                  onPressed: () {
+                    print("Pressed ok");
+
+                    resetallhp();
+
+                    Navigator.of(context).pop();
+
+                    return true;
+                  },
+                ),
+                FlatButton(
+                  child: new Text("cancel"),
+                  onPressed: () {
+                    print("Pressed caNCEL");
+                    Navigator.of(context).pop();
+                    return false;
+                  },
+                ),
+              ],
+            )),
+          ],
+        );
+      },
+    );
+
+    // }
+  }
+
+  String _kb(int bytes) => '${(bytes / 1024).toStringAsFixed(0)} KB';
+
+  @override
+  Widget build(BuildContext context) {
+    final int total = Constants.FILE_SYSTEM;
+    final int used = (total - drive_space).clamp(0, total);
+    final double usedFraction = total > 0 ? used / total : 0;
+
+    return SettingsPage(
+      title: "About prop",
+      appBar: PagesAppBar(doleading: true, ptitle: "About prop"),
+      children: [
+        SectionCard(
+          title: 'Prop info',
+          icon: Icons.info_outline_rounded,
+          children: [
+            InfoRow('Prop ID', chipid.isEmpty ? '-' : chipid),
+            InfoRow('App version',
+                '${Constants.VERSIONMAJOR}.${Constants.VERSIONMINOR}'),
+            if (Constants.propvMa != null)
+              InfoRow('Prop software',
+                  '${Constants.propvMa}.${Constants.propvMi ?? "0"}'),
+          ],
+        ),
+        SectionCard(
+          title: 'Storage',
+          icon: Icons.sd_storage_outlined,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: LinearProgressIndicator(
+                value: usedFraction,
+                minHeight: 10,
+                backgroundColor: AppColors.track,
+                color: AppColors.cyan,
+              ),
+            ),
+            const SizedBox(height: 8),
+            InfoRow('Used', _kb(used)),
+            InfoRow('Free', _kb(drive_space)),
+            InfoRow('Total', _kb(total)),
+          ],
+        ),
+        SectionCard(
+          title: 'Reset',
+          icon: Icons.restart_alt_rounded,
+          subtitle: "You'll be asked to confirm. These can't be undone.",
+          children: [
+            SecondaryButton(
+              icon: Icons.layers_clear_outlined,
+              label: 'Remove all patterns from prop',
+              onPressed: submitHP,
+            ),
+            const SizedBox(height: 10),
+            SecondaryButton(
+              icon: Icons.restart_alt_rounded,
+              label: 'Reset prop',
+              danger: true,
+              onPressed: submitH,
+            ),
+            const SizedBox(height: 10),
+            SecondaryButton(
+              icon: Icons.delete_forever_outlined,
+              label: 'Reset prop and app',
+              danger: true,
+              onPressed: submit,
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class UploadSequence extends StatefulWidget {
+  //UpdateHoop({Key key, this.bleCharacteristic}) : super(key: key);
+
+  @override
+  State<StatefulWidget> createState() {
+    //  device.discoverServices();
+
+    //  _asyncAction();
+    return new UploadSequenceState();
+  }
+}
+
+class UploadSequenceState extends State<UploadSequence> {
+  final _formKey = GlobalKey<FormState>();
+  final TextEditingController patternnameController = TextEditingController();
+
+  final alphanumericspace = RegExp(r'^[a-zA-Z0-9 ]+$');
+
+  String? patternname;
+  File? _image;
+  bool okfile = false;
+
+  Future getSequence() async {
+    var image;
+
+    // image= await ImagePicker.pickImage(source: ImageSource.gallery);
+
+    //  FileType _pickingType;
+    //  String filePath;
+
+    FilePickerResult? result =
+        await FilePicker.platform.pickFiles(type: FileType.any);
+
+    if (result != null && result.files.single.path != null) {
+      File file = File(result.files.single.path!);
+
+      //  filePath =
+      //    await FilePicker.platform.pickFiles(type: FileType.any, fileExtension: "txt");
+
+      String filename = file.path;
+      print("Uploading $filename");
+
+      image = new File(filename);
+
+      Uint8List bytes = Uint8List(0);
+      await image.readAsBytes().then((value) {
+        bytes = Uint8List.fromList(value);
+        print('reading of bytes is completed');
+      }).catchError((onError) {
+        print('Exception Error while reading path:' + onError.toString());
+      });
+      print("file size is");
+      print(bytes.length);
+
+      for (int f = 0; f < bytes.length; f++) {
+        int i = bytes.elementAt(f);
+
+        // print ("Byte at $f is $i");
+
+      }
+
+      setState(() {
+        _image = image;
+      });
+    } else {
+      // User canceled the picker
+    }
+  }
+
+  Future copyfile(BuildContext context) async {
+/* showDialog(
+                                  context: context,
+                                  builder: (BuildContext context) {
+                                    // return object of type Dialog
+                                    return AlertDialog(
+                                      title: new Text("Info"),
+                                      content: new Text("Starting to copy file"),
+                                      actions: <Widget>[
+                                        // usually buttons at the bottom of the dialog
+                                        new FlatButton(
+                                          child: new Text("ok"),
+                                          onPressed: () {
+                                            print("Pressed ok");
+                                            Navigator.of(context).pop();
+                                          //  return false;
+                                          },
+                                        ),
+                                      ],
+                                    );
+                                },
+                              );
+*/
+
+    final File? image = _image;
+    if (image == null) return;
+    print(image.lengthSync());
+
+    okfile = true;
+
+    if (image.lengthSync() > 30000) {
+      okfile = false;
+      showDialog(
+        context: context,
+        builder: (BuildContext context) {
+          // return object of type Dialog
+          return AlertDialog(
+            title: new Text("Warning"),
+            content: new Text(
+                "Pattern is over 30Kb - please upload a smaller one ( convert to 8bit? )"),
+            actions: <Widget>[
+              // usually buttons at the bottom of the dialog
+              new FlatButton(
+                child: new Text("ok"),
+                onPressed: () {
+                  print("Pressed ok");
+                  Navigator.of(context).pop();
+                  return false;
+                },
+              ),
+            ],
+          );
+        },
+      );
+      return;
+    }
+
+    List allFiles = [];
+
+    final directory = await getApplicationDocumentsDirectory();
+    String direc = directory.path;
+
+    Directory lp =
+        new Directory('$direc/' + Constants.SEQUENCE_DIRECTORY + '/');
+
+    List contents = lp.listSync();
+    for (var fileOrDir in contents) {
+      if (fileOrDir is Directory) {
+        //  print ("is a ");
+        // print(fileOrDir.path);
+        Directory lf = new Directory('$direc/' +
+            Constants.SEQUENCE_DIRECTORY +
+            '/' +
+            p.basename(fileOrDir.path) +
+            "/");
+        List filesare = lf.listSync();
+        for (var f in filesare) {
+          if (f is File) {
+            //  print (f);
+            allFiles.add(p.basename(f.path));
+          }
+        }
+      }
+    }
+
+    if (!allFiles.contains(patternnameController.text + ".seq")) {
+      List patternlist = [];
+
+      print("Creating Pattern Lists - finish");
+
+      Directory list_dir =
+          new Directory('$direc/' + Constants.SEQUENCE_DIRECTORY + '/');
+      /*list_dir.list(recursive: true, followLinks: false)
+              .listen((FileSystemEntity entity) {
+                print(entity.path);
+                File foundpattern=new File(entity.path);
+                patternlist.add(foundpattern);
+              });
+          */
+      List contents = list_dir.listSync();
+      for (var fileOrDir in contents) {
+        if (fileOrDir is File) {
+          //   print ("is a file");
+          //   print(fileOrDir);
+          patternlist.add(fileOrDir);
+        } else if (fileOrDir is Directory) {
+          //    print ("is a ");
+          //  print(fileOrDir.path);
+        }
+      }
+
+      final directory = await getApplicationDocumentsDirectory();
+      print(directory.path);
+
+      direc = directory.path;
+
+      bool doesit = await directory.exists();
+
+      if (!doesit) {
+        print("getApplicationDocumentsDirectory Does NOT exist- check");
+      }
+
+      String imgDir = direc + "/" + Constants.SEQUENCE_DIRECTORY;
+
+      final Directory imageDir = new Directory(imgDir);
+
+      bool image_dir_exist = await imageDir.exists();
+
+      if (!image_dir_exist) {
+        await imageDir.create(recursive: true);
+      }
+/*
+showDialog(
+                                  context: context,
+                                  builder: (BuildContext context) {
+                                    // return object of type Dialog
+                                    return AlertDialog(
+                                      title: new Text("Info"),
+                                      content: new Text("Created pattern folder if not there and now copying."),
+                                      actions: <Widget>[
+                                        // usually buttons at the bottom of the dialog
+                                        new FlatButton(
+                                          child: new Text("ok"),
+                                          onPressed: () {
+                                            print("Pressed ok");
+                                            Navigator.of(context).pop();
+                                          //  return false;
+                                          },
+                                        ),
+                                      ],
+                                    );
+                                },
+                              );
+*/
+      directory
+          .list(recursive: true, followLinks: false)
+          .listen((FileSystemEntity entity) {
+        print(entity.path);
+      });
+
+      String image_dir_path = imageDir.path;
+
+      String pattern_name = patternnameController.text;
+
+      await image.copy('$image_dir_path/$pattern_name');
+/*
+      showDialog(
+                  context: context,
+                  builder: (BuildContext context) {
+                    // return object of type Dialog
+                    return AlertDialog(
+                      title: new Text("Info"),
+                      content: new Text("Pattern received and copied to My Patterns folder."),
+                      actions: <Widget>[
+                        // usually buttons at the bottom of the dialog
+                        new FlatButton(
+                          child: new Text("ok"),
+                          onPressed: () {
+                            print("Pressed ok");
+                             Navigator.of(context).pop();
+                           
+                          },
+                        ),
+                      ],
+                    );
+                },
+              );
+*/
+      Navigator.of(context).pop();
+    } else {
+      okfile = false;
+      showDialog(
+        context: context,
+        builder: (BuildContext context) {
+          // return object of type Dialog
+          return AlertDialog(
+            title: new Text("Warning"),
+            content: new Text(
+                "Your pattern name is not unique - please use a different name."),
+            actions: <Widget>[
+              // usually buttons at the bottom of the dialog
+              new FlatButton(
+                child: new Text("ok"),
+                onPressed: () {
+                  print("Pressed ok");
+                  Navigator.of(context).pop();
+                  return false;
+                },
+              ),
+            ],
+          );
+        },
+      );
+      return;
+    }
+  }
+
+  Future<bool> _UpdateHoop() async {
+    await Future.delayed(Duration(milliseconds: 250));
+    //send.add('b'.toString().codeUnits[0]);
+
+    return true;
+  }
+
+  Future<bool> saveDataString(String nameKey, String data) async {
+    SharedPreferences preferences = await SharedPreferences.getInstance();
+
+    return await preferences.setString(nameKey, data);
+  }
+
+  void loadDataString() async {
+    SharedPreferences preferences = await SharedPreferences.getInstance();
+
+    await Future.delayed(Duration(milliseconds: 1250));
+  }
+
+  void submit(BuildContext context) {
+    // First validate form.
+    if (this._formKey.currentState!.validate()) {
+      _formKey.currentState!.save(); // Save our form now.
+      copyfile(context);
+    }
+  }
+
+  void submitsave(BuildContext context) {
+    // First validate form.
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    loadDataString();
+  }
+
+  final wifinamecontroller = TextEditingController();
+  final pwcontroller = TextEditingController();
+
+  @override
+  Widget build(BuildContext context) {
+    return SettingsPage(
+      title: "Add a sequence",
+      children: [
+        Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SectionCard(
+                title: '1. Choose a file',
+                icon: Icons.folder_open_rounded,
+                subtitle:
+                    'Pick a sequence file saved on your phone, e.g. one shared with you.',
+                children: [
+                  if (_image != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.check_circle_rounded,
+                              color: AppColors.cyan),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(p.basename(_image!.path),
+                                overflow: TextOverflow.ellipsis),
+                          ),
+                        ],
+                      ),
+                    ),
+                  SecondaryButton(
+                    icon: Icons.upload_file_rounded,
+                    label: _image == null
+                        ? 'Choose file'
+                        : 'Choose a different file',
+                    onPressed: getSequence,
+                  ),
+                ],
+              ),
+              SectionCard(
+                title: '2. Name it',
+                icon: Icons.edit_outlined,
+                children: [
+                  TextFormField(
+                      controller: patternnameController,
+                      decoration: fieldDecoration(
+                          hint: 'Sequence name', icon: Icons.label_outline),
+                      validator: (value) {
+                        value ??= "";
+                        if (value.isEmpty) {
+                          return 'Enter a name';
+                        }
+                        if (!alphanumericspace.hasMatch(value)) {
+                          return 'Letters, numbers and spaces only';
+                        }
+                        return null;
+                      },
+                      onSaved: (String? value) {
+                        patternname = value ?? "";
+                      }),
+                ],
+              ),
+              PrimaryButton(
+                icon: Icons.playlist_add_rounded,
+                label: 'Add to my sequences',
+                onPressed: () {
+                  if (_image == null) {
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                        content: Text('Choose a file first')));
+                    return;
+                  }
+                  submit(context);
+                },
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class UploadPattern extends StatefulWidget {
+  //UpdateHoop({Key key, this.bleCharacteristic}) : super(key: key);
+  UploadPattern(this.bleCharacteristic);
+
+  final BluetoothCharacteristic? bleCharacteristic;
+
+  @override
+  State<StatefulWidget> createState() {
+    //  device.discoverServices();
+
+    //  _asyncAction();
+    return new UploadPatternState(this.bleCharacteristic);
+  }
+}
+
+class UploadPatternState extends State<UploadPattern> {
+  BluetoothCharacteristic? bleCharacteristic;
+
+  UploadPatternState(this.bleCharacteristic);
+
+  final _formKey = GlobalKey<FormState>();
+  final TextEditingController patternnameController = TextEditingController();
+
+  final alphanumericspace = RegExp(r'^[a-zA-Z0-9 ]+$');
+
+  String? patternname;
+  File? _image;
+  bool okfile = false;
+
+  Future getImage(bool camera) async {
+    var image;
+    if (camera) {
+      final XFile? shot =
+          await ImagePicker().pickImage(source: ImageSource.camera);
+      image = shot == null ? null : File(shot.path);
+    } else {
+      // image= await ImagePicker.pickImage(source: ImageSource.gallery);
+
+
+      // filePath = await FilePicker.getFilePath(
+      //     type: FileType.image, fileExtension: ".bmp");
+
+      FilePickerResult? result =
+          await FilePicker.platform.pickFiles(type: FileType.image);
+
+      if (result != null && result.files.single.path != null) {
+        File file = File(result.files.single.path!);
+
+        //  filePath =
+        //    await FilePicker.platform.pickFiles(type: FileType.any, fileExtension: "txt");
+
+        String filename = file.path;
+        print("Uploading $filename");
+
+        image = new File(filename);
+
+        Uint8List bytes = Uint8List(0);
+        await image.readAsBytes().then((value) {
+          bytes = Uint8List.fromList(value);
+          print('reading of bytes is completed');
+        }).catchError((onError) {
+          print('Exception Error while reading path:' + onError.toString());
+        });
+        print("file size is");
+        print(bytes.length);
+
+        for (int f = 0; f < bytes.length; f++) {
+          int i = bytes.elementAt(f);
+
+          // print ("Byte at $f is $i");
+
+        }
+      }
+    }
+
+    setState(() {
+      _image = image;
+    });
+  }
+
+  Future copyfile(BuildContext context) async {
+/* showDialog(
+                                  context: context,
+                                  builder: (BuildContext context) {
+                                    // return object of type Dialog
+                                    return AlertDialog(
+                                      title: new Text("Info"),
+                                      content: new Text("Starting to copy file"),
+                                      actions: <Widget>[
+                                        // usually buttons at the bottom of the dialog
+                                        new FlatButton(
+                                          child: new Text("ok"),
+                                          onPressed: () {
+                                            print("Pressed ok");
+                                            Navigator.of(context).pop();
+                                          //  return false;
+                                          },
+                                        ),
+                                      ],
+                                    );
+                                },
+                              );
+*/
+
+    final File? image = _image;
+    if (image == null) return;
+    print(image.lengthSync());
+
+    okfile = true;
+
+    if (image.lengthSync() > 30000) {
+      okfile = false;
+      showDialog(
+        context: context,
+        builder: (BuildContext context) {
+          // return object of type Dialog
+          return AlertDialog(
+            title: new Text("Warning"),
+            content: new Text(
+                "Pattern is over 30Kb - please upload a smaller one ( convert to 8bit? )"),
+            actions: <Widget>[
+              // usually buttons at the bottom of the dialog
+              new FlatButton(
+                child: new Text("ok"),
+                onPressed: () {
+                  print("Pressed ok");
+                  Navigator.of(context).pop();
+                  return false;
+                },
+              ),
+            ],
+          );
+        },
+      );
+      return;
+    }
+
+    List allFiles = [];
+
+    final directory = await getApplicationDocumentsDirectory();
+    String direc = directory.path;
+
+    Directory lp = new Directory('$direc/' + Constants.PATTERN_DIRECTORY + '/');
+
+    List contents = lp.listSync();
+    for (var fileOrDir in contents) {
+      if (fileOrDir is Directory) {
+        //  print ("is a ");
+        // print(fileOrDir.path);
+        Directory lf = new Directory('$direc/' +
+            Constants.PATTERN_DIRECTORY +
+            '/' +
+            p.basename(fileOrDir.path) +
+            "/");
+        List filesare = lf.listSync();
+        for (var f in filesare) {
+          if (f is File) {
+            //  print (f);
+            allFiles.add(p.basename(f.path));
+          }
+        }
+      }
+    }
+
+    if (!allFiles.contains(patternnameController.text + ".bmp")) {
+      List patternlist = [];
+
+      print("Creating Pattern Lists - finish");
+
+      Directory list_dir =
+          new Directory('$direc/' + Constants.PATTERN_DIRECTORY + '/');
+      /*list_dir.list(recursive: true, followLinks: false)
+              .listen((FileSystemEntity entity) {
+                print(entity.path);
+                File foundpattern=new File(entity.path);
+                patternlist.add(foundpattern);
+              });
+          */
+      List contents = list_dir.listSync();
+      for (var fileOrDir in contents) {
+        if (fileOrDir is File) {
+          //   print ("is a file");
+          //   print(fileOrDir);
+          patternlist.add(fileOrDir);
+        } else if (fileOrDir is Directory) {
+          //    print ("is a ");
+          //  print(fileOrDir.path);
+        }
+      }
+
+      final directory = await getApplicationDocumentsDirectory();
+      print(directory.path);
+
+      direc = directory.path;
+
+      bool doesit = await directory.exists();
+
+      if (!doesit) {
+        print("getApplicationDocumentsDirectory Does NOT exist- check");
+      }
+
+      String imgDir = direc +
+          "/" +
+          Constants.PATTERN_DIRECTORY +
+          "/" +
+          Constants.MY_PATTERNS;
+
+      final Directory imageDir = new Directory(imgDir);
+
+      bool image_dir_exist = await imageDir.exists();
+
+      if (!image_dir_exist) {
+        await imageDir.create(recursive: true);
+      }
+/*
+showDialog(
+                                  context: context,
+                                  builder: (BuildContext context) {
+                                    // return object of type Dialog
+                                    return AlertDialog(
+                                      title: new Text("Info"),
+                                      content: new Text("Created pattern folder if not there and now copying."),
+                                      actions: <Widget>[
+                                        // usually buttons at the bottom of the dialog
+                                        new FlatButton(
+                                          child: new Text("ok"),
+                                          onPressed: () {
+                                            print("Pressed ok");
+                                            Navigator.of(context).pop();
+                                          //  return false;
+                                          },
+                                        ),
+                                      ],
+                                    );
+                                },
+                              );
+*/
+      directory
+          .list(recursive: true, followLinks: false)
+          .listen((FileSystemEntity entity) {
+        print(entity.path);
+      });
+
+      String image_dir_path = imageDir.path;
+
+      String pattern_name = patternnameController.text;
+
+      await image.copy('$image_dir_path/$pattern_name.bmp');
+/*
+      showDialog(
+                  context: context,
+                  builder: (BuildContext context) {
+                    // return object of type Dialog
+                    return AlertDialog(
+                      title: new Text("Info"),
+                      content: new Text("Pattern received and copied to My Patterns folder."),
+                      actions: <Widget>[
+                        // usually buttons at the bottom of the dialog
+                        new FlatButton(
+                          child: new Text("ok"),
+                          onPressed: () {
+                            print("Pressed ok");
+                             Navigator.of(context).pop();
+                           
+                          },
+                        ),
+                      ],
+                    );
+                },
+              );
+*/
+      Navigator.of(context).pop();
+    } else {
+      okfile = false;
+      showDialog(
+        context: context,
+        builder: (BuildContext context) {
+          // return object of type Dialog
+          return AlertDialog(
+            title: new Text("Warning"),
+            content: new Text(
+                "Your pattern name is not unique - please use a different name."),
+            actions: <Widget>[
+              // usually buttons at the bottom of the dialog
+              new FlatButton(
+                child: new Text("ok"),
+                onPressed: () {
+                  print("Pressed ok");
+                  Navigator.of(context).pop();
+                  return false;
+                },
+              ),
+            ],
+          );
+        },
+      );
+      return;
+    }
+  }
+
+  Future<bool> _UpdateHoop() async {
+    await Future.delayed(Duration(milliseconds: 250));
+    //send.add('b'.toString().codeUnits[0]);
+
+    return true;
+  }
+
+  Future<bool> saveDataString(String nameKey, String data) async {
+    SharedPreferences preferences = await SharedPreferences.getInstance();
+
+    return await preferences.setString(nameKey, data);
+  }
+
+  void loadDataString() async {
+    SharedPreferences preferences = await SharedPreferences.getInstance();
+
+    await Future.delayed(Duration(milliseconds: 1250));
+  }
+
+  void submit(BuildContext context) {
+    // First validate form.
+    if (this._formKey.currentState!.validate()) {
+      _formKey.currentState!.save(); // Save our form now.
+      copyfile(context);
+    }
+  }
+
+  void submitsave(BuildContext context) {
+    // First validate form.
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    loadDataString();
+  }
+
+  final wifinamecontroller = TextEditingController();
+  final pwcontroller = TextEditingController();
+
+  @override
+  Widget build(BuildContext context) {
+    return SettingsPage(
+      title: "Add a pattern",
+      children: [
+        Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SectionCard(
+                title: '1. Choose an image',
+                icon: Icons.photo_library_outlined,
+                subtitle: 'A BMP image from your phone, up to 30 KB.',
+                children: [
+                  if (_image != null)
+                    Container(
+                      height: 150,
+                      margin: const EdgeInsets.only(bottom: 12),
+                      decoration: BoxDecoration(
+                        color: AppColors.background,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: AppColors.border),
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Image.file(_image!, fit: BoxFit.contain),
+                      ),
+                    ),
+                  SecondaryButton(
+                    icon: Icons.image_search_rounded,
+                    label: _image == null
+                        ? 'Choose image'
+                        : 'Choose a different image',
+                    onPressed: () => getImage(false),
+                  ),
+                ],
+              ),
+              SectionCard(
+                title: '2. Name it',
+                icon: Icons.edit_outlined,
+                children: [
+                  TextFormField(
+                      controller: patternnameController,
+                      decoration: fieldDecoration(
+                          hint: 'Pattern name', icon: Icons.label_outline),
+                      validator: (value) {
+                        value ??= "";
+                        if (value.isEmpty) {
+                          return 'Enter a name';
+                        }
+                        if (!alphanumericspace.hasMatch(value)) {
+                          return 'Letters, numbers and spaces only';
+                        }
+                        return null;
+                      },
+                      onSaved: (String? value) {
+                        patternname = value ?? "";
+                      }),
+                ],
+              ),
+              PrimaryButton(
+                icon: Icons.add_photo_alternate_outlined,
+                label: 'Add to My Patterns',
+                onPressed: () {
+                  if (_image == null) {
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                        content: Text('Choose an image first')));
+                    return;
+                  }
+                  submit(context);
+                },
+              ),
+              const HintText(
+                  'You can then send it to your prop from the My Patterns folder.'),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class Multiprop extends StatefulWidget {
+  //UpdateHoop({Key key, this.bleCharacteristic}) : super(key: key);
+  Multiprop(this.bleCharacteristic);
+
+  final BluetoothCharacteristic? bleCharacteristic;
+
+  @override
+  State<StatefulWidget> createState() {
+    //  device.discoverServices();
+
+    //  _asyncAction();
+    return new MultipropState(this.bleCharacteristic);
+  }
+}
+
+class MultipropState extends State<Multiprop> {
+  BluetoothCharacteristic? bleCharacteristic;
+
+  MultipropState(this.bleCharacteristic);
+
+  String ble_name = "";
+  final _formKey = GlobalKey<FormState>();
+  final TextEditingController bleController = TextEditingController();
+  bool multi_on = true;
+
+  Future<bool> saveDataString(String nameKey, String data) async {
+    SharedPreferences preferences = await SharedPreferences.getInstance();
+
+    return await preferences.setString(nameKey, data);
+  }
+
+  void loadDataString() async {
+    SharedPreferences preferences = await SharedPreferences.getInstance();
+
+    await Future.delayed(Duration(milliseconds: 550));
+
+    ble_name = preferences.getString("multipropname") ?? "";
+
+    print(ble_name);
+
+    if (preferences.getString("connect_to_prop") == "y") {
+      multi_on = true;
+    } else {
+      multi_on = false;
+    }
+
+    bleController.text = ble_name;
+
+    if (mounted) setState(() {});
+  }
+
+  void submit(BuildContext context) {
+    // First validate form.
+    if (this._formKey.currentState!.validate()) {
+      _formKey.currentState!.save(); // Save our form now.
+      if (multi_on) {
+        saveDataString("multipropname", ble_name);
+        saveDataString("runmulti", "y");
+        saveDataString("connect_to_prop", "y");
+        Constants.sendData(";" + ble_name, bleCharacteristic);
+        //Constants.sendData(":"+"y",  bleCharacteristic);
+      } else {
+        saveDataString("multipropname", ble_name);
+        saveDataString("runmulti", "n");
+        saveDataString("connect_to_prop", "n");
+        Constants.sendData(":" + ble_name, bleCharacteristic);
+      }
+
+      Navigator.of(context).pop();
+    }
+  }
+
+  void _multichanged(bool? value) => setState(() => multi_on = value ?? false);
+
+  @override
+  void initState() {
+    super.initState();
+    loadDataString();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SettingsPage(
+      title: "Multi-prop",
+      children: [
+        Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SectionCard(
+                title: 'Link props',
+                icon: Icons.hub_outlined,
+                subtitle:
+                    'Props can connect to a master prop over Bluetooth and run in sync with it.',
+                children: [
+                  const FieldLabel('PROP TO CONNECT TO'),
+                  TextFormField(
+                      controller: bleController,
+                      decoration: fieldDecoration(
+                          hint: 'Name of the master prop',
+                          icon: Icons.bluetooth_rounded),
+                      validator: (value) {
+                        value ??= "";
+                        if (!Constants.alphanumericspace.hasMatch(value)) {
+                          return 'Letters, numbers and spaces only';
+                        }
+                        return null;
+                      },
+                      onSaved: (String? value) {
+                        ble_name = value ?? "";
+                      }),
+                  const SizedBox(height: 6),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Connect to this prop'),
+                    subtitle: const Text('Turn on for props that follow'),
+                    value: multi_on,
+                    onChanged: _multichanged,
+                  ),
+                ],
+              ),
+              const NoteBox(
+                  'On the master prop (the one the others connect to), leave "Connect to this prop" off. If it\'s on, the connection is likely to fail.',
+                  icon: Icons.warning_amber_rounded),
+              PrimaryButton(
+                icon: Icons.save_rounded,
+                label: 'Save to prop',
+                onPressed: () => submit(context),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Where a prop software update has got to.
+enum _UpdateStage { idle, waiting, downloading, done, failed, noReply }
