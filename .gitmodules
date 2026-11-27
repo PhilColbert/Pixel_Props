@@ -1,0 +1,3 @@
+[submodule "esp32/components/FastLED"]
+	path = esp32/components/FastLED
+	url = https://github.com/FastLED/FastLED.git

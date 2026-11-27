@@ -1,0 +1,6869 @@
+/* Pixel Props */
+
+#include "hidef.h"
+#include "pixel_props_ota.h"
+#include "WiFiHelper.h"
+#include "esp_wifi.h"
+#include "esp_err.h"
+#include "esp_wifi_types.h"
+#include "WiFi.h"
+#include <esp_wifi.h>
+#include <Arduino.h>
+#include "esp_log.h"
+#include "esp_err.h"
+#include <BLE.h>
+#include <FastLED.h>
+#include <Preferences.h>
+#include "file_commands.h"
+#include "soc/timer_group_struct.h"
+#include "soc/timer_group_reg.h"
+#include <rom/rtc.h>
+#include <esp_bt.h>
+#include <string>
+#include <ArduinoJson.h>
+#include <esp_task_wdt.h>
+#include "hal/wdt_hal.h"
+static void feed_hardware_watchdog();
+
+
+#include <Wire.h>
+#include <Adafruit_Sensor.h>
+#include <Adafruit_LSM303_U.h>
+#include <Adafruit_L3GD20_U.h>
+#include <Adafruit_9DOF.h>
+
+#define USE_LittleFS
+
+#include <FS.h>
+#ifdef USE_LittleFS
+  #include <LittleFS.h>
+  #define SPIFFS LittleFS
+#else
+  #include <SPIFFS.h>
+#endif 
+
+//List of commands from app
+/*
+command
+
+'@' - 'display pattern'
+'z' - 'dont do anything'
+'s' - run sequence
+'f' - flash green
+'+' - display colour
+'c' - remove pattern
+'[' - remove leds on start
+']' - add leds on start
+'u' - update
+'d' - dust
+'i' - format file system
+'#' - hue change
+'?{file name}' -  pattern file name.
+'>{file size}' -  pattern file size.
+'='{sequence size} - sequence file size
+'r' - red
+'b' - blue
+'g' - green
+'o' - leds off
+'_' - leds on
+'a' - 'all colours'
+'t1' - 'command 1'
+'t2' - 'command 2'
+'t3' - 'command 3'
+'p' - leds power
+'t4' - 'command 4'
+'t5' - 'command 5'  
+'q' -
+'e' - 
+'l' - increase flash value
+'k' - decrease flash value
+'qp' - request prop data
+'ra' - rainbow
+'rr' - rainbow rotate
+'00' - play pattern no
+'b1-5' - brightness 1-5
+'n10-600' - no leds
+'bs1-5' - brightness save
+'h{name}' - hoop name
+'w{wifiname}' - wifi name
+'p{wifipw}' - wifi pw
+'y{1-20}' - pattern speed ( speed change switched over in app , 500us is fastest, 999 is slowest.)
+';{name}' - ? connect to ble prop name
+':{name} - dont connect to ble prop 
+'0-9 10-99' - play stored pattern
+'-' - play stored pattern ( save number into stored_pattern)
+'m' - blue flash
+'v' - red flash
+'x' - jump to sequence no
+'~{proptype}' - prop type
+  'h' - hoop
+  '3' - poi 36 pixel
+  '7' - poi 72 pixel
+  '1' - poi 128 HD pixel
+  's' - sword
+
+
+'sc' - seq back
+'sr' - seq restart
+'sp' - seq pause
+'ss' - seq stop
+'sa' - seq play
+'sf' - seq forward
+
+ 
+
+
+***List of commands to app***
+
+'{-h' - hoopname
+'{-n' - no leds
+'{-v' - version major
+'{-m' - version minor
+'{-s' - space left
+'{-d' - total space on prop
+'{-i' - prop id
+'{-ps' - power and space left
+'{-t' - prop type
+'{-a' - ble connect to name
+
+
+*/
+
+Preferences osHoop_preferences;
+
+IPAddress pixel_props_web_ip(37, 128, 187, 9);
+
+char hoopSsid[32] = "";
+char hoopPassword[32] = "";
+
+char command = 's';
+char command1 = '\0';
+char last_command;
+
+int versionMain = 2;
+int versionDot = 6;
+
+#define clockPin 12   // GPIO-PIN
+
+#define dataPin 4 // GPIO-PIN
+#define BRIGHTEST 31
+
+#define DATA_PIN_1 4
+#define CLOCK_PIN_1 12
+
+#define DATA_PIN_2 25
+#define CLOCK_PIN_2 27
+
+#define DATA_PIN_3 21
+#define CLOCK_PIN_3 23
+
+CRGB *leds;
+CRGB *leds_spoke_2;
+CRGB *leds_spoke_3;
+
+int pattern_delay=500;
+#define ARDUINO_RUNNING_CORE0 0
+#define ARDUINO_RUNNING_CORE1 1
+
+int number_leds=0;
+int brightness=5;
+String hoopname="";
+String wifiname="";
+String wifipasswd="";
+String power_at_start="";
+bool connect_to_prop=false;
+String ble_connect_prop_name="";
+
+#define BRIGHTNESS1 1
+#define BRIGHTNESS2 12
+#define BRIGHTNESS3 24
+#define BRIGHTNESS4 45
+#define BRIGHTNESS5 255
+
+#define PATTERN_FILE_NO 20
+
+String pattern_name="";
+String display_image="";
+String current_display_image_parameters="";
+String display_image_parameters="";
+String display_colour="";
+
+#include "oled/ssd1306.h"
+//SSD1306  display(0x3c, 4, 15);
+
+DynamicJsonDocument jsonPatternParameters(512);
+
+int pattern_size=0;
+bool incoming_pattern=false;
+bool incoming_sequence=false;
+int incoming_pattern_time=0;
+int number_bytes;
+int number_bytes_seq;
+int current_byte=0;
+int stored_pattern=0;
+
+bool new_colour=false;
+unsigned char pattern_to_save[30000];
+unsigned char sequence_to_save[7000]="[[\"!Rainbow\",\"Specials/Rainbow.bmp\",\"3\",\"5\",\"100%\"],\
+[\"!00fabricbl\",\"Rainbows/fabricbl.bmp\",\"10\",\"5\",\"100%\"],\
+[\"!Fade Out\",\"Specials/Fade Out.bmp\",\"5\",\"5\",\"100%\"],\
+[\"!01spiral\",\"Fabrics/spiral.bmp\",\"10\",\"5\",\"100%\"],\
+[\"!Flash RGB\",\"Specials/Flash RGB.bmp\",\"10\",\"5\",\"100%\"],\
+[\"!02mooncake\",\"Rainbows/mooncake.bmp\",\"10\",\"5\",\"100%\"],\
+[\"!03SM_sine\",\"Psychedelics/SM_sine.bmp\",\"10\",\"5\",\"100%\"],\
+[\"!04a62\",\"Rainbows/a62.bmp\",\"10\", \"5\",\"100%\"],\
+[\"!05burst_blue_sun\",\"Psychedelics/burst_blue_sun.bmp\",\"10\",\"5\",\"100%\"],\
+[\"!Fade In\",\"Specials/Fade In.bmp\",\"5\",\"5\",\"100%\"],\
+[\"!06flake1\",\"Rainbows/flake1.bmp\",\"10\",\"5\",\"100%\"],\
+[\"!07sacred_honeycomb_teal\",\"Psychedelics/sacred_honeycomb_teal.bmp\",\"10\",\"5\",\"100%\"],\
+[\"!08zbears2\",\"Rainbows/zbears2.bmp\",\"10\",\"4\",\"100%\"],\
+[\"!09chaser_sparkle\",\"Psychedelics/chaser_sparkle.bmp\",\"10\",\"5\",\"100%\"],\
+[\"!Rainbow Rotate\",\"Specials/Rainbow Rotate.bmp\",\"10\",\"5\",\"100%\"],\
+[\"!10science_rbw_waveform\",\"Rainbows/science_rbw_waveform.bmp\",\"10\",\"5\",\"100%\"],\
+[\"!11greek_rainbow_01\",\"Psychedelics/greek_rainbow_01.bmp\",\"10\",\"5\",\"100%\"],\
+[\"!Random\",\"Specials/Random.bmp\",\"10\",\"5\",\"100%\"],\
+[\"!12element_flames_blue_2\",\"Rainbows/element_flames_blue_2.bmp\",\"10\",\"5\",\"100%\"],\
+[\"!13flower_of_life_rainbow_1\",\"Psychedelics/flower_of_life_rainbow_1.bmp\",\"10\",\"5\",\"100%\"],\
+[\"!14arrow_blue_green\",\"Rainbows/arrow_blue_green.bmp\",\"10\",\"5\",\"100%\"],\
+[\"!15burst_flower_rbw\",\"Psychedelics/burst_flower_rbw.bmp\",\"10\",\"5\",\"100%\"],\
+[\"!16cretan_meander_rbw\",\"Rainbows/cretan_meander_rbw.bmp\",\"10\",\"5\",\"100%\"],\
+[\"!Sparkles\",\"Specials/Sparkles.bmp\",\"10\",\"5\",\"100%\"],\
+[\"!17element_lightning_sunset\",\"Psychedelics/element_lightning_sunset.bmp\",\"10\",\"5\",\"100%\"],\
+[\"!18snowfall\",\"Rainbows/snowfall.bmp\",\"10\",\"5\",\"100%\"],\
+[\"!19stars_grad_sunset_sparkle\",\"Psychedelics/stars_grad_sunset_sparkle.bmp\",\"10\",\"5\",\"100%\"],\
+[\"!No Light\",\"Specials/No Light.bmp\",\"2\",\"5\",\"100%\"]]";
+
+
+#define max_incoming_time 30000
+#define SEQUENCE_FILENAME "/sequence.seq"
+#define SEQUENCE_FILE "sequence.seq"
+bool hue_change=false;
+String patternlist[120];
+int patterns_on_hoop=0;
+
+String ssid;
+uint64_t chipid; // The chip ID is essentially its MAC address(length: 6 bytes).
+uint16_t chip; 
+
+ //Images
+#include "Bitmap.h"
+Bitmap currentBitmap;
+
+int imageNumber = 0;
+#include "images.h"
+
+uint8_t tick = 0;
+
+#define BLE_SCAN_TIME_SECONDS 2
+#define BLE_SCAN_NEXT_INTERVAL_MILLIS 20000
+
+BLEServer pServer;
+BLECharacteristic pTxCharacteristic;
+BLEAdvertising pAdvertising;
+static BLERemoteCharacteristic pRemoteCharacteristic;
+static BLEAdvertisedDevice myDevice;
+static BLEClient pClient;  // global so the connection stays alive
+unsigned long ble_scan_start;
+unsigned long ble_scan_next;
+unsigned long ble_readvertise_time;
+
+
+static bool doConnectRemote = false;
+static bool doScanRemote = true;
+static bool connectedRemote = false;
+bool deviceConnected = false;
+int number_devices_connected=0;
+bool ble_restart_required=false;
+bool oldDeviceConnected = false;
+bool ble_do_restart=false;
+
+uint8_t txValue = 0;
+int ble_command_length=0;
+
+int flash = 5;
+
+int SQUARE_SIZE;
+
+static BLEUUID serviceUUID("6E400001-B5A3-F393-E0A9-E50E24DCCA9E");
+// The characteristic of the remote service we are interested in.
+static BLEUUID    charUUID("6E400003-B5A3-F393-E0A9-E50E24DCCA9E");
+
+#define SERVICE_UUID "6E400001-B5A3-F393-E0A9-E50E24DCCA9E" // UART service UUID
+#define CHARACTERISTIC_UUID_RX "6E400002-B5A3-F393-E0A9-E50E24DCCA9E"
+#define CHARACTERISTIC_UUID_TX "6E400003-B5A3-F393-E0A9-E50E24DCCA9E"
+
+
+#define HOOP_DEBUG 1;
+char  FADEOUT[10]= "!Fade Out";
+char  FADEIN[9]= "!Fade In";
+char HUECHANGE[14]= "!Hue Change";
+char NOLIGHT[10]=  "!No Light";
+char RANDOM[8]= "!Random";
+char SEQUENCERANDOM[17]= "!Sequence Random";
+
+char RAINBOW[9]="!Rainbow";
+char RRAINBOW[11]="!R Rotate";
+char FLASHRGB[11]="!Flash RGB";
+char SPARKLES[10]="!Sparkles";
+
+char sequence_player_command='a';
+char sequence_player_last_command='a';
+
+int sequence_jump=0;
+String prop_type="h";
+char sensor_type='m';
+
+
+/*
+'c' - seq back
+'r' - seq restart
+'p' - seq pause
+'s' - seq stop
+'a' - seq play
+'f' - seq forward
+'j' - seq jump
+*/
+
+/* Assign a unique ID to the sensors */
+Adafruit_9DOF                dof   = Adafruit_9DOF();
+Adafruit_LSM303_Accel_Unified accel = Adafruit_LSM303_Accel_Unified(30301);
+Adafruit_LSM303_Mag_Unified   mag   = Adafruit_LSM303_Mag_Unified(30302);
+
+/* Update this with the correct SLP for accurate altitude measurements */
+float seaLevelPressure = SENSORS_PRESSURE_SEALEVELHPA;
+
+#include <MPU9250_asukiaaa.h>
+
+// MPU9250
+#define MPU9250_SDA_PIN 5
+#define MPU9250_SCL_PIN 18
+
+MPU9250_asukiaaa mySensor;
+float aX, aY, aZ, aSqrt, gX, gY, gZ, mDirection, mX, mY, mZ;
+
+void initSensors()
+{
+  if(!accel.begin())
+  {
+    /* There was a problem detecting the LSM303 ... check your connections */
+    Serial.println(F("Ooops, no LSM303 detected ... Check your wiring!"));
+    while(1);
+  }
+  if(!mag.begin())
+  {
+    /* There was a problem detecting the LSM303 ... check your connections */
+    Serial.println("Ooops, no LSM303 detected ... Check your wiring!");
+    while(1);
+  }
+}
+
+void print_reset_reason(RESET_REASON reason)
+{
+  switch ( reason)
+  {
+    case 1 : Serial.println ("POWERON_RESET");break;          /**<1,  Vbat power on reset*/
+    case 3 : Serial.println ("SW_RESET");break;               /**<3,  Software reset digital core*/
+    case 4 : Serial.println ("OWDT_RESET");break;             /**<4,  Legacy watch dog reset digital core*/
+    case 5 : Serial.println ("DEEPSLEEP_RESET");break;        /**<5,  Deep Sleep reset digital core*/
+    case 6 : Serial.println ("SDIO_RESET");break;             /**<6,  Reset by SLC module, reset digital core*/
+    case 7 : Serial.println ("TG0WDT_SYS_RESET");break;       /**<7,  Timer Group0 Watch dog reset digital core*/
+    case 8 : Serial.println ("TG1WDT_SYS_RESET");break;       /**<8,  Timer Group1 Watch dog reset digital core*/
+    case 9 : Serial.println ("RTCWDT_SYS_RESET");break;       /**<9,  RTC Watch dog Reset digital core*/
+    case 10 : Serial.println ("INTRUSION_RESET");break;       /**<10, Instrusion tested to reset CPU*/
+    case 11 : Serial.println ("TGWDT_CPU_RESET");break;       /**<11, Time Group reset CPU*/
+    case 12 : Serial.println ("SW_CPU_RESET");break;          /**<12, Software reset CPU*/
+    case 13 : Serial.println ("RTCWDT_CPU_RESET");break;      /**<13, RTC Watch dog Reset CPU*/
+    case 14 : Serial.println ("EXT_CPU_RESET");break;         /**<14, for APP CPU, reseted by PRO CPU*/
+    case 15 : Serial.println ("RTCWDT_BROWN_OUT_RESET");break;/**<15, Reset when the vdd voltage is not stable*/
+    case 16 : Serial.println ("RTCWDT_RTC_RESET");break;      /**<16, RTC Watch dog reset digital core and rtc module*/
+    default : Serial.println ("NO_MEAN");
+  }
+}
+
+void verbose_print_reset_reason(RESET_REASON reason)
+{
+  switch ( reason)
+  {
+    case 1  : Serial.println ("Vbat power on reset");break;
+    case 3  : Serial.println ("Software reset digital core");break;
+    case 4  : Serial.println ("Legacy watch dog reset digital core");break;
+    case 5  : Serial.println ("Deep Sleep reset digital core");break;
+    case 6  : Serial.println ("Reset by SLC module, reset digital core");break;
+    case 7  : Serial.println ("Timer Group0 Watch dog reset digital core");break;
+    case 8  : Serial.println ("Timer Group1 Watch dog reset digital core");break;
+    case 9  : Serial.println ("RTC Watch dog Reset digital core");break;
+    case 10 : Serial.println ("Instrusion tested to reset CPU");break;
+    case 11 : Serial.println ("Time Group reset CPU");break;
+    case 12 : Serial.println ("Software reset CPU");break;
+    case 13 : Serial.println ("RTC Watch dog Reset CPU");break;
+    case 14 : Serial.println ("for APP CPU, reseted by PRO CPU");break;
+    case 15 : Serial.println ("Reset when the vdd voltage is not stable");break;
+    case 16 : Serial.println ("RTC Watch dog reset digital core and rtc module");break;
+    default : Serial.println ("NO_MEAN");
+  }
+}
+
+
+bool isDigit (char digit)
+{
+  switch (digit)
+  {
+    case '0': return true;break;
+    case '1': return true;break;
+    case '2': return true;break;
+    case '3': return true;break;
+    case '4': return true;break;
+    case '5': return true;break;
+    case '6': return true;break;
+    case '7': return true;break;
+    case '8': return true;break;
+    case '9': return true;break;
+  }
+  return false;
+}
+
+
+int  pattern_speed_from_percentage( const char* ps)
+{
+
+  if (strcmp(ps, "1%") == 0){Serial.println("PATTERN_DELAY 1%");return PATTERN_DELAY_1;}
+  if (strcmp(ps, "5%") == 0){Serial.println("PATTERN_DELAY 5%");return PATTERN_DELAY_5;}
+  if (strcmp(ps, "10%") == 0){Serial.println("PATTERN_DELAY 10%");return PATTERN_DELAY_10;}
+  if (strcmp(ps, "15%") == 0){Serial.println("PATTERN_DELAY 15%");return PATTERN_DELAY_15;}
+  if (strcmp(ps, "20%") == 0){Serial.println("PATTERN_DELAY 20%");return PATTERN_DELAY_20;}
+  if (strcmp(ps, "25%") == 0){Serial.println("PATTERN_DELAY 25%");return PATTERN_DELAY_25;}
+  if (strcmp(ps, "30%") == 0){Serial.println("PATTERN_DELAY 30%");return PATTERN_DELAY_30;}
+  if (strcmp(ps, "35%") == 0){Serial.println("PATTERN_DELAY 35%");return PATTERN_DELAY_35;}
+  if (strcmp(ps, "40%") == 0){Serial.println("PATTERN_DELAY 40%");return PATTERN_DELAY_40;}
+  if (strcmp(ps, "45%") == 0){Serial.println("PATTERN_DELAY 45%");return PATTERN_DELAY_45;}
+  if (strcmp(ps, "50%") == 0){Serial.println("PATTERN_DELAY 50%");return PATTERN_DELAY_50;}
+  if (strcmp(ps, "55%") == 0){Serial.println("PATTERN_DELAY 55%");return PATTERN_DELAY_55;}
+  if (strcmp(ps, "60%") == 0){Serial.println("PATTERN_DELAY 60%");return PATTERN_DELAY_60;}
+  if (strcmp(ps, "65%") == 0){Serial.println("PATTERN_DELAY 65%");return PATTERN_DELAY_65;} 
+  if (strcmp(ps, "70%") == 0){Serial.println("PATTERN_DELAY 70%");return PATTERN_DELAY_70;}
+  if (strcmp(ps, "75%") == 0){Serial.println("PATTERN_DELAY 75%");return PATTERN_DELAY_75;}
+  if (strcmp(ps, "80%") == 0){Serial.println("PATTERN_DELAY 80%");return PATTERN_DELAY_80;}
+  if (strcmp(ps, "85%") == 0){Serial.println("PATTERN_DELAY 85%");return PATTERN_DELAY_85;}
+  if (strcmp(ps, "90%") == 0){Serial.println("PATTERN_DELAY 90%");return PATTERN_DELAY_90;}
+  if (strcmp(ps, "95%") == 0){Serial.println("PATTERN_DELAY 95%");return PATTERN_DELAY_95;}         
+  if (strcmp(ps, "100%") == 0){Serial.println("PATTERN_DELAY 100%");return PATTERN_DELAY_100;}  
+
+  return 250;
+
+}
+
+String  percentage_from_pattern_speed( int p_delay)
+{
+
+  if (p_delay==PATTERN_DELAY_1){Serial.println("PATTERN_DELAY 1%");return PATTERN_PERCENT_1;}
+  if (p_delay==PATTERN_DELAY_5){Serial.println("PATTERN_DELAY 5%");return PATTERN_PERCENT_5;}
+  if (p_delay==PATTERN_DELAY_10){Serial.println("PATTERN_DELAY 10%");return PATTERN_PERCENT_10;}
+  if (p_delay==PATTERN_DELAY_15){Serial.println("PATTERN_DELAY 15%");return PATTERN_PERCENT_15;}
+  if (p_delay==PATTERN_DELAY_20){Serial.println("PATTERN_DELAY 20%");return PATTERN_PERCENT_20;}
+  if (p_delay==PATTERN_DELAY_25){Serial.println("PATTERN_DELAY 25%");return PATTERN_PERCENT_25;}
+  if (p_delay==PATTERN_DELAY_30){Serial.println("PATTERN_DELAY 30%");return PATTERN_PERCENT_30;}
+  if (p_delay==PATTERN_DELAY_35){Serial.println("PATTERN_DELAY 35%");return PATTERN_PERCENT_35;}
+  if (p_delay==PATTERN_DELAY_40){Serial.println("PATTERN_DELAY 40%");return PATTERN_PERCENT_40;}
+  if (p_delay==PATTERN_DELAY_45){Serial.println("PATTERN_DELAY 45%");return PATTERN_PERCENT_45;}
+  if (p_delay==PATTERN_DELAY_50){Serial.println("PATTERN_DELAY 50%");return PATTERN_PERCENT_50;}
+  if (p_delay==PATTERN_DELAY_55){Serial.println("PATTERN_DELAY 55%");return PATTERN_PERCENT_55;}
+  if (p_delay==PATTERN_DELAY_60){Serial.println("PATTERN_DELAY 60%");return PATTERN_PERCENT_60;}
+  if (p_delay==PATTERN_DELAY_65){Serial.println("PATTERN_DELAY 65%");return PATTERN_PERCENT_65;} 
+  if (p_delay==PATTERN_DELAY_70){Serial.println("PATTERN_DELAY 70%");return PATTERN_PERCENT_70;}
+  if (p_delay==PATTERN_DELAY_75){Serial.println("PATTERN_DELAY 75%");return PATTERN_PERCENT_75;}
+  if (p_delay==PATTERN_DELAY_80){Serial.println("PATTERN_DELAY 80%");return PATTERN_PERCENT_80;}
+  if (p_delay==PATTERN_DELAY_85){Serial.println("PATTERN_DELAY 85%");return PATTERN_PERCENT_85;}
+  if (p_delay==PATTERN_DELAY_90){Serial.println("PATTERN_DELAY 90%");return PATTERN_PERCENT_90;}
+  if (p_delay==PATTERN_DELAY_95){Serial.println("PATTERN_DELAY 95%");return PATTERN_PERCENT_95;}         
+  if (p_delay==PATTERN_DELAY_100){Serial.println("PATTERN_DELAY 100%");return PATTERN_PERCENT_100;}  
+
+  return "100%";
+
+}
+
+void do_accel()
+{
+
+  if (sensor_type=='m')
+  {
+  uint8_t sensorId;
+    if (mySensor.readId(&sensorId) == 0) {
+      Serial.println("sensorId: " + String(sensorId));
+    } else {
+      Serial.println("Cannot read sensorId");
+    }
+
+    if (mySensor.accelUpdate() == 0) {
+      aX = mySensor.accelX();
+      aY = mySensor.accelY();
+      aZ = mySensor.accelZ();
+      aSqrt = mySensor.accelSqrt();
+      Serial.println("accelX: " + String(aX));
+      Serial.println("accelY: " + String(aY));
+      Serial.println("accelZ: " + String(aZ));
+      Serial.println("accelSqrt: " + String(aSqrt));
+    } else {
+      Serial.println("Cannod read accel values");
+    }
+
+    if (mySensor.gyroUpdate() == 0) {
+      gX = mySensor.gyroX();
+      gY = mySensor.gyroY();
+      gZ = mySensor.gyroZ();
+      Serial.println("gyroX: " + String(gX));
+      Serial.println("gyroY: " + String(gY));
+      Serial.println("gyroZ: " + String(gZ));
+    } else {
+      Serial.println("Cannot read gyro values");
+    }
+
+    if (mySensor.magUpdate() == 0) {
+      mX = mySensor.magX();
+      mY = mySensor.magY();
+      mZ = mySensor.magZ();
+      mDirection = mySensor.magHorizDirection();
+      Serial.println("magX: " + String(mX));
+      Serial.println("maxY: " + String(mY));
+      Serial.println("magZ: " + String(mZ));
+      Serial.println("horizontal direction: " + String(mDirection));
+    } else {
+      Serial.println("Cannot read mag values");
+    }
+
+    Serial.println("at " + String(millis()) + "ms");
+    Serial.println(""); // Add an empty line
+
+  }
+  else
+  {
+  
+  sensors_event_t accel_event;
+    sensors_event_t mag_event;
+    sensors_vec_t   orientation;
+
+    /* Calculate pitch and roll from the raw accelerometer data */
+    accel.getEvent(&accel_event);
+    if (dof.accelGetOrientation(&accel_event, &orientation))
+    {
+      /* 'orientation' should have valid .roll and .pitch fields */
+      Serial.print(F("Roll: "));
+      Serial.print(orientation.roll);
+      Serial.print(F("; "));
+      Serial.print(F("Pitch: "));
+      Serial.print(orientation.pitch);
+      Serial.print(F("; "));
+    }
+    
+    /* Calculate the heading using the magnetometer */
+    mag.getEvent(&mag_event);
+    if (dof.magGetOrientation(SENSOR_AXIS_Z, &mag_event, &orientation))
+    {
+      /* 'orientation' should have valid .heading data now */
+      Serial.print(F("Heading: "));
+      Serial.print(orientation.heading);
+      Serial.print(F("; "));
+    }
+
+    Serial.println(F(""));
+
+    /* code */
+  }
+
+}
+
+
+
+void hard_restart() {
+  // Same as the original: 1 second watchdog, panic on timeout, then wait
+  esp_task_wdt_config_t config = {};
+  config.timeout_ms = 1000;
+  config.idle_core_mask = (1 << 0) | (1 << 1);  // both idle tasks, as in sdkconfig
+  config.trigger_panic = true;
+  esp_task_wdt_reconfigure(&config);
+  esp_task_wdt_add(NULL);
+  while(true);
+}
+
+// Same job as the original direct TIMERG0 register writes
+static void feed_hardware_watchdog() {
+  wdt_hal_context_t wdt = {};
+  wdt.inst = WDT_MWDT0;
+  wdt.mwdt_dev = &TIMERG0;
+  wdt_hal_write_protect_disable(&wdt);
+  wdt_hal_feed(&wdt);
+  wdt_hal_write_protect_enable(&wdt);
+}
+
+void process_characteristic(std::string rxValue )
+{
+  
+
+
+    const char *chr = rxValue.c_str();
+
+#ifdef HOOP_DEBUG
+Serial.print("Incoming BLE >");
+Serial.print(mask_message(rxValue).c_str());
+Serial.print("< ");
+Serial.print("Incoming BLE length>");
+Serial.print(rxValue.length());
+Serial.println("<");
+#endif
+    // the app's reply to "update finished" - only taken while the update is waiting for it
+    if (update_handle_app_reply(rxValue.data(), rxValue.length())) return;
+//bool is_malloced=false;
+
+//uint8_t *pattern_to_save;
+
+    if (incoming_pattern)
+    {
+      File pattern_file;
+
+    #ifdef HOOP_DEBUG
+      Serial.println("Processing Pattern.");
+    #endif
+
+
+     for (int f =0;f<rxValue.length();f++)
+     {
+       //pattern_to_save[current_byte]=chr[f];
+       pattern_to_save[current_byte]=chr[f];
+       current_byte++;
+
+     } 
+    // current_byte=current_byte+rxValue.length();
+    #ifdef HOOP_DEBUG
+     Serial.println("current_byte");
+     Serial.println(current_byte);
+     Serial.println("number_bytes");
+     Serial.println(number_bytes);
+    #endif
+
+     if (current_byte>=number_bytes)
+     {
+       #ifdef HOOP_DEBUG
+       Serial.println("Pattern Received - Writing File.");
+ #endif
+       display_image=pattern_name;
+       pattern_name="/"+pattern_name;
+
+       pattern_file=SPIFFS.open(pattern_name, "w");
+      
+
+
+  if (pattern_file.write(pattern_to_save,number_bytes)) {
+       #ifdef HOOP_DEBUG
+
+        Serial.println("File was written");
+        #endif
+  } else {
+      #ifdef HOOP_DEBUG
+
+    Serial.println("File write failed");
+    #endif
+  }
+       current_byte=0;
+       incoming_pattern=false;
+     //  is_malloced=false;       
+       pattern_file.close();
+
+      #ifdef HOOP_DEBUG
+
+       Serial.println("File added");
+       Serial.println("command is now");
+       
+       Serial.println(command);
+      #endif       
+      
+      const size_t CAPACITY = JSON_ARRAY_SIZE(7);
+
+     StaticJsonDocument<CAPACITY> doc;
+
+     JsonArray array = doc.to<JsonArray>();
+   //  JsonArray array1 = doc.to<JsonArray>();
+   //  array.set(array1);
+     
+      array.add (display_image);
+      array.add ("filepat");
+      array.add(10);
+      array.add(brightness);
+      array.add(percentage_from_pattern_speed(pattern_delay));
+  
+      display_image_parameters="";
+      serializeJson(doc, display_image_parameters);
+
+       serializeJson(doc, Serial);
+Serial.println("in upload of pattern  ");
+Serial.println("display_image_parameters  are ");
+Serial.println(display_image_parameters);
+
+
+      command='@';
+       }
+     }
+     else
+     {
+      if (incoming_sequence)
+      {
+        command='z';
+        File sequence_file;
+
+          #ifdef HOOP_DEBUG
+            Serial.println("Processing Sequence.");
+          #endif
+
+          for (int f =0;f<rxValue.length();f++)
+          {
+                  //pattern_to_save[current_byte]=chr[f];
+               sequence_to_save[current_byte]=chr[f];
+              current_byte++;
+          } 
+                // current_byte=current_byte+rxValue.length();
+                #ifdef HOOP_DEBUG
+                Serial.println("current_byte");
+                Serial.println(current_byte);
+                Serial.println("number_bytes");
+                Serial.println(number_bytes_seq);
+                #endif
+
+                if (current_byte>=number_bytes_seq)
+                {
+                  #ifdef HOOP_DEBUG
+                  Serial.println("Sequence Received - Writing File.");
+                  #endif
+                 // display_image=pattern_name;
+                //  pattern_name="/"+pattern_name;
+
+                  sequence_file=SPIFFS.open(SEQUENCE_FILENAME, "w");
+                  
+                  for (int f =0;f<number_bytes_seq;f++)
+                {
+                //  int i=int(chr[pattern_to_save[current_byte]]);
+              /*Serial.print("Character in File at ");
+              Serial.print(f);
+            int i=int(pattern_to_save[f]);
+              Serial.print(" is ");
+              Serial.print(i);    
+              Serial.print(" is ");
+              Serial.println(pattern_to_save[f]);
+              */
+                //   pattern_to_save[current_byte]=chr[f];
+                  
+                } 
+
+              if (sequence_file.write(sequence_to_save,number_bytes_seq)) {
+                #ifdef HOOP_DEBUG
+
+                    Serial.println("File was written");
+                    #endif
+              } else {
+                #ifdef HOOP_DEBUG
+                Serial.println("File write failed");
+                #endif
+              }
+
+          //    Serial.println(sequence_to_save);
+
+                  current_byte=0;
+                  incoming_sequence=false;
+                //  is_malloced=false;       
+                  sequence_file.close();
+#ifdef HOOP_DEBUG
+                  Serial.println("Sequence File added");
+                  Serial.println("command is now");
+                  Serial.println(command);
+#endif
+                  delay(1000);
+                  command='s';
+ 
+
+          }
+      }
+      else
+      {
+         #ifdef HOOP_DEBUG
+         Serial.println("not pattern or seq:");
+         #endif
+
+        if (chr[0] == '?' && rxValue.length()>1)      {
+          #ifdef HOOP_DEBUG
+              Serial.println("received filename");
+              #endif
+              ble_command_length=rxValue.length();
+            
+              std::string rx = rxValue.substr(1,rxValue.length()-1);
+              pattern_name = rx.c_str();
+              current_byte=0;
+              #ifdef HOOP_DEBUG
+              Serial.println(pattern_name);
+              #endif
+
+              last_command=command;
+              command='z';
+            }
+
+            //SEQUENCES **************
+
+            if (chr[0] == '=' && rxValue.length()>1)   
+            {
+              command='z';
+              #ifdef HOOP_DEBUG
+              Serial.println("received sequence filesize");
+              #endif
+              ble_command_length=rxValue.length();
+            
+              std::string rx = rxValue.substr(1,rxValue.length()-1);
+              //pattern_size = rx.c_str();
+              
+              char *number_bytes_c;
+
+              number_bytes_c = (char *)malloc(sizeof(char)*rxValue.length()-1);
+
+              #ifdef HOOP_DEBUG
+              Serial.println("sizeof");
+              Serial.println(sizeof(number_bytes_c));
+              #endif
+
+              for (int i=0;i<rxValue.length()-1;i++)
+              {
+                number_bytes_c[i]=rx[i];
+                #ifdef HOOP_DEBUG
+                Serial.print("number_bytes_c[i]");
+                Serial.print(number_bytes_c[i]);
+                #endif
+              }
+
+              number_bytes_c[rxValue.length()-1]=' ';
+              #ifdef HOOP_DEBUG
+              Serial.println("number_bytes_c");
+              Serial.println(number_bytes_c);
+              Serial.print("Incoming Bytes ");
+              #endif
+              
+            // printf("it is %s", *number_bytes_c);
+              number_bytes_seq=atoi(number_bytes_c);
+              //printf("it is %d\n", number_bytes);
+              #ifdef HOOP_DEBUG
+              Serial.println("freeing number_bytes_c");
+              #endif
+
+              free ( number_bytes_c);
+
+              #ifdef HOOP_DEBUG  
+              Serial.println(number_bytes_seq);
+              Serial.println("wtf!!!!!f");
+              #endif
+              incoming_sequence=true;
+              current_byte=0;
+              last_command=command;
+              command='f';
+
+              delay(500);
+              yield();
+      //printf("current free heap: %d, minimum ever free heap: %d\n", xPortGetFreeHeapSize(), xPortGetMinimumEverFreeHeapSize());
+            }
+
+
+      // PATTERNS ***************************
+
+            if (chr[0] == '>' && rxValue.length()>1)   
+            {
+              #ifdef HOOP_DEBUG
+              Serial.println("received filesize");
+              ble_command_length=rxValue.length();
+              #endif
+              std::string rx = rxValue.substr(1,rxValue.length()-1);
+              //pattern_size = rx.c_str();
+              
+              char *number_bytes_c;
+
+              number_bytes_c = (char *)malloc(sizeof(char)*rxValue.length()-1);
+              #ifdef HOOP_DEBUG
+              Serial.println("sizeof");
+              Serial.println(sizeof(number_bytes_c));
+              #endif
+              for (int i=0;i<rxValue.length()-1;i++)
+              {
+                number_bytes_c[i]=rx[i];
+                #ifdef HOOP_DEBUG
+                Serial.print("number_bytes_c[i]");
+                Serial.print(number_bytes_c[i]);
+                #endif
+              }
+
+              number_bytes_c[rxValue.length()-1]=' ';
+              #ifdef HOOP_DEBUG
+              Serial.println("number_bytes_c");
+              Serial.println(number_bytes_c);
+              Serial.print("Incoming Bytes ");
+              #endif   
+            // printf("it is %s", *number_bytes_c);
+              number_bytes=atoi(number_bytes_c);
+              //printf("it is %d\n", number_bytes);
+              #ifdef HOOP_DEBUG
+              Serial.println("freeing number_bytes_c");
+              #endif
+              free ( number_bytes_c);
+
+              #ifdef HOOP_DEBUG  
+              Serial.println(number_bytes);
+              #endif  
+              incoming_pattern=true;
+              current_byte=0;
+              last_command=command;
+              command='f';
+
+
+            }
+           
+        if (chr[0] == '@' && rxValue.length()>1)      {
+              #ifdef HOOP_DEBUG
+              Serial.print("displaying image with parameters");
+              #endif
+              ble_command_length=rxValue.length();
+            
+              std::string rx = rxValue.substr(1,rxValue.length()-1);
+              display_image_parameters = rx.c_str();
+              current_byte=0;
+              command='@';
+              #ifdef HOOP_DEBUG
+              Serial.println(display_image_parameters);
+              #endif
+            }
+
+          
+        if (chr[0] == '+' && rxValue.length()>1)      {
+              #ifdef HOOP_DEBUG
+
+              Serial.println("displaying colour ");
+              #endif
+              ble_command_length=rxValue.length();
+            
+              std::string rx = rxValue.substr(1,rxValue.length()-1);
+              display_colour = rx.c_str();
+              command='+';
+              #ifdef HOOP_DEBUG
+              Serial.println(display_colour);
+              Serial.println('+');
+              #endif
+              new_colour=false;
+            }            
+
+           if (chr[0] == 'c'  && rxValue.length()>1)
+            {
+              listDir(SPIFFS, "/", 0);
+              #ifdef HOOP_DEBUG
+              Serial.print("Deleting ");
+              #endif
+              ble_command_length=rxValue.length();
+              std::string rx = rxValue.substr(1,rxValue.length()-1);
+
+              char delete_i[rx.size()+1];
+              strcpy(delete_i,rx.c_str());
+              deleteFile(SPIFFS,delete_i);
+              listDir(SPIFFS, "/", 0);
+            }
+          
+          if (rxValue.length() == 1)
+          {
+            command1='\0';
+
+
+            if (chr[0] == '['){
+              #ifdef HOOP_DEBUG
+              Serial.println("LED on at start");
+          //    Serial.println("Parameters sent - restarting ESP.");
+              #endif
+              osHoop_preferences.putString("power_at_start","y");
+            //  delay(500);
+          //    esp_restart();
+            }
+            
+           if (chr[0] == ']'){
+              #ifdef HOOP_DEBUG
+              Serial.println("LED off at start");
+            //  Serial.println("Parameters sent - restarting ESP.");
+              #endif
+              osHoop_preferences.putString("power_at_start","n");
+     
+            }
+
+
+            if (chr[0] == 'U' || chr[0] == 'u'){
+              #ifdef HOOP_DEBUG
+              Serial.println("UPDATING!!!!");
+              command = 'u';
+              #endif
+            }
+            if (chr[0] == 'D' || chr[0] == 'd')
+            {
+              Serial.println("d!!!!");
+              #ifdef HOOP_DEBUG
+              command = 'd';
+              #endif
+            }
+            if (chr[0] == 'i' || chr[0] == 'I')
+            {
+
+              delay(100);
+              #ifdef HOOP_DEBUG
+              Serial.println("Formatting File System.");
+              Serial.println("Hoop Reset sent - restarting ESP.");
+              #endif
+              command = 'z';
+              delay(250);
+              SPIFFS.format();
+              delay(250);
+           //   command = 's';
+              delay(500);
+           //   esp_restart();
+hard_restart();
+            }
+
+            if (chr[0] == '#')
+            {
+              #ifdef HOOP_DEBUG
+              Serial.println("#");
+              #endif
+              
+              hue_change=true;
+              //command = 'd';
+            }      
+            if (chr[0] == 'R' || chr[0] == 'r')
+            {
+              #ifdef HOOP_DEBUG
+              Serial.println("r!!!!");
+              #endif
+              
+              command = 'r';
+            }
+            if (chr[0] == 'G' || chr[0] == 'g')
+            {
+              #ifdef HOOP_DEBUG
+              Serial.println("g!!!!");
+              #endif
+              command = 'g';
+            }
+            if (chr[0] == 'B' || chr[0] == 'b')
+            {
+              #ifdef HOOP_DEBUG
+              Serial.println("b!!!!");
+              #endif
+              command = 'b';
+            }
+            if (chr[0] == 'S' || chr[0] == 's')
+            {
+              #ifdef HOOP_DEBUG
+              Serial.println("b!!!!");
+              #endif
+              command = 's';
+            
+            
+            }
+
+            if (chr[0] == 'O' || chr[0] == 'o')
+            {
+              #ifdef HOOP_DEBUG
+              Serial.println("o!!!!");
+              Serial.println("LEDS OFF!");
+              #endif
+              last_command=command;
+              command = 'o';
+
+              Serial.println("last_command");
+              Serial.println(last_command);
+              Serial.println("command");
+              Serial.println(last_command);
+
+            }
+            
+           if (chr[0] == '_' )
+            {
+
+                            Serial.println("last_command");
+              Serial.println(last_command);
+              Serial.println("command");
+              Serial.println(last_command);
+
+
+              #ifdef HOOP_DEBUG
+
+              Serial.println("LEDS On!");
+              #endif
+              command = last_command;
+            }
+
+
+
+            if (chr[0] == 'A' || chr[0] == 'a')
+            {
+              #ifdef HOOP_DEBUG
+              Serial.println("a!!!!");
+              #endif
+              command = 'a';
+            }
+
+            if (chr[0] == '1' || chr[0] == '1')
+            {
+              #ifdef HOOP_DEBUG
+              Serial.println("1!!!!");
+              #endif
+              command = '1';
+            }
+
+            if (chr[0] == '2' || chr[0] == '2')
+            {
+              #ifdef HOOP_DEBUG
+              Serial.println("2!!!!");
+              #endif
+              command = '2';
+            }
+            if (chr[0] == '3' || chr[0] == '3')
+            {
+              #ifdef HOOP_DEBUG
+              Serial.println("3!!!!");
+              #endif
+              command = '3';
+            }
+            if (chr[0] == 'P' || chr[0] == 'p')
+            {
+              #ifdef HOOP_DEBUG
+              Serial.println("p!!!!");
+              #endif
+              command = 'p';
+            }
+
+            if (chr[0] == '4' || chr[0] == '4')
+            {
+              #ifdef HOOP_DEBUG
+              Serial.println("4!!!!");
+              #endif
+              command = '4';
+            }
+
+            if (chr[0] == '5' || chr[0] == '5')
+            {
+              #ifdef HOOP_DEBUG
+              Serial.println("5!!!!");
+              #endif
+              command = '5';
+            }
+
+            if (chr[0] == 'q' || chr[0] == 'q')      {
+              #ifdef HOOP_DEBUG
+              Serial.println("q!!!!");
+              #endif
+              command = 'q';
+            }
+
+
+
+            if (chr[0] == 'e' || chr[0] == 'E')      {
+              #ifdef HOOP_DEBUG
+              Serial.println("e!!!!");
+              #endif
+              command = 'e';
+            }
+
+            if (chr[0] == 'K' || chr[0] == 'k')
+            {
+              #ifdef HOOP_DEBUG
+              Serial.println("K!!!!");
+              #endif
+              flash = flash - 1;
+              if (flash < 0)
+                flash = 0;
+                #ifdef HOOP_DEBUG
+              Serial.print("\nCurrent flash value is ");
+              Serial.println(flash);
+              #endif
+            }
+            if (chr[0] == 'L' || chr[0] == 'l')
+            {
+              #ifdef HOOP_DEBUG
+              Serial.println("l!!!!");
+              #endif
+
+              flash = flash + 1;
+              #ifdef HOOP_DEBUG
+              Serial.print("\nCurrent flash value is ");
+              Serial.println(flash);
+              #endif
+            }
+            #ifdef HOOP_DEBUG
+            //	  if (rxValue[i]
+            Serial.println("*********");
+            Serial.print("Received Value: ");
+            const std::string shown = mask_message(rxValue);
+            #endif
+
+            for (int i = 0; i < rxValue.length(); i++)
+            #ifdef HOOP_DEBUG
+              Serial.print(shown[i]);
+
+            Serial.println();
+            Serial.println("*********");
+            #endif
+            if (isDigit(chr[0])   )
+            {
+              #ifdef HOOP_DEBUG
+              Serial.print("Play One char digit pattern ");
+              Serial.println(chr[0]);
+              char dig[1];
+              dig[0]=chr[0];
+              stored_pattern=atoi(dig);
+            
+              #endif
+              command = '-';
+            }
+
+          }
+          if (rxValue.length() == 2)
+          {
+
+/*
+'c' - seq back
+'r' - seq restart
+'p' - seq pause
+'s' - seq stop
+'a' - seq play
+'f' - seq forward
+'j' - jump
+
+*/
+ 
+          if (chr[0] == 's' && ( chr[1] == 'c' || chr[1] == 'r' ||chr[1] == 'p' ||chr[1] == 's' ||chr[1] == 'a' || chr[1] == 'f'))
+          {
+            #ifdef HOOP_DEBUG
+            Serial.print("Player seq : ");
+            Serial.println( chr[1] );
+            #endif
+            if (sequence_player_command=='p' || sequence_player_command=='s' || sequence_player_command=='a' )
+            {
+              
+              sequence_player_last_command=sequence_player_command;
+            }
+
+            sequence_player_command=chr[1];
+          }
+
+          if (chr[0] == 'q' && chr[1] == 'p'  )
+          {
+            #ifdef HOOP_DEBUG
+            Serial.println("Sending Hoop Params.");
+            #endif
+            delay(500);
+
+            std::string send,sendparam,senddata;
+
+
+      //std::string rx = rxValue.substr(1,rxValue.length()-1);
+        //      String rxS = rx.c_str();
+
+
+            sendparam = "{-h";
+            senddata = hoopname.c_str();
+            send=sendparam+senddata;
+
+            pTxCharacteristic.setValue(String(send.c_str()));
+            pTxCharacteristic.notify();
+            delay(50);
+
+            sendparam = "{-b";
+            senddata = String(brightness).c_str();
+            send=sendparam+senddata;
+
+            pTxCharacteristic.setValue(String(send.c_str()));
+            pTxCharacteristic.notify();
+            delay(50); 
+
+            sendparam = "{-n";
+            senddata = String(number_leds).c_str();
+            send=sendparam+senddata;
+
+            pTxCharacteristic.setValue(String(send.c_str()));
+            pTxCharacteristic.notify();
+            delay(50);  
+
+            sendparam = "{-v";
+            senddata = String(versionMain).c_str();
+            send=sendparam+senddata;
+
+            pTxCharacteristic.setValue(String(send.c_str()));
+            pTxCharacteristic.notify();
+            delay(50);     
+
+            sendparam = "{-m";
+            senddata = String(versionDot).c_str();
+            send=sendparam+senddata;
+
+            pTxCharacteristic.setValue(String(send.c_str()));
+            pTxCharacteristic.notify();
+            delay(50);            
+
+            sendparam = "{-s";
+            int space_left=SPIFFS.totalBytes()-SPIFFS.usedBytes();
+            senddata = String(space_left).c_str();
+            send=sendparam+senddata;
+
+            pTxCharacteristic.setValue(String(send.c_str()));
+            pTxCharacteristic.notify();
+            delay(50);  
+            #ifdef HOOP_DEBUG
+            Serial.print("space_left");
+            Serial.println(space_left);
+            #endif
+            sendparam = "{-d";
+            senddata = String(SPIFFS.totalBytes()).c_str();
+            send=sendparam+senddata;
+
+            pTxCharacteristic.setValue(String(send.c_str()));
+            pTxCharacteristic.notify();
+            delay(50);  
+            
+            sendparam = "{-i";
+            senddata = String(ssid).c_str();
+            send=sendparam+senddata;
+
+            pTxCharacteristic.setValue(String(send.c_str()));
+            pTxCharacteristic.notify();
+            delay(50);  
+            
+            sendparam = "{-t";
+            senddata = String(prop_type).c_str();
+            send=sendparam+senddata;
+
+            pTxCharacteristic.setValue(String(send.c_str()));
+            pTxCharacteristic.notify();              
+            delay(50);  
+            
+            sendparam = "{-a";
+            senddata = String(ble_connect_prop_name).c_str();
+            send=sendparam+senddata;
+
+            pTxCharacteristic.setValue(String(send.c_str()));
+            pTxCharacteristic.notify(); 
+            delay(50);  
+            
+            if (connect_to_prop)
+            {
+              sendparam = "{->";
+
+              send=sendparam;
+
+              pTxCharacteristic.setValue(String(send.c_str()));
+
+              pTxCharacteristic.notify();  
+
+
+
+            }
+            else
+            {     
+              
+              sendparam = "{-<";
+
+              send=sendparam;
+
+              pTxCharacteristic.setValue(String(send.c_str()));
+              pTxCharacteristic.notify();  
+              
+            }
+            
+
+
+            send_power_space();
+
+          }
+
+            if ((chr[0] == 'r' || chr[0] == 'R') &&  (chr[1] == 'a' || chr[1] == 'A'))  
+            {
+              #ifdef HOOP_DEBUG
+              Serial.println("RA!!!!");
+              #endif
+
+              command = 'r';
+              command1 = 'a';
+            }
+
+             if (chr[0] == '~' )  
+            {
+              #ifdef HOOP_DEBUG
+              Serial.println("Setting PropType");
+              #endif
+
+              prop_type = chr[1];
+              std::string rx = rxValue.substr(1,rxValue.length()-1);
+              String rxS = rx.c_str();
+              #ifdef HOOP_DEBUG
+              Serial.print("Prop Type =");
+              Serial.println(rxS);
+               Serial.println("Parameters sent - restarting ESP.");
+              #endif
+
+              osHoop_preferences.putString("prop_type",rxS);
+              delay(500);
+              esp_restart();
+
+            }
+
+
+
+            if (chr[0] == 's'  &&  (chr[1] == 'c' || chr[1] == 'r' || chr[1] == 'p' || chr[1] == 't' || chr[1] == 'a'|| chr[1] == 'f'))  
+            {
+              #ifdef HOOP_DEBUG
+              Serial.println("Sequence player");
+              Serial.println(chr);
+              #endif
+
+              command = 's';
+              command1 = chr[1];
+            }
+
+
+
+
+
+
+            if ((chr[0] == 'r' || chr[0] == 'R') &&  (chr[1] == 'r' || chr[1] == 'R'))  
+            {
+              #ifdef HOOP_DEBUG
+              Serial.println("RR!!!!");
+              #endif
+
+              command = 'r';
+              command1 = 'r';
+          
+            }
+            if (isDigit(chr[0]) && isDigit(chr[1])  )
+            {
+              #ifdef HOOP_DEBUG
+              Serial.print("Two char digit - play pattern ");
+
+              Serial.println(chr[0]);
+              Serial.println(chr[1]);
+              #endif
+              char digs[2]={};
+              digs[0]=chr[0];
+              digs[1]=chr[1];
+              stored_pattern=atoi(digs);
+              command = '-';
+              command1 = '-';
+
+            }
+
+            if (chr[0] == 's' && chr[1] == 's'  )
+            {
+              #ifdef HOOP_DEBUG
+              Serial.print("Random seq");
+
+              Serial.println(chr[0]);
+              Serial.println(chr[1]);
+              #endif
+              command = chr[0];
+              command1 = chr[1];
+            }
+
+
+
+
+            if ((chr[0] == 'B' || chr[0] == 'b') &&  isDigit(chr[1]))  
+            {
+              
+              if (chr[1]=='1')
+              {
+                #ifdef HOOP_DEBUG
+                Serial.println("Setting Brightness 1!");
+                #endif
+                FastLED.setBrightness(BRIGHTNESS1); 
+              }
+              if (chr[1]=='2')
+              {
+                #ifdef HOOP_DEBUG
+                Serial.println("Setting Brightness 2!");
+                #endif
+                FastLED.setBrightness(BRIGHTNESS2); 
+              }
+              if (chr[1]=='3')
+              {
+                #ifdef HOOP_DEBUG
+                Serial.println("Setting Brightness 3!");
+                #endif
+                FastLED.setBrightness(BRIGHTNESS3); 
+              }  
+              if (chr[1]=='4')
+              {
+                #ifdef HOOP_DEBUG
+                Serial.println("Setting Brightness 9!");
+                #endif
+                FastLED.setBrightness(BRIGHTNESS4); 
+              } 
+              if (chr[1]=='5')
+              {
+                #ifdef HOOP_DEBUG
+                Serial.println("Setting Brightness 255!");
+                #endif
+                FastLED.setBrightness(BRIGHTNESS5); 
+              }                   
+            
+              
+            }
+
+
+          }
+
+          if (rxValue.length() == 3 && chr[0] == 'n'  && isDigit(chr[1]) && isDigit(chr[2])) 
+          {
+            
+            char number_to_store[2];
+
+            number_to_store[0]=chr[1];
+            number_to_store[1]=chr[2];
+            
+
+            #ifdef HOOP_DEBUG
+            Serial.print("Saving number of leds = ");
+            Serial.println(number_to_store);
+            #endif
+
+            osHoop_preferences.putInt("number_leds",atoi(number_to_store));
+               
+
+          }
+
+          if (rxValue.length() == 4 && chr[0] == 'n'  && isDigit(chr[1]) && isDigit(chr[2]) && isDigit(chr[3])  )
+          {
+            
+            char number_to_store[3];
+
+            number_to_store[0]=chr[1];
+            number_to_store[1]=chr[2];
+            number_to_store[2]=chr[3];
+
+            #ifdef HOOP_DEBUG
+            Serial.print("Saving number of leds = ");
+            Serial.println(number_to_store);
+            #endif
+
+            osHoop_preferences.putInt("number_leds",atoi(number_to_store));
+               
+
+          }
+          
+            if (rxValue.length() == 3 && chr[0] == 's' && chr[1] == 'b'  )
+            {
+              #ifdef HOOP_DEBUG
+              Serial.print("Save brightness");
+              #endif
+
+              char number_to_store[1];
+              number_to_store[0]=chr[2];
+
+              #ifdef HOOP_DEBUG
+              Serial.println(chr[0]);
+              Serial.println(chr[1]);
+              Serial.println(chr[2]);
+              #endif
+              osHoop_preferences.putInt("brightness",atoi(number_to_store));
+
+            }
+
+            if (chr[0]=='y' &&  isDigit(chr[1]) && isDigit(chr[2])  )
+            {
+              #ifdef HOOP_DEBUG
+              Serial.print("Change Pattern Speed");
+              #endif
+
+              char number_to_store[2];
+
+              number_to_store[0]=chr[1];
+              number_to_store[1]=chr[2];
+
+              #ifdef HOOP_DEBUG
+              Serial.println(chr[0]);
+              Serial.println(chr[1]);
+              Serial.println(chr[2]);
+              #endif
+              //osHoop_preferences.putInt("brightness",atoi(number_to_store));
+              int pattern_speed=atoi(number_to_store);
+              
+              switch (pattern_speed)
+              {
+                case 20: {pattern_delay=PATTERN_DELAY_100;break;}
+                case 19: {pattern_delay=PATTERN_DELAY_95;break;}
+                case 18: {pattern_delay=PATTERN_DELAY_90;break;}
+                case 17: {pattern_delay=PATTERN_DELAY_85;break;}
+                case 16: {pattern_delay=PATTERN_DELAY_80;break;}
+                case 15: {pattern_delay=PATTERN_DELAY_75;break;}
+                case 14: {pattern_delay=PATTERN_DELAY_70;break;}
+                case 13: {pattern_delay=PATTERN_DELAY_65;break;}
+                case 12: {pattern_delay=PATTERN_DELAY_60;break;}
+                case 11: {pattern_delay=PATTERN_DELAY_55;break;}
+                case 10: {pattern_delay=PATTERN_DELAY_50;break;}
+                case 9: {pattern_delay=PATTERN_DELAY_45;break;}
+                case 8: {pattern_delay=PATTERN_DELAY_40;break;}
+                case 7: {pattern_delay=PATTERN_DELAY_35;break;}
+                case 6: {pattern_delay=PATTERN_DELAY_30;break;}
+                case 5: {pattern_delay=PATTERN_DELAY_25;break;}
+                case 4: {pattern_delay=PATTERN_DELAY_20;break;}
+                case 3: {pattern_delay=PATTERN_DELAY_15;break;}
+                case 2: {pattern_delay=PATTERN_DELAY_10;break;}
+                case 1: {pattern_delay=PATTERN_DELAY_5;break;}
+                case 0: {pattern_delay=PATTERN_DELAY_1;break;}            
+                default:
+                {
+
+                }
+              }
+
+            }
+
+            if ((chr[0]=='x' &&  isDigit(chr[1])) || (chr[0]=='x' &&  isDigit(chr[1]) && isDigit(chr[2])))
+            {
+              #ifdef HOOP_DEBUG
+              Serial.print("Sequence Pattern number");
+              #endif
+
+                char digs[2];
+                digs[0]=chr[1];
+                digs[1]=chr[2];
+                sequence_jump=atoi(digs);
+                 if (sequence_player_command=='p' || sequence_player_command=='s' || sequence_player_command=='a' )
+                {
+              
+                  sequence_player_last_command=sequence_player_command;
+                }
+                sequence_player_command='j';
+            }
+
+          if (chr[0] == 'h')      {
+            #ifdef HOOP_DEBUG
+              Serial.println("h!!!!");
+              Serial.print("Saving Hoopname=");
+              #endif
+              ble_command_length=rxValue.length();
+              
+
+              std::string rx = rxValue.substr(1,rxValue.length()-1);
+              String rxS = rx.c_str();
+              #ifdef HOOP_DEBUG
+              Serial.print("Hoop name =");
+              Serial.println(rxS);
+              #endif
+              
+              osHoop_preferences.putString("hoopname",rxS);
+            }
+          
+            if (chr[0] == 'w' && rxValue.length()>1)      {
+              #ifdef HOOP_DEBUG
+              Serial.println("w > 1!!!!");
+              ble_command_length=rxValue.length();
+              #endif
+              #ifdef HOOP_DEBUG
+              Serial.print("Saving WifiName=");
+              #endif
+              std::string rx = rxValue.substr(1,rxValue.length()-1);
+              String rxS = rx.c_str();
+              #ifdef HOOP_DEBUG
+              Serial.println(rxS);
+              #endif
+              osHoop_preferences.putString("wifiname",rxS);
+            }
+
+            if (chr[0] == 'p' && rxValue.length()>1)      {
+              #ifdef HOOP_DEBUG
+              Serial.println("p > 1!!!!");
+              ble_command_length=rxValue.length();
+              #endif
+              #ifdef HOOP_DEBUG
+              Serial.print("Saving Wifipasswd=");
+              #endif
+              std::string rx = rxValue.substr(1,rxValue.length()-1);
+              String rxS = rx.c_str();
+              #ifdef HOOP_DEBUG
+              Serial.println(mask_password(rxS.c_str()).c_str());
+              #endif
+              osHoop_preferences.putString("wifipasswd",rxS);
+            }
+
+            if (chr[0] == ';' && rxValue.length()>1)      {
+              #ifdef HOOP_DEBUG
+              Serial.println("; > 1!!!!");
+              ble_command_length=rxValue.length();
+              #endif
+              #ifdef HOOP_DEBUG
+              Serial.println("Connect to BLE Prop on");              
+              Serial.print("Saving BLE connect to prop name=");
+              #endif
+              connect_to_prop=true;
+              osHoop_preferences.putString("connect_to_prop","y");
+              std::string rx = rxValue.substr(1,rxValue.length()-1);
+              String rxS = rx.c_str();
+              #ifdef HOOP_DEBUG
+              Serial.println(rxS);
+              #endif
+              osHoop_preferences.putString("c_prop_name",rxS);
+              ble_connect_prop_name=rxS;
+              connect_to_prop=true;
+
+            }
+            
+            if (chr[0] == ':' && rxValue.length()>1)      {
+              #ifdef HOOP_DEBUG
+              Serial.println("; > 1!!!!");
+              ble_command_length=rxValue.length();
+              #endif
+              #ifdef HOOP_DEBUG
+              Serial.println("Connect to BLE Prop off");
+              Serial.print("Saving BLE connect to prop name=");
+              #endif
+              connect_to_prop=false;
+              osHoop_preferences.putString("connect_to_prop","n");              
+              std::string rx = rxValue.substr(1,rxValue.length()-1);
+              String rxS = rx.c_str();
+              #ifdef HOOP_DEBUG
+              Serial.println(rxS);
+              #endif
+              osHoop_preferences.putString("c_prop_name",rxS);
+            }
+          }
+          #ifdef HOOP_DEBUG
+          Serial.println("out of callback");
+            printf("current free heap: %d, minimum ever free heap: %d\n", xPortGetFreeHeapSize(), xPortGetMinimumEverFreeHeapSize());
+          #endif
+        }
+  }
+
+static void notifyCallback(
+  BLERemoteCharacteristic& remoteCharacteristic,
+  const uint8_t* pData,
+  size_t length,
+  BLESubscription kind) {
+    Serial.print("Notify callback for characteristic ");
+    Serial.print(remoteCharacteristic.getUUID().toString().c_str());
+    Serial.print(" of data length ");
+    Serial.println(length);
+    Serial.print("data: ");
+    Serial.println(mask_message((char*)pData).c_str());
+
+    String rX((char*)pData);
+    //rX=rX.substring(1,length-1);
+
+
+    rX=rX.substring(0,length);
+
+    Serial.print("rX: ");
+    Serial.println(mask_message(rX.c_str()).c_str());
+
+   // std::string
+    process_characteristic(std::string(rX.c_str(), rX.length()));
+}
+
+void onRemoteConnect() {
+    Serial.println("Remote BLE Prop Connect");
+    number_devices_connected++;
+    // number_devices_connected - can fall out of any of the callbacks so we need to make sure they are all covered.
+}
+
+void onRemoteDisconnect() {
+    connectedRemote = false;
+    doScanRemote = true;
+    // jump back to sequence on a disconnect.
+    last_command='s';
+    command='v';
+    Serial.println("Remote BLE Prop onDisconnect");
+    number_devices_connected--;
+}
+
+ /**
+   * Called for each advertising BLE server.
+   */
+void onScanResult(const BLEAdvertisedDevice &advertisedDevice) {
+    Serial.print("BLE Advertised Device found: ");
+    Serial.println(advertisedDevice.toString().c_str());
+
+    // We have found a device, let us now see if it contains the service we are looking for.
+    //if (advertisedDevice.haveServiceUUID() && advertisedDevice.isAdvertisingService(serviceUUID)) {
+
+    String prop=ble_connect_prop_name;
+
+    Serial.print("Looking for ");
+    Serial.println(ble_connect_prop_name);
+    Serial.println("advertisedDevice.getName().compare(prop)");
+    Serial.println(advertisedDevice.getName().compareTo(prop));
+
+    if (advertisedDevice.getName() == prop) {
+
+      Serial.print("BLE Advertised Device found: ");
+      Serial.println(advertisedDevice.getName().c_str());
+      BLE.getScan().stop();
+      myDevice = advertisedDevice;
+      doConnectRemote  = true;
+      doScanRemote  = false;
+
+    } // Found our server
+    else
+    {
+      Serial.println("this is not the server your looking for");
+    }
+} // onScanResult
+
+
+
+//void scan_for_ble_prop(void *pvParameters)
+void scan_for_ble_prop()
+{
+
+
+
+  if (doScanRemote)
+  { //Serial.println("doscanremote is true");
+  }
+  else
+  {
+     //Serial.println("doscanremote is false");
+  }
+  
+    if (connectedRemote)
+  { //Serial.println("connectedRemote is true");
+  }
+  else
+  {
+     //Serial.println("connectedRemote is false");
+  }
+
+ Serial.print("number_devices_connected");
+  Serial.println(number_devices_connected);
+
+  // only scan every 15 seconds - keep advertising the rest of the time.
+
+  //connect_to_prop is flag on boot to say to connect
+  //doScanRemote - we have found the prop and dont want to do any more scanning.
+  
+
+  if (connect_to_prop  && !incoming_pattern && !incoming_sequence && doScanRemote && !connectedRemote && number_devices_connected==0)
+  {
+
+    if (connectedRemote)
+    {
+      Serial.println("connectedRemote is true - we shouldbt be here");
+    }
+    else
+    {
+      Serial.println("connectedRemote is false - this is correct");
+    }
+    
+
+    #ifdef HOOP_DEBUG
+    Serial.println("millis()>ble_scan_next - start scan!.");
+    Serial.println(millis());
+    Serial.println(ble_scan_next);
+    #endif
+
+
+    #ifdef HOOP_DEBUG
+    Serial.print(" BLE prop name if set is  ");  
+    Serial.println(ble_connect_prop_name);
+   // Serial.print("Running task : scan_for_ble_prop ");
+    #endif
+
+    //BLEDevice::getScan()->stop();
+    pAdvertising.stop();
+    pServer.stopAdvertising();
+  //  blackit();
+    delay(100);
+
+    BLEScan pBLEScan = BLE.getScan();
+    pBLEScan.onResult(onScanResult);
+    pBLEScan.setInterval(1349);
+    pBLEScan.setWindow(449);
+    pBLEScan.setActiveScan(true);
+    pBLEScan.startBlocking(BLE_SCAN_TIME_SECONDS * 1000);
+    ble_scan_start=millis();
+    ble_scan_next=millis()+BLE_SCAN_NEXT_INTERVAL_MILLIS;
+    ble_readvertise_time=millis()+(BLE_SCAN_TIME_SECONDS*1000);
+    ble_restart_required=true;
+   
+    //delay(2000);
+    //vTaskDelete(NULL);
+    
+    #ifdef HOOP_DEBUG
+   Serial.print("Closing  : scan_for_ble_prop ");
+    #endif
+
+  }
+}
+
+bool connectToServer() {
+
+  delay(3500);
+    // we may have found the remote service and reconnecting
+    doScanRemote=false;
+    
+    Serial.print("Forming a connection to ");
+    Serial.println(myDevice.getAddress().toString().c_str());
+    
+    pClient = BLE.createClient();
+    Serial.println(" - Created client");
+
+    BLE.setMTU(150);
+    Serial.println(" - set MTU 150");
+
+    pClient.onConnect([](BLEClient &, const BLEConnInfo &) { onRemoteConnect(); });
+    pClient.onDisconnect([](BLEClient &, const BLEConnInfo &, uint8_t) { onRemoteDisconnect(); });
+
+    BLERemoteService pRemoteService;
+
+    if ( !doScanRemote)
+    {
+      
+    // Connect to the remove BLE Server.
+      pClient.connect(myDevice);
+      pClient.discoverServices();  // if you pass BLEAdvertisedDevice instead of address, it will be recognized type of peer device address (public or private)
+      Serial.println(" - Connected to server");
+    }
+    else
+    {
+
+
+       Serial.println(" doScanRemote is false somehow.");
+      return false;
+    }
+    
+    if ( !doScanRemote)
+    {
+      // Obtain a reference to the service we are after in the remote BLE server.
+      pRemoteService = pClient.getService(serviceUUID);
+      if (!pRemoteService) {
+        Serial.print("Failed to find our service UUID: ");
+        Serial.println(serviceUUID.toString().c_str());
+        pClient.disconnect();
+        return false;
+      }
+      Serial.println(" - Found our service");
+    }
+    else
+    {
+      return false;
+    }
+
+    if ( !doScanRemote)
+    {
+      // Obtain a reference to the characteristic in the service of the remote BLE server.
+      pRemoteCharacteristic = pRemoteService.getCharacteristic(charUUID);
+      if (!pRemoteCharacteristic) {
+        Serial.print("Failed to find our characteristic UUID: ");
+        Serial.println(charUUID.toString().c_str());
+        pClient.disconnect();
+        return false;
+      }
+      Serial.println(" - Found our characteristic");
+    }
+    else
+    {
+      return false;
+    }
+
+    if ( !doScanRemote)
+    {
+
+      // Read the value of the characteristic.
+      if(pRemoteCharacteristic.canRead()) {
+        String value = pRemoteCharacteristic.readValue();
+        Serial.print("The characteristic value was: ");
+        Serial.println(value.c_str());
+      }
+    }
+    else
+    {
+      return false;
+    }  
+
+    if ( !doScanRemote)
+    {
+      if(pRemoteCharacteristic.canNotify())
+        pRemoteCharacteristic.subscribe(BLESubscription::Notify, notifyCallback);
+    }
+    else
+    {
+      return false;
+    }  
+
+    connectedRemote = true;
+    doConnectRemote=false;
+    command='m';
+    last_command='z';
+    
+    return true;
+}
+
+
+void restart_ble_if_required()
+{
+
+// once connectedRemote is set - dont touch bluetooth.
+
+    if ( !incoming_pattern && !incoming_sequence && !connectedRemote)
+    {
+      
+      #ifdef HOOP_DEBUG
+      Serial.println("*********Restarting BLE Advertising*******");
+
+      Serial.println("millis() > ble_readvertise_time ");
+      Serial.println(millis());
+      Serial.println(ble_readvertise_time);
+ 
+      if (deviceConnected)
+      {
+        Serial.println("Device connected - restarting advertising");
+        //deviceConnected=false;
+      }
+      else
+      {
+        Serial.println("Device disconnected or Multi Prop scan finished. - restarting advertising");
+      }
+      
+      #endif
+      pServer.startAdvertising();
+      ble_restart_required=false;
+    }
+
+
+/*
+  if (!deviceConnected && oldDeviceConnected)
+  {
+    delay(500);                  // give the bluetooth stack the chance to get things ready
+    pServer.startAdvertising(); // restart advertising
+    #ifdef HOOP_DEBUG
+    Serial.println("Device DisConnected.**************************");
+    Serial.println("start advertising");
+    #endif
+    oldDeviceConnected = deviceConnected;
+  }
+  // connecting
+  if (deviceConnected && !oldDeviceConnected)
+  {
+    // do stuff here on connecting
+    #ifdef HOOP_DEBUG
+    Serial.println("Device Connected.");
+    pServer.startAdvertising(); // restart advertising
+    #endif
+    oldDeviceConnected = deviceConnected;
+  }
+*/
+
+}
+
+
+void onServerConnect()
+{
+    deviceConnected = true;
+    number_devices_connected++;
+    ble_restart_required=true;
+    Serial.print("Device connected - number connected devices : ");
+    Serial.print(number_devices_connected);
+}
+
+void onServerDisconnect()
+{
+    deviceConnected = false;
+    number_devices_connected--;
+    ble_restart_required=true;
+    Serial.print("Device Disconnected - number connected devices : ");
+    Serial.print(number_devices_connected);
+}
+
+void onRxWrite(BLECharacteristic &characteristic, const BLEConnInfo &)
+{
+    size_t length = 0;
+    const uint8_t *data = characteristic.getValue(&length);
+    if (data && length) {
+      process_characteristic(std::string(reinterpret_cast<const char *>(data), length));  // keeps zero bytes
+    }
+}
+
+void do_ble()
+{
+
+  // bit of housekeeping - if the esp doesnt catch the remote disconnect.
+  if ( number_devices_connected<0)
+  {
+    number_devices_connected=0;
+  }
+
+  if (millis()>ble_scan_next)
+  {
+   
+    scan_for_ble_prop();
+  }
+
+  if (doConnectRemote)
+  {
+     #ifdef HOOP_DEBUG
+    Serial.println("Master prop found connecting to prop.");
+    #endif
+    if (connectToServer())
+    {
+      Serial.println("We are now connected to the BLE Prop.");
+    }
+    else
+    {
+      Serial.println("We have failed to connect to the prop; try again after next pattern");
+    }
+    //doConnect = false;
+    // lets try and scan and connect again.
+   // doConnectRemote=false;
+  }
+
+  if ( millis() > ble_readvertise_time && ble_restart_required)
+  {
+//
+ //   ble_restart_required=true;
+
+    restart_ble_if_required();
+  }
+
+  
+
+}
+
+
+
+void send_string_s(std::string data)
+{
+
+    if (number_devices_connected>0 && !incoming_pattern && !incoming_sequence)
+    {
+      Serial.print("sending data ");
+      Serial.println (data.c_str());
+      pTxCharacteristic.setValue(String(("s"+data).c_str()));
+      pTxCharacteristic.notify();
+    }
+}
+
+// Used by the update code to talk to the app
+bool update_app_connected()
+{
+    return number_devices_connected>0;
+}
+void update_send_to_app(const char *message)
+{
+    if (number_devices_connected>0 && !incoming_pattern && !incoming_sequence)
+    {
+      pTxCharacteristic.setValue(String(message));
+      pTxCharacteristic.notify();
+    }
+}
+
+void send_power_space()
+{
+
+    if (number_devices_connected>0 && !incoming_pattern && !incoming_sequence)
+    {
+      float v_bat=getBattery();
+
+      std::string send,sendparam,senddatabat,senddataspace,spacer;
+
+      sendparam = "{-ps";
+      senddatabat = String(v_bat).c_str();
+      spacer=":";
+
+      int space_left=SPIFFS.totalBytes()-SPIFFS.usedBytes();
+      senddataspace = String(space_left).c_str();
+      send=sendparam+senddatabat+spacer+senddataspace;
+
+  //  //  Serial.println (senddatabat.c_str());
+   //   Serial.println (senddataspace.c_str());
+   //   Serial.println (send.c_str());
+
+      pTxCharacteristic.setValue(String(send.c_str()));
+      pTxCharacteristic.notify();
+    }
+
+
+}
+
+void send_pattern_ble(String tosend )
+{
+    // !connectedRemote - means prop is master so send data.
+    // connectedRemote - prop is slave to listen only.
+
+    if (number_devices_connected>0 && !incoming_pattern && !incoming_sequence && !connectedRemote)
+    {
+      
+
+     // const size_t CAPACITY = JSON_ARRAY_SIZE(5);
+
+    //  StaticJsonDocument<CAPACITY> doc;
+ //     JsonArray array = doc.to<JsonArray>();
+
+  //    array.add (sfile);
+  //    array.add (4);
+   //   array.add("32%");
+
+    //  serializeJson(doc, Serial);
+   //   serializeJson(doc, tosend);
+      Serial.print("tosend:-");
+      Serial.println(tosend);
+      
+      std::string send,sendparam,senddata,spacer;
+
+      sendparam = "@";
+      senddata = String(tosend).c_str();
+     // spacer=":";
+
+      send=sendparam+senddata; //+spacer;
+
+      Serial.println ("Sending slave prop data");
+      
+      Serial.println (senddata.c_str());
+
+      Serial.println (send.c_str());
+
+      pTxCharacteristic.setValue(String(send.c_str()));
+      pTxCharacteristic.notify();
+    }
+
+
+}
+
+
+//v1.1  - moved into task to run constantly so web doesnt freeze.
+void web_task(void *pvParameters)
+{
+  delay(5000);
+  while (1)
+  {
+
+ //   Web_loop();
+
+    delay(250);
+    //	   Serial.print("WEB TASK uxTaskGetStackHighWaterMark ");
+    //   Serial.println(uxTaskGetStackHighWaterMark( NULL ));
+  }
+}
+
+typedef struct colorledsB
+{
+  uint8_t red, green, blue, brightness;
+} colorledsB;
+
+typedef struct colorledsB leds_example[500];
+
+//                         0									   10									   20									   30									   40									   50									   60									   70									   80									   90									   100									   110									   120
+//uint8_t red[number_leds] = {255, 255, 255, 000, 000, 000, 000, 000, 000, 000, 000, 000, 000, 000, 000};   //,255,255,255,255,255,150,100,050,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000}; //255,255,255,000,000,255,255,255,255,255,255,255,255,000,000,255,255,255,255,255,255,255,255,000,
+//uint8_t green[number_leds] = {000, 000, 000, 255, 255, 255, 000, 000, 000, 255, 255, 255, 000, 000, 000}; //,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,000,000,255,255,255,255,255,255,255,255,000,000,255,255,255,255,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000};
+//uint8_t blue[number_leds] = {000, 000, 000, 000, 000, 000, 255, 255, 255, 000, 000, 000, 000, 000, 000};  //,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,255,255,255,255,255,255,255,000,000,255,255,255,255,255,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000,000};
+//uint8_t bri[number_leds] = {031, 031, 031, 031, 031, 031, 031, 031, 031, 031, 031, 031, 031, 031, 031};   //,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031,031};
+
+void writeByte(uint8_t b)
+{
+  uint8_t pos;
+  for (pos = 0; pos <= 7; pos++)
+  {
+    digitalWrite(dataPin, b >> (7 - pos) & 1);
+    digitalWrite(clockPin, HIGH);
+    digitalWrite(clockPin, LOW);
+  }
+}
+
+void startFrame()
+{
+// Serial.println("startFrame");
+  writeByte(0);
+  writeByte(0);
+  writeByte(0);
+  writeByte(0);
+}
+
+void endFrame(uint16_t count)
+{
+ // Serial.println("endFrame");
+  writeByte(0xFF);
+  writeByte(0xFF);
+  writeByte(0xFF);
+  writeByte(0xFF);
+}
+
+void writeleds(uint8_t red, uint8_t green, uint8_t blue, uint8_t brightness)
+{
+  writeByte(0b11100000 | brightness);
+  writeByte(blue);
+  writeByte(green);
+  writeByte(red);
+}
+
+void writeColor(colorledsB color)
+{
+  writeleds(color.red, color.green, color.blue, color.brightness);
+}
+
+void writeColors(colorledsB *colors, uint16_t count)
+{
+  //Serial.println("writeColors");
+  startFrame();
+  for (uint16_t i = 0; i < (count+6); i++)
+  {
+    writeColor(colors[i]);
+   // Serial.print("writeColor ");Serial.println(i);
+    //delay(500);
+  }
+  endFrame(count);
+}
+
+void writeBattery(uint16_t count)
+{
+  //Serial.println("writeColors");
+
+  // colorledsB colors;
+ // 
+#ifdef HOOP_DEBUG
+  Serial.print("writing battery level ");
+  Serial.println(count);
+#endif
+  for (uint16_t i = 0; i < number_leds; i++)
+  {
+
+    if (i == 0)
+    {
+      leds[i].red = 0;
+      leds[i].green = 0;
+      leds[i].blue = 255;
+      leds[i].maximizeBrightness();
+
+      /*    for(uint16_t j = 1; i < number_leds; i++)
+          {
+            	      leds[j].red=0;
+				  	  leds[j].green=0;
+				  	  leds[j].blue=0;
+          leds[j].maximizeBrightness()=0;
+		  }
+          FastLED.show();
+          delay(1500);
+*/
+    }
+
+    if (i > 0 && i <= count * 2)
+    {
+      leds[i].red = 0;
+      leds[i].green = 255;
+      leds[i].blue = 0;
+      leds[i].maximizeBrightness();
+    }
+    if (i > (count * 2) && i < 22)
+    {
+      leds[i].red = 255;
+      leds[i].green = 0;
+      leds[i].blue = 0;
+      leds[i].maximizeBrightness();
+    }
+    if (i == 22)
+    {
+      leds[i].red = 0;
+      leds[i].green = 0;
+      leds[i].blue = 255;
+      leds[i].maximizeBrightness();
+    }
+    if (i > 22)
+    {
+      leds[i].red = 0;
+      leds[i].green = 0;
+      leds[i].blue = 0;
+      //leds[i].setBrightness(0);
+    }
+  }
+  for (int vL = 24; vL < 24 + versionMain; vL++)
+  {
+    leds[vL].red = 255;
+    leds[vL].green = 255;
+    leds[vL].blue = 0;
+    leds[vL].maximizeBrightness();
+
+    //Serial.print("dooing main");
+   // Serial.println(vL);
+  }
+
+  leds[24 + versionMain].red = 0;
+  leds[24 + versionMain].green = 0;
+  leds[24 + versionMain].blue = 0;
+ // leds[24 + versionMain].setBrightness(0);
+
+  for (int vL = 25 + versionMain; vL < 25 + versionMain + versionDot; vL++)
+  {
+    leds[vL].red = 0;
+    leds[vL].green = 255;
+    leds[vL].blue = 255;
+    leds[vL].maximizeBrightness();
+  //  Serial.print("dooing dot");
+  //  Serial.println(vL);
+  }
+
+   leds[number_leds-1].red = 255;
+      leds[number_leds-1].green = 255;
+      leds[number_leds-1].blue = 0;
+      leds[number_leds-1].maximizeBrightness();
+  
+  //writeColors(leds, number_leds);
+FastLED.show();
+#ifdef HOOP_DEBUG
+  Serial.print("done battery level ");
+#endif
+  /*  for(uint32_t pos = 0; pos < 40; pos++) {
+       for(uint16_t i = 0; i < number_leds; i++) {
+        if (i==((number_leds)-(pos%(number_leds)))) {
+          leds[i].red=random(0,255);
+          leds[i].green=random(0,255);
+          leds[i].blue=random(0,255);
+          leds[i].maximizeBrightness()=31;
+        } else {
+          leds[i].red=0;
+          leds[i].green=0;
+          leds[i].blue=0;
+          leds[i].maximizeBrightness()=0;
+        }
+       }
+        FastLED.show();
+        delay(100);
+
+  }
+*/
+}
+
+void blackit()
+{
+
+ // 
+
+  for (uint16_t i = 0; i < number_leds; i++)
+  {
+
+    leds[i].red = 0;
+    leds[i].green = 0;
+    leds[i].blue = 0;
+    //leds[i].setBrightness(0);
+  }
+FastLED.show();
+  //writeColors(leds, number_leds+1);
+}
+
+void green_flash()
+{
+
+ // 
+
+  for (uint16_t i = 0; i < number_leds; i++)
+  {
+
+    leds[i].red = 0;
+    leds[i].green = 255;
+    leds[i].blue = 0;
+    //leds[i].setBrightness(0);
+  }
+FastLED.show();
+  delay(100);
+  command=last_command;
+  blackit();
+
+}
+
+
+void blue_flash()
+{
+
+ // 
+  blackit();
+  delay(250);
+
+  for (uint16_t i = 0; i < number_leds; i++)
+  {
+
+    leds[i].red = 0;
+    leds[i].green = 0;
+    leds[i].blue = 255;
+    //leds[i].setBrightness(0);
+  }
+  FastLED.show();
+  delay(100);
+  command=last_command;
+  blackit();
+
+}
+
+void red_flash()
+{
+
+ // 
+  blackit();
+  delay(250);
+
+  for (uint16_t i = 0; i < number_leds; i++)
+  {
+
+    leds[i].red = 255;
+    leds[i].green = 0;
+    leds[i].blue = 0;
+    //leds[i].setBrightness(0);
+  }
+  FastLED.show();
+  delay(100);
+  command=last_command;
+  blackit();
+
+}
+
+void blackit400()
+{
+
+ // colorledsB leds[400];
+
+  for (uint16_t i = 0; i < number_leds; i++)
+  {
+
+    leds[i].red = 0;
+    leds[i].green = 0;
+    leds[i].blue = 0;
+    //leds[i].setBrightness(0);
+  }
+
+  //writeColors(leds, 400);
+  FastLED.show();
+}
+
+
+
+
+void tracer1e(int runtime)
+{
+  
+  blackit();
+  //delay(500);
+
+  //colorledsB leds[number_leds] = {};
+
+ int endtime=millis()+runtime;
+ 
+  while(( endtime>millis() && command == 's' ) || (command == 't' && command1 == '1') ) 
+  {
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      //Serial.println(i);
+      if (i % 10 == 0)
+      {
+
+        //Serial.println("setting i");
+        //Serial.println(i);
+
+        leds[i].red = 255;
+        leds[i].green = 255;
+        leds[i].blue = 255;
+        //leds[i].maximizeBrightness() ;
+      }
+    }
+    FastLED.show();
+    //FastLED.show();
+    delay(500);
+  }
+}
+
+void tracer2e(int runtime)
+{
+  
+  blackit();
+ // delay(500);
+
+  //colorledsB leds[number_leds] = {};
+
+  int endtime=millis()+runtime;
+  while(( endtime>millis() && command == 's' ) || (command == 't' && command1 == '2') ) 
+  {
+  
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      //Serial.println(i);
+      if (i % 10 == 0)
+      {
+
+        //Serial.println("setting i");
+        //Serial.println(i);
+
+        leds[i].red = 255;
+        leds[i].green = 0;
+        leds[i].blue = 0;
+        //leds[i].maximizeBrightness() ;
+      }
+    }
+    FastLED.show();
+    delay(100);
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      //Serial.println(i);
+      if (i % 10 == 0)
+      {
+
+        //Serial.println("setting i");
+        //Serial.println(i);
+
+        leds[i].red = 0;
+        leds[i].green = 0;
+        leds[i].blue = 255;
+        //leds[i].maximizeBrightness() ;
+      }
+    }
+    FastLED.show();
+    delay(100);
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      //Serial.println(i);
+      if (i % 10 == 0)
+      {
+
+        //Serial.println("setting i");
+        //Serial.println(i);
+
+        leds[i].red = 0;
+        leds[i].green = 255;
+        leds[i].blue = 0;
+        //leds[i].maximizeBrightness() ;
+      }
+    }
+    FastLED.show();
+    delay(100);
+  }
+}
+
+
+void tracer1()
+{
+  
+  blackit();
+ // delay(500);
+
+  //colorledsB leds[number_leds] = {};
+
+  while (command == '1')
+  {
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      //Serial.println(i);
+      if (i % 10 == 0)
+      {
+
+        //Serial.println("setting i");
+        //Serial.println(i);
+
+        leds[i].red = 255;
+        leds[i].green = 255;
+        leds[i].blue = 255;
+        //leds[i].maximizeBrightness() ;
+      }
+    }
+    FastLED.show();
+    delay(500);
+  }
+}
+
+void tracer2()
+{
+  
+  blackit();
+ // delay(500);
+
+  //colorledsB leds[number_leds] = {};
+
+  while (command == '2')
+  {
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      //Serial.println(i);
+      if (i % 10 == 0)
+      {
+
+        //Serial.println("setting i");
+        //Serial.println(i);
+
+        leds[i].red = 255;
+        leds[i].green = 0;
+        leds[i].blue = 0;
+        //leds[i].maximizeBrightness() ;
+      }
+    }
+    FastLED.show();
+    delay(100);
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      //Serial.println(i);
+      if (i % 10 == 0)
+      {
+
+        //Serial.println("setting i");
+        //Serial.println(i);
+
+        leds[i].red = 0;
+        leds[i].green = 0;
+        leds[i].blue = 255;
+        //leds[i].maximizeBrightness() ;
+      }
+    }
+    FastLED.show();
+    delay(100);
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      //Serial.println(i);
+      if (i % 10 == 0)
+      {
+
+        //Serial.println("setting i");
+        //Serial.println(i);
+
+        leds[i].red = 0;
+        leds[i].green = 255;
+        leds[i].blue = 0;
+        //leds[i].maximizeBrightness() ;
+      }
+    }
+    FastLED.show();
+    delay(100);
+  }
+}
+
+void randomWalk(uint32_t loops, uint16_t delayms)
+{
+  
+
+  for (uint32_t pos = 0; pos < loops; pos++)
+  {
+    if (command != 's')
+      return;
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      if (command != 's')
+        return;
+      if (i == (pos % (number_leds)))
+      {
+        leds[i].red = random(0, 255);
+        leds[i].green = random(0, 255);
+        leds[i].blue = random(0, 255);
+        //leds[i].maximizeBrightness() ;
+      }
+      else
+      {
+        leds[i].red = 0;
+        leds[i].green = 0;
+        leds[i].blue = 0;
+        //leds[i].setBrightness(0);
+      }
+    }
+    FastLED.show();
+    delay(delayms);
+  }
+}
+
+void randomBackWalk(uint32_t loops, uint16_t delayms)
+{
+  
+
+  for (uint32_t pos = 0; pos < loops; pos++)
+  {
+    if (command != 's')
+      return;
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      if (command != 's')
+        return;
+      if (i == ((number_leds) - (pos % (number_leds))))
+      {
+        leds[i].red = random(0, 255);
+        leds[i].green = random(0, 255);
+        leds[i].blue = random(0, 255);
+        //leds[i].maximizeBrightness() ;
+      }
+      else
+      {
+        leds[i].red = 0;
+        leds[i].green = 0;
+        leds[i].blue = 0;
+        //leds[i].setBrightness(0);
+      }
+    }
+    FastLED.show();
+    delay(delayms);
+  }
+}
+
+void randomStep(uint32_t loops, uint16_t delayms)
+{
+  
+
+  for (uint32_t pos = 0; pos < loops; pos++)
+  {
+    if (command != 's')
+      return;
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      if (command != 's')
+        return;
+      if (i <= (pos % (number_leds)))
+      {
+        leds[i].red = random(0, 255);
+        leds[i].green = random(0, 255);
+        leds[i].blue = random(0, 255);
+        //leds[i].maximizeBrightness() ;
+      }
+      else
+      {
+        leds[i].red = 0;
+        leds[i].green = 0;
+        leds[i].blue = 0;
+        //leds[i].setBrightness(0);
+      }
+    }
+    FastLED.show();
+    delay(delayms);
+  }
+}
+
+void randomStepR(uint32_t loops, uint16_t delayms)
+{
+  
+
+  for (uint32_t pos = 0; pos < loops; pos++)
+  {
+    if (command != 's')
+      return;
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      if (command != 's')
+        return;
+      if (i <= ((number_leds) - (pos % (number_leds))))
+      {
+        leds[i].red = random(0, 255);
+        leds[i].green = random(0, 255);
+        leds[i].blue = random(0, 255);
+        //leds[i].maximizeBrightness() ;
+      }
+      else
+      {
+        leds[i].red = 0;
+        leds[i].green = 0;
+        leds[i].blue = 0;
+        //leds[i].setBrightness(0);
+      }
+    }
+    FastLED.show();
+    delay(delayms);
+  }
+}
+
+void randomBackStep(uint32_t loops, uint16_t delayms)
+{
+  
+
+  for (uint32_t pos = 0; pos < loops; pos++)
+  {
+    if (command != 's')
+      return;
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      if (command != 's')
+        return;
+      if (i >= ((number_leds) - (pos % (number_leds))))
+      {
+        leds[i].red = random(0, 255);
+        leds[i].green = random(0, 255);
+        leds[i].blue = random(0, 255);
+        //leds[i].maximizeBrightness() ;
+      }
+      else
+      {
+        leds[i].red = 0;
+        leds[i].green = 0;
+        leds[i].blue = 0;
+        //leds[i].setBrightness(0);
+      }
+    }
+    FastLED.show();
+    delay(delayms);
+  }
+}
+
+void randomBackStepR(uint32_t loops, uint16_t delayms)
+{
+  
+
+  for (uint32_t pos = 0; pos < loops; pos++)
+  {
+    if (command != 's')
+      return;
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      if (command != 's')
+        return;
+      if (i >= (pos % (number_leds)))
+      {
+        leds[i].red = random(0, 255);
+        leds[i].green = random(0, 255);
+        leds[i].blue = random(0, 255);
+        //leds[i].maximizeBrightness() ;
+      }
+      else
+      {
+        leds[i].red = 0;
+        leds[i].green = 0;
+        leds[i].blue = 0;
+        //leds[i].setBrightness(0);
+      }
+    }
+    FastLED.show();
+    delay(delayms);
+  }
+}
+
+void randomSingle(uint32_t runtime, uint16_t delayms)
+{
+  //blackit();
+#ifdef HOOP_DEBUG
+  Serial.println("Run randomsingle");
+#endif
+  
+  uint16_t randLED, r, r1, r2, r3, r4;
+
+  int endtime=millis()+runtime;
+  while( (endtime>millis() && command == 's' ) || command == 'd' || (endtime>millis() && command == '@' ))
+  {
+    feed_hardware_watchdog();
+    
+
+    randLED = random(0, number_leds);
+    r = random(0, number_leds);
+    r1 = random(0, number_leds);
+    r2 = random(0, number_leds);
+    r3 = random(0, number_leds);
+    r4 = random(0, number_leds);
+
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+    
+      if (i == randLED || i == r || i == r1 || i == r2 || i == r3 || i == r4)
+      {
+        leds[i].red = random(0, 255);
+        leds[i].green = random(0, 255);
+        leds[i].blue = random(0, 255);
+        //leds[i].maximizeBrightness() = (31);
+      }
+      else
+      {
+        leds[i].red = 0;
+        leds[i].green = 0;
+        leds[i].blue = 0;
+        //leds[i].setBrightness(0);
+      }
+    }
+    FastLED.show();
+    delay(delayms);
+  }
+}
+
+void randomPAC(uint32_t loops, uint16_t delayms)
+{
+  
+  uint16_t l;
+  for (l = 0; l < loops; l++)
+  {
+    if (command != 's')
+      return;
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      if (command != 's')
+        return;
+      leds[i].red = random(0, 255);
+      leds[i].green = random(0, 255);
+      leds[i].blue = random(0, 255);
+    //  leds[i].maximizeBrightness() = random(1, 31);
+
+      FastLED.show();
+      delay(1);
+    }
+  }
+}
+
+void g(uint32_t runtime, uint16_t delayms)
+{
+  
+ 
+  int endtime=millis()+runtime;
+  while(( endtime>millis() && command == 's' ) || command == 'g' ) 
+  {
+    if (command != 's' && command != 'g')
+      return;
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      if (command != 's' && command != 'g')
+        return;
+      leds[i].red = 0;
+      leds[i].green = 255;
+      leds[i].blue = 0;
+      ;
+      //leds[i].maximizeBrightness() ;
+
+      FastLED.show();
+    }
+    delay(10);
+  }
+  blackit();
+}
+
+void g1(uint32_t loops, uint16_t delayms)
+{
+  
+  uint16_t l;
+  for (l = 0; l < loops; l++)
+  {
+    if (command != 's' && command != 'g')
+      return;
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      if (command != 's' && command != 'g')
+        return;
+      leds[i].red = 0;
+      leds[i].green = 255;
+      leds[i].blue = 0;
+      ;
+     // leds[i].maximizeBrightness() = 21;
+
+      FastLED.show();
+    }
+    delay(10);
+  }
+}
+
+void r(uint32_t runtime, uint16_t delayms)
+{
+  
+ 
+ int endtime=millis()+runtime;
+  while(( endtime>millis() && command == 's' ) || (command == 'r' && command1 == '\0') ) 
+  {
+    if (command != 's' && command != 'r')
+      return;
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      if (command != 's' && command != 'r')
+        return;
+      leds[i].red = 255;
+      leds[i].green = 0;
+      leds[i].blue = 0;
+      ;
+      //leds[i].maximizeBrightness() ;
+
+      FastLED.show();
+    }
+    delay(10);
+  }
+  blackit();
+}
+
+void runpattern(uint32_t runtime, uint16_t delayms, int image_number)
+{
+   tick=0;
+   currentBitmap.next();
+
+   char dig[1];
+   char digs[2];
+  
+  int endtime=millis()+runtime;
+#ifdef HOOP_DEBUG
+
+  Serial.print("image_number =");
+      Serial.println(image_number);
+#endif
+// save the current commands and if ble receives a command then drop out of this loop and 
+// should reenter with a new image number.
+
+  //char currentCommand=command;
+  //char currentCommand1=command1;
+  #ifdef HOOP_DEBUG
+
+    printf("current free heap: %d, minimum ever free heap: %d\n", xPortGetFreeHeapSize(), xPortGetMinimumEverFreeHeapSize());
+    #endif
+  //while(( endtime>millis() && command == 's' ) || (currentCommand==command && currentCommand1==command1 && isDigit(command) ) )
+  while(( endtime>millis()  ||  isDigit(command) ))
+  {
+
+    feed_hardware_watchdog();
+    
+    if (isDigit(command) && command1=='\0')
+    {
+      dig[0]=command;
+      image_number=atoi(dig);
+      tick=0;
+      currentBitmap.next();
+    }
+
+    if (isDigit(command) && isDigit(command))
+    {
+      digs[0]=command;
+      digs[1]=command1;
+      image_number=atoi(digs);
+      tick=0;
+      currentBitmap.next();
+    }
+
+
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      currentBitmap.displayRow(images[image_number], tick);
+      FastLED.show();
+      tick++;
+      delay(delayms);
+    }
+    
+  }
+  //blackit();
+}
+
+
+
+
+void display_pattern(uint32_t runtime, uint16_t delayms)
+{
+  
+
+
+    //WHY CAN  I NOT JUST RUN THIS !?!?!!
+
+     // int endtime=millis()+runtime;
+
+// save the current commands and if ble receives a command then drop out of this loop and 
+// should reenter with a new image number.
+
+  //char currentCommand=command;
+  //char currenaaaaatCommand1=command1;
+delay(10);
+yield();
+
+Serial.println("  display_pattern(uint32_t runtime, uint16_t delayms) display_image");
+Serial.println(display_image_parameters);
+
+     
+
+    // Deserialize the JSON document
+      DeserializationError error = deserializeJson(jsonPatternParameters, display_image_parameters);
+
+      // Test if parsing succeeds.
+      if (error) {
+        #ifdef HOOP_DEBUG
+        Serial.print(F("deserializeJson in Run Pattern() failed: "));
+        Serial.println(error.c_str());
+        #endif
+        yield();
+        delay(1000);
+       
+        return;
+      }
+
+
+
+      const char* display_image_c= jsonPatternParameters[0];
+      display_image=String(display_image_c);
+      long brightness= jsonPatternParameters[1];
+      long defaultspeed= jsonPatternParameters[2];
+      const char* pattern_time=jsonPatternParameters[3];
+      const char* display_type=jsonPatternParameters[4];
+    
+    Serial.println(display_image);
+    Serial.println(brightness);
+    Serial.println(defaultspeed);
+    Serial.println(pattern_time);
+    Serial.println(display_type);
+
+     File f;
+
+
+     if (!current_display_image_parameters.equals(display_image_parameters))
+     {
+      tick=0;
+      Serial.println("currentBitmap.nextFree: ");
+      currentBitmap.nextFree();
+      Serial.println("ccccccccccccccccccccccccccccccccc open file: ");
+      display_image="/"+display_image;
+      current_display_image_parameters=display_image_parameters;
+      f = SPIFFS.open(display_image, "r");
+      Serial.println(" file opened: ");
+      #ifdef HOOP_DEBUG
+      Serial.print("image to display in func display_pattern:ssssssssssssssssssssssssssssssssssssssssssssssssssssssssss ");
+      Serial.println(display_image);
+      printf("current free heap: %d, minimum ever free heap: %d\n", xPortGetFreeHeapSize(), xPortGetMinimumEverFreeHeapSize());
+      unsigned long timeis=millis()/1000;
+      Serial.print("Current run time display pattern in secoddddddddddddddddddddddddddnds: ");
+      Serial.println(timeis);
+      #endif
+      
+    }
+      // currentBitmap.next();
+
+  //while(( endtime>millis() && command == 's' ) || (currentCommand==command && currentCommand1==command1 && isDigit(command) ) )
+  while(  command == '@' && current_display_image_parameters.equals(display_image_parameters))   
+  {
+    feed_hardware_watchdog();
+
+  //  for (uint16_t i = 0; i < number_leds; i++)
+  ////  {
+//if (command != '@' || !current_display_image.equals(display_image))
+   //   {
+   //     Serial.print("Breaking out ");
+    //    break;
+    //  }
+      currentBitmap.displayRow(f, tick);
+     
+      FastLED.show();
+      tick++;
+      delay(delayms);
+   // }
+    
+  }
+
+   if (!current_display_image_parameters.equals(display_image_parameters))
+   {
+     Serial.println("closing file: ");
+    f.close();
+    Serial.println("closing file closed: ");
+
+   }
+  
+  //blackit();
+}
+
+/* new one
+
+void display_pattern(uint32_t runtime, uint16_t delayms)
+{
+   tick=0;
+   currentBitmap.nextFree();
+  
+ // int endtime=millis()+runtime;
+
+// save the current commands and if ble receives a command then drop out of this loop and 
+// should reenter with a new image number.
+
+  //char currentCommand=command;
+  //char currentCommand1=command1;
+    display_image="/"+display_image;
+    current_display_image=display_image;
+#ifdef HOOP_DEBUG
+    Serial.print("image to display in func");
+    Serial.println(display_image);
+#endif
+     File f = SPIFFS.open(display_image, "r");
+    // currentBitmap.next();
+#ifdef HOOP_DEBUG
+     printf("current free heap: %d, minimum ever free heap: %d\n", xPortGetFreeHeapSize(), xPortGetMinimumEverFreeHeapSize());
+     unsigned long timeis=millis()/1000;
+     Serial.print("Current run time display pattern in seconds: ");
+     Serial.println(timeis);
+#endif
+
+
+  //while(( endtime>millis() && command == 's' ) || (currentCommand==command && currentCommand1==command1 && isDigit(command) ) )
+  while(  command == '@' && current_display_image.equals(display_image) )  
+  {
+    feed_hardware_watchdog();
+
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      currentBitmap.displayRow(f, tick);
+     
+      FastLED.show();
+      tick++;
+      delay(delayms);
+    }
+    
+  }
+  f.close();
+  
+  //blackit();
+}
+
+
+*/
+void display_hoop_colour()
+{
+
+
+
+  //Serial.println(atoi(redcolour));
+//Serial.println(atoi(greencolour));
+//Serial.println(atoi(bluecolour));
+
+  int r=display_colour.substring(0,3).toInt();
+  int g=display_colour.substring(3,6).toInt();
+  int b=display_colour.substring(6,9).toInt();
+
+
+  new_colour=true;
+
+  while( command == '+' && new_colour ) 
+  {
+    
+    if (command != '+')
+      return;
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      if (command != '+' )
+        return;
+      leds[i].red = r;
+      leds[i].green =g;
+      leds[i].blue = b;
+      ;
+      leds[i].maximizeBrightness() ;
+
+      FastLED.show();
+    }
+    delay(600);
+  }
+  //blackit();
+}
+
+
+
+void b(uint32_t runtime, uint16_t delayms)
+{
+  
+  
+   int endtime=millis()+runtime;
+  while(( endtime>millis() && command == 's' ) || command == 'b'  ) 
+  {
+    if (command != 's' && command != 'b')
+      return;
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      if (command != 's' && command != 'b')
+        return;
+      leds[i].red = 0;
+      leds[i].green = 0;
+      leds[i].blue = 255;
+      ;
+      //leds[i].maximizeBrightness() ;
+
+      FastLED.show();
+    }
+    delay(10);
+  }
+  //blackit();
+}
+
+void rgb_ble(uint32_t runtime, uint16_t delayms)
+{
+  
+  
+  // sent from ble command from master( endtime>millis() && command == '@' ) 
+
+  unsigned long endtime=millis()+runtime;
+
+ 
+
+  while( endtime>millis() )
+  {
+  
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+    
+      leds[i].red = 255;
+      leds[i].green = 255;
+      leds[i].blue = 0;
+      ;
+      //leds[i].maximizeBrightness() ;
+    }
+    FastLED.show();
+
+    delay(delayms);
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      if (command != '@' )
+        return;
+      leds[i].red = 0;
+      leds[i].green = 255;
+      leds[i].blue = 0;
+      ;
+      //leds[i].maximizeBrightness() ;
+    }
+    FastLED.show();
+    delay(delayms);
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      if (command != '@')
+        return;
+      leds[i].red = 0;
+      leds[i].green = 0;
+      leds[i].blue = 255;
+      ;
+      //leds[i].maximizeBrightness() ;
+    }
+    FastLED.show();
+    delay(delayms);
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      if (command != '@')
+        return;
+      leds[i].red = 0;
+      leds[i].green = 0;
+      leds[i].blue = 0;
+      ;
+      //leds[i].maximizeBrightness() ;
+    }
+    FastLED.show();
+    delay(delayms);
+  }
+}
+
+void rgb(uint32_t runtime, uint16_t delayms)
+{
+  
+  // sent from ble command from master( endtime>millis() && command == '@' ) 
+
+  int endtime=millis()+runtime;
+  while(( endtime>millis() && command == 's' ) || command == 'a'  )
+  {
+
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+    
+      leds[i].red = 255;
+      leds[i].green = 255;
+      leds[i].blue = 0;
+      ;
+      //leds[i].maximizeBrightness() ;
+    }
+    FastLED.show();
+
+    delay(delayms);
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      if (command != 's' && command != 'a')
+        return;
+      leds[i].red = 0;
+      leds[i].green = 255;
+      leds[i].blue = 0;
+      ;
+      //leds[i].maximizeBrightness() ;
+    }
+    FastLED.show();
+    delay(delayms);
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      if (command != 's' && command != 'a')
+        return;
+      leds[i].red = 0;
+      leds[i].green = 0;
+      leds[i].blue = 255;
+      ;
+      //leds[i].maximizeBrightness() ;
+    }
+    FastLED.show();
+    delay(delayms);
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      if (command != 's' && command != 'a')
+        return;
+      leds[i].red = 0;
+      leds[i].green = 0;
+      leds[i].blue = 0;
+      ;
+      //leds[i].maximizeBrightness() ;
+    }
+    FastLED.show();
+    delay(delayms);
+  }
+}
+
+void rainbowflash(uint32_t runtime, uint16_t delayms)
+{
+  
+ 
+  int endtime=millis()+runtime;
+  while( endtime>millis())
+  {
+    if (command != 's' && command != 'a')
+      return;
+      //RED
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      if (command != 's' && command != 'a')
+        return;
+      leds[i].red = 255;
+      leds[i].green = 0;
+      leds[i].blue = 0;
+      ;
+      //leds[i].maximizeBrightness() ;
+    }
+    FastLED.show();
+
+    delay(delayms);
+    //ORANGE
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      if (command != 's' && command != 'a')
+        return;
+      leds[i].red = 255;
+      leds[i].green = 127;
+      leds[i].blue = 0;
+      ;
+      //leds[i].maximizeBrightness() ;
+    }
+    FastLED.show();
+    delay(delayms);
+    // GREEN
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      if (command != 's' && command != 'a')
+        return;
+      leds[i].red = 0;
+      leds[i].green = 255;
+      leds[i].blue = 0;
+      ;
+      //leds[i].maximizeBrightness() ;
+    }
+    FastLED.show();
+    delay(delayms);
+    // BLUE
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      if (command != 's' && command != 'a')
+        return;
+      leds[i].red = 0;
+      leds[i].green = 0;
+      leds[i].blue = 255;
+      ;
+      //leds[i].maximizeBrightness() ;
+    }
+    FastLED.show();
+    delay(delayms);
+        // INDIGO
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      if (command != 's' && command != 'a')
+        return;
+      leds[i].red = 75;
+      leds[i].green = 0;
+      leds[i].blue = 130;
+      ;
+      //leds[i].maximizeBrightness() ;
+    }
+    FastLED.show();
+    delay(delayms);
+        // Violet
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      if (command != 's' && command != 'a')
+        return;
+      leds[i].red = 148;
+      leds[i].green = 0;
+      leds[i].blue =211;
+      ;
+      //leds[i].maximizeBrightness() ;
+    }
+    FastLED.show();
+    delay(delayms);
+
+
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      if (command != 's' && command != 'a')
+        return;
+      leds[i].red = 0;
+      leds[i].green = 0;
+      leds[i].blue = 0;
+      ;
+      //leds[i].maximizeBrightness() ;
+    }
+    FastLED.show();
+    delay(delayms);
+  }
+}
+
+/*void squares(uint32_t loops, uint16_t delayms)
+{
+
+	blackit();
+	int delaytime=1000;
+	Serial.println("squares");
+	
+	SQUARE_SIZE=20;
+	
+	colorledsB leds[number_leds]={};
+
+	while( command =='4')
+	{
+		for(uint16_t s = 0; s < SQUARE_SIZE; s++)
+		{
+			if (s==0)
+			{
+				Serial.println("line out");
+				for(uint16_t i = 0; i < number_leds; i++)
+				{
+			//Serial.println(i);
+					leds[i].red=255;
+					leds[i].green=255;
+					leds[i].blue=255;
+					leds[i].maximizeBrightness()=31;
+
+				}
+				FastLED.show();
+				delay(delaytime);
+			}
+			else
+			{
+				Serial.println("dots out");
+				for(uint16_t i = 0; i < number_leds; i++)
+				{
+			//Serial.println(i);
+				   if (i % SQUARE_SIZE == 0 )
+				   {
+						leds[i].red=255;
+						leds[i].green=255;
+						leds[i].blue=255;
+						leds[i].maximizeBrightness()=31;
+					}
+				}
+				FastLED.show();
+				delay(delaytime);
+			}
+		}
+	}
+}
+
+
+*/
+
+void squares(uint32_t loops, uint16_t delayms)
+{
+  
+  blackit();
+  //delay(500);
+
+  //colorledsB leds[number_leds] = {};
+  colorledsB ledsl[number_leds] = {};
+
+  SQUARE_SIZE = 20;
+
+  while (command == '4')
+  {
+    for (uint16_t s = 0; s < SQUARE_SIZE; s++)
+    {
+      if (s == 0)
+      {
+        //rial.println("lines");
+        for (uint16_t i = 0; i < number_leds; i++)
+        {
+
+          ledsl[i].red = 255;
+          ledsl[i].green = 255;
+          ledsl[i].blue = 255;
+          ;
+          //ledsl[i].maximizeBrightness() ;
+        }
+        writeColors(ledsl, number_leds);
+        delay(flash);
+        //blackit();
+        //delay(100);
+      }
+      else
+      {
+        //	Serial.println("dots");
+        for (uint16_t i = 0; i < number_leds; i++)
+        {
+          //Serial.println(i);
+          if (i % 10 == 0)
+          {
+
+            //Serial.println("setting i");
+            //Serial.println(i);
+
+            leds[i].red = 255;
+            leds[i].green = 255;
+            leds[i].blue = 255;
+            //leds[i].maximizeBrightness() ;
+          }
+          else
+          {
+            leds[i].red = 0;
+            leds[i].green = 0;
+            leds[i].blue = 0;
+            //leds[i].setBrightness(0);
+          }
+        }
+
+        FastLED.show();
+        delay(flash);
+      }
+    }
+  }
+}
+
+void squares5(uint32_t runtime, uint16_t delayms, int r, int g, int b)
+{
+  
+  blackit();
+  //delay(500);
+
+  //colorledsB leds[number_leds] = {};
+  colorledsB ledsl[number_leds] = {};
+
+  SQUARE_SIZE = 20;
+
+  bool squareplace = false;
+
+   int endtime=millis()+runtime;
+  while( (endtime>millis() && command == 's' ) || (command == 'r' && command1 == '5') ) 
+  {
+    feed_hardware_watchdog();
+
+    for (uint16_t s = 0; s < SQUARE_SIZE; s++)
+    {
+      if (s == 0)
+      {
+        //rial.println("lines");
+        for (uint16_t i = 0; i < number_leds; i++)
+        {
+
+          ledsl[i].red = r;
+          ledsl[i].green = g;
+          ledsl[i].blue = b;
+          ;
+          //ledsl[i].maximizeBrightness() ;
+        }
+        writeColors(ledsl, number_leds);
+        delay(flash);
+        if (squareplace)
+        {
+          squareplace = false;
+        }
+        else
+        {
+          squareplace = true;
+        }
+
+        //blackit();
+        //delay(100);
+      }
+      else
+      {
+        //	Serial.println("dots");
+        bool whitesquare;
+        if (squareplace)
+        {
+          whitesquare = true;
+        }
+        else
+        {
+          whitesquare = false;
+        }
+
+        for (uint16_t i = 0; i < number_leds; i++)
+        {
+          //Serial.println(i);
+
+          if (i % 10 == 0)
+          {
+
+            //Serial.println("setting i");
+            //Serial.println(i);
+
+            leds[i].red = r;
+            leds[i].green = g;
+            leds[i].blue = b;
+            //leds[i].maximizeBrightness() ;
+            if (whitesquare)
+            {
+        //      Serial.println("whites");
+              whitesquare = false;
+            }
+            else
+            {
+              whitesquare = true;
+          //    Serial.println("notwhites");
+            }
+          }
+          else
+          {
+            if (whitesquare)
+            {
+
+              leds[i].red = r;
+              leds[i].green = g;
+              leds[i].blue = b;
+              //leds[i].maximizeBrightness() ;
+            }
+            else
+            {
+
+              leds[i].red = 0;
+              leds[i].green = 0;
+              leds[i].blue = 0;
+              //leds[i].setBrightness(0);
+            }
+          }
+        }
+
+        FastLED.show();
+        delay(flash);
+      }
+    }
+  }
+}
+
+void squares5e(uint32_t runtime, uint16_t delayms)
+{
+  
+  blackit();
+  //delay(500);
+
+  //colorledsB leds[number_leds] = {};
+  colorledsB ledsl[number_leds] = {};
+
+  SQUARE_SIZE = 20;
+
+  bool squareplace = false;
+
+   int endtime=millis()+runtime;
+  while( endtime>millis())
+  {
+   // if(command != '5' && command != 's') return;
+    for (uint16_t s = 0; s < SQUARE_SIZE; s++)
+    {
+      if (s == 0)
+      {
+        //rial.println("lines");
+        for (uint16_t i = 0; i < number_leds; i++)
+        {
+
+          ledsl[i].red = 255;
+          ledsl[i].green = 255;
+          ledsl[i].blue = 255;
+          ;
+          //ledsl[i].maximizeBrightness() ;
+        }
+        writeColors(ledsl, number_leds);
+        delay(flash);
+        if (squareplace)
+        {
+          squareplace = false;
+        }
+        else
+        {
+          squareplace = true;
+        }
+
+        //blackit();
+        //delay(100);
+      }
+      else
+      {
+        //	Serial.println("dots");
+        bool whitesquare;
+        if (squareplace)
+        {
+          whitesquare = true;
+        }
+        else
+        {
+          whitesquare = false;
+        }
+
+        for (uint16_t i = 0; i < number_leds; i++)
+        {
+          //Serial.println(i);
+
+          if (i % 10 == 0)
+          {
+
+            //Serial.println("setting i");
+            //Serial.println(i);
+
+            leds[i].red = 255;
+            leds[i].green = 255;
+            leds[i].blue = 255;
+            //leds[i].maximizeBrightness() ;
+            if (whitesquare)
+            {
+           //   Serial.println("whites");
+              whitesquare = false;
+            }
+            else
+            {
+              whitesquare = true;
+       //       Serial.println("notwhites");
+            }
+          }
+          else
+          {
+            if (whitesquare)
+            {
+
+              leds[i].red = 255;
+              leds[i].green = 255;
+              leds[i].blue = 255;
+              //leds[i].maximizeBrightness() ;
+            }
+            else
+            {
+
+              leds[i].red = 0;
+              leds[i].green = 0;
+              leds[i].blue = 0;
+              //leds[i].setBrightness(0);
+            }
+          }
+        }
+
+        FastLED.show();
+        delay(flash);
+      }
+    }
+  }
+}
+
+void bgw(uint32_t loops, uint16_t delayms)
+{
+  
+  uint16_t l;
+  for (l = 0; l < loops; l++)
+  {
+    if (command != 's')
+      return;
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      if (command != 's')
+        return;
+      leds[i].red = 0;
+      leds[i].green = 0;
+      leds[i].blue = 255;
+      //leds[i].maximizeBrightness() ;
+    }
+    FastLED.show();
+
+    delay(delayms);
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      if (command != 's')
+        return;
+      leds[i].red = 0;
+      leds[i].green = 255;
+      leds[i].blue = 0;
+      ;
+      //leds[i].maximizeBrightness() ;
+    }
+    FastLED.show();
+    delay(delayms);
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      if (command != 's')
+        return;
+      leds[i].red = 255;
+      leds[i].green = 255;
+      leds[i].blue = 255;
+      ;
+      //leds[i].maximizeBrightness() ;
+    }
+    FastLED.show();
+    delay(delayms);
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      if (command != 's')
+        return;
+      leds[i].red = 0;
+      leds[i].green = 0;
+      leds[i].blue = 0;
+      //leds[i].maximizeBrightness() ;
+    }
+    FastLED.show();
+    delay(delayms);
+  }
+}
+
+void stripeit(uint32_t loops, uint16_t delayms)
+{
+  
+  uint16_t l;
+
+  int missing = 0;
+  for (l = 0; l < loops; l++)
+  {
+    if (command != 's')
+      return;
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      if (command != 's')
+        return;
+      if (i < missing || i > (missing + 30))
+      {
+        //  Serial.print(i);
+        // Serial.println ("add blue");
+        leds[i].red = 0;
+        leds[i].green = 0;
+        leds[i].blue = 255;
+        //leds[i].maximizeBrightness() ;
+      }
+      else
+      { //Serial.print(i);
+        //Serial.println ("add black");
+        leds[i].red = 0;
+        leds[i].green = 0;
+        leds[i].blue = 0;
+        //leds[i].setBrightness(0);
+      }
+    }
+    FastLED.show();
+    delay(delayms);
+    missing = missing + 2;
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      if (command != 's')
+        return;
+      if (i < missing || i > missing + 30)
+      {
+        if (command != 's')
+          return;
+        leds[i].red = 0;
+        leds[i].green = 255;
+        leds[i].blue = 0;
+        //leds[i].maximizeBrightness() ;
+      }
+      else
+      {
+        leds[i].red = 0;
+        leds[i].green = 0;
+        leds[i].blue = 0;
+        //leds[i].setBrightness(0);
+      }
+    }
+    FastLED.show();
+    delay(delayms);
+    missing = missing + 2;
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      if (command != 's')
+        return;
+      if (i < missing || i > missing + 30)
+      {
+        if (command != 's')
+          return;
+        leds[i].red = 255;
+        leds[i].green = 0;
+        leds[i].blue = 0;
+        //leds[i].maximizeBrightness() ;
+      }
+      else
+      {
+        leds[i].red = 0;
+        leds[i].green = 0;
+        leds[i].blue = 0;
+        //leds[i].setBrightness(0);
+      }
+    }
+    FastLED.show();
+    delay(delayms);
+    missing = missing + 2;
+    if (missing > number_leds)
+    {
+      missing = 0;
+    }
+  }
+}
+
+void randomWalk3(uint32_t loops, uint16_t delayms)
+{
+  
+
+  for (uint32_t pos = 0; pos < loops; pos++)
+  {
+    if (command != 's')
+      return;
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      if (command != 's')
+        return;
+      if (i == (pos % (number_leds)))
+      {
+        leds[i].red = random(0, 255);
+        leds[i].green = random(0, 255);
+        leds[i].blue = random(0, 255);
+        //leds[i].maximizeBrightness() ;
+      }
+      else
+      {
+        leds[i].red = 0;
+        leds[i].green = 0;
+        leds[i].blue = 0;
+        //leds[i].setBrightness(0);
+      }
+    }
+    FastLED.show();
+    delay(delayms);
+  }
+}
+
+void rain(uint32_t loops, uint16_t delayms)
+{
+  
+  uint16_t l;
+
+  //  int place=0;
+  for (l = 0; l < loops; l++)
+  {
+    if (command != 's')
+      return;
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      if (command != 's')
+        return;
+      Serial.print("here");
+      if (i > 0 && i < 53)
+      {
+        //  Serial.print(i);
+        // Serial.println ("add blue");
+        leds[i].red = 0;
+        leds[i].green = 0;
+        leds[i].blue = 255;
+        //leds[i].maximizeBrightness() ;
+      }
+      if (i >= 53 && i < 106)
+      {
+        //  Serial.print(i);
+        // Serial.println ("add blue");
+        leds[i].red = 0;
+        leds[i].green = 255;
+        leds[i].blue = 0;
+        //leds[i].maximizeBrightness() ;
+      }
+
+      if (i >= 106 && i < 159)
+      {
+        //  Serial.print(i);
+        // Serial.println ("add blue");
+        leds[i].red = 255;
+        leds[i].green = 255;
+        leds[i].blue = 0;
+        //leds[i].maximizeBrightness() ;
+      }
+
+      if (i >= 159 && i < 202)
+      {
+        //  Serial.print(i);
+        // Serial.println ("add blue");
+        leds[i].red = 51;
+        leds[i].green = 255;
+        leds[i].blue = 255;
+        //leds[i].maximizeBrightness() ;
+      }
+
+      if (i >= 202 && i < 255)
+      {
+        //  Serial.print(i);
+        // Serial.println ("add blue");
+        leds[i].red = 153;
+        leds[i].green = 51;
+        leds[i].blue = 255;
+        //leds[i].maximizeBrightness() ;
+      }
+
+      if (i >= 255 && i < 308)
+      {
+        //  Serial.print(i);
+        // Serial.println ("add blue");
+        leds[i].red = 160;
+        leds[i].green = 160;
+        leds[i].blue = 160;
+        //leds[i].maximizeBrightness() ;
+      }
+      if (i >= 308 && i < 371)
+      {
+        //  Serial.print(i);
+        // Serial.println ("add blue");
+        leds[i].red = 255;
+        leds[i].green = 255;
+        leds[i].blue = 255;
+        //leds[i].maximizeBrightness() ;
+      }
+    }
+    FastLED.show();
+    delay(delayms);
+  }
+}
+
+void ygflash(uint32_t loops, uint16_t delayms)
+{
+  /*
+  uint16_t l = 0;
+
+  //    int place=0;
+  //uint8_t maximizeBrightness()=0;
+  //uint8_t g=0;
+  //uint8_t b=0;
+  //	uint8_t r=0;
+  int t = millis() + 10000;
+
+  while (t > millis())
+  {
+    if (command != 's' && command != '3')
+      return;
+    // Serial.println("t");
+    //           Serial.println(t);
+    //          Serial.println(millis());
+
+    for (uint16_t i = 0; i < 110; i++)
+    {
+      if (command != 's' && command != '3')
+        return;
+
+      //   Serial.println("start here");
+      //    Serial.println("i");
+      //   Serial.println(i);
+
+      //  Serial.print(i);
+      // Serial.println ("add blue");
+      leds[i + l].red = red[i];
+      leds[i + l].green = green[i];
+      leds[i + l].blue = blue[i];
+      //leds[i + l].maximizeBrightness() = bri[i];
+      leds[2 * i + l].red = red[i];
+      leds[2 * i + l].green = green[i];
+      leds[2 * i + l].blue = blue[i];
+    //  leds[2 * i + l].maximizeBrightness() = bri[i];
+      if ((3 * i + l) < 371)
+      {
+        //       Serial.println("z under");
+        //Serial.println(z);
+        leds[3 * i + l].red = red[i];
+        leds[3 * i + l].green = green[i];
+        leds[3 * i + l].blue = blue[i];
+     //   leds[3 * i + l].maximizeBrightness() = bri[i];
+      }
+      else
+      {
+        int z;
+        z = (3 * i + l) - 371;
+        //      Serial.println("z over");
+        //                    Serial.println(z);
+        leds[z].red = red[i];
+        leds[z].green = green[i];
+        leds[z].blue = blue[i];
+       // leds[z].maximizeBrightness() = bri[i];
+      }
+    }
+    FastLED.show();
+    yield();
+
+    if (l > 123)
+    {
+      l = 0;
+    }
+    else
+    {
+      l++;
+    }
+    // delay(1000);
+  }
+  blackit();
+
+  */
+}
+
+void update_web()
+{
+#ifdef HOOP_DEBUG
+  Serial.println("Checking web");
+  #endif
+  blackit();
+  delay(1000);
+#ifdef HOOP_DEBUG
+
+  Serial.print("Connecting to Web with params :-");
+  Serial.print(wifiname);
+  Serial.print(" ");
+  Serial.println(mask_password(wifipasswd.c_str()).c_str());
+#endif
+
+  if (wifiname.compareTo("")==0)
+  {
+#ifdef HOOP_DEBUG
+
+    Serial.println("Wifi Name =\"\" - abort update");
+    #endif
+    return;
+  }
+  
+  if (wifipasswd.compareTo("")==0)
+  {
+    #ifdef HOOP_DEBUG
+
+    Serial.println("Wifi Password =\"\" - abort update");
+    #endif
+    return;
+  }
+
+
+        wifiname.toCharArray(hoopSsid, wifiname.length()+1);
+        wifipasswd.toCharArray(hoopPassword,wifipasswd.length()+1);
+
+  WiFi_setup();
+  //
+  //Web_setup();
+
+  if (WiFi.status() == WL_CONNECTED)
+  {
+    #ifdef HOOP_DEBUG
+    Serial.println(" connected to Internet");
+    #endif
+  }
+  else
+  {
+    #ifdef HOOP_DEBUG
+    Serial.println("Hoop- failed to connect to Internet - abort update");
+    #endif
+    return;
+  }
+
+
+  //xTaskCreatePinnedToCore(web_task, "web_task", 6500, NULL, 1, NULL, ARDUINO_RUNNING_CORE1);
+
+  delay(500);
+  update_hoopfx(true);
+
+  delay(50);
+#ifdef HOOP_DEBUG
+  Serial.println(" configuration completed, lets go !");
+  #endif
+}
+
+
+void setpixel(int pixel,int pause,int red,int green, int blue)
+{
+  
+
+  for (int i = 0; i < number_leds; i++)
+  {
+    if (i==pixel)
+    {
+      leds[i].red = red;
+      leds[i].green = green;
+      leds[i].blue = blue;
+      //leds[i].maximizeBrightness() ;
+      /*      Serial.print("setting led ");Serial.println(i);
+Serial.print("setting red ");Serial.println(red);
+Serial.print("setting blue ");Serial.println(blue);
+Serial.print("setting green ");Serial.println(green);
+ */
+    }
+    else
+    {
+      leds[i].red = 0;
+      leds[i].green = 0;
+      leds[i].blue = 0;
+      //leds[i].setBrightness(0);
+    }
+    
+  }
+
+  FastLED.show();
+
+  delay(pause);
+  blackit();
+}
+
+void rainbow(uint32_t runtime, uint16_t delayms)
+{
+  Serial.println("into RAINBOW!!!!!!!!!!!!!!!!!!!!!!!!!!!!!");
+    
+  int endtime=millis()+runtime;
+ // while(( endtime>millis() && command == 's' ) || (command == 'r' && command1 == 'a') ) 
+  //{
+   
+//Serial.print("command ");Serial.println(command);
+
+ int k = 0;
+  int l = 0;
+  int m = 0;
+  int red=0,green=0,blue = 0;
+
+  for (int i = 0; i < number_leds; i++) {
+    if ( ( i >= 0 ) && ( i < number_leds * 1 / 3 ) ) {
+      red = 255 * k / (number_leds / 3);
+      green = 0;
+      blue = 255 - (255 * k / (number_leds / 3) );
+      k++;
+    }
+    if ( ( i >= number_leds * 1 / 3 ) && ( i < number_leds * 2 / 3 ) ) {
+      red = 255 - (255 * l / (number_leds / 3) );
+      green = 255 * l / (number_leds / 3);
+      blue = 0;
+      l++;
+    }
+    if ( ( i >= number_leds * 2 / 3 ) && ( i < number_leds * 3 / 3 ) ) {
+      red = 0;
+      green = 255 - (255 * m / (number_leds / 3) );
+      blue = 255 * m / (number_leds / 3);
+      m++;
+    }
+
+      leds[i].red = red;
+      leds[i].green = green;
+      leds[i].blue = blue;
+      //leds[i].maximizeBrightness() ;
+
+
+      
+      ////Serial.print("setting led ");Serial.println(i);
+//Serial.print("setting red ");Serial.println(red);
+//Serial.print("setting blue ");Serial.println(blue);
+//Serial.print("setting green ");Serial.println(green);
+
+
+  //  strip.number_ledsColor((i + j) % number_leds, RgbColor(red, green, blue));
+  }
+
+
+  FastLED.show();
+
+
+
+
+
+   /*  for (uint16_t i = 0; i < number_leds; i++)
+    {
+      if (command != 's' && command != 'b')return;
+
+      leds[i].red = 0;
+      leds[i].green = 0;
+      leds[i].blue = 255;
+      //leds[i].maximizeBrightness() ;
+
+      FastLED.show();
+    }
+    */
+    while(( endtime>millis() && command == 's' ) || (command == 'r' && command1 == 'a') ) 
+    {
+
+//Serial.println("Wiaiting");
+    delay(10);
+    }
+ // blackit();
+}
+
+
+
+void rainbowrotate(uint32_t runtime, uint16_t delayms)
+{
+  
+  //uint16_t l;
+
+   int endtime=millis()+runtime;
+
+
+ int k = 0;
+  int l = 0;
+  int m = 0;
+  int red=0,green=0,blue = 0;
+
+  for (int i = 0; i < number_leds; i++) {
+    if ( ( i >= 0 ) && ( i < number_leds * 1 / 3 ) ) {
+      red = 255 * k / (number_leds / 3);
+      green = 0;
+      blue = 255 - (255 * k / (number_leds / 3) );
+      k++;
+    }
+    if ( ( i >= number_leds * 1 / 3 ) && ( i < number_leds * 2 / 3 ) ) {
+      red = 255 - (255 * l / (number_leds / 3) );
+      green = 255 * l / (number_leds / 3);
+      blue = 0;
+      l++;
+    }
+    if ( ( i >= number_leds * 2 / 3 ) && ( i < number_leds * 3 / 3 ) ) {
+      red = 0;
+      green = 255 - (255 * m / (number_leds / 3) );
+      blue = 255 * m / (number_leds / 3);
+      m++;
+    }
+
+      leds[i].red = red;
+      leds[i].green = green;
+      leds[i].blue = blue;
+      //leds[i].maximizeBrightness() ;
+
+
+      
+   /*   Serial.print("setting led ");Serial.println(i);
+Serial.print("setting red ");Serial.println(red);
+Serial.print("setting blue ");Serial.println(blue);
+Serial.print("setting green ");Serial.println(green);
+ */
+
+  //  strip.number_ledsColor((i + j) % number_leds, RgbColor(red, green, blue));
+  
+  }
+
+ // FastLED.show();
+
+
+     
+  while( (endtime>millis() && command == 's' ) || (command == 'r' && command1 == 'r') || (endtime>millis() && command == '@' )) 
+  {
+  
+    feed_hardware_watchdog();
+
+    int next_green=leds[0].green; int next_red=leds[0].red;int next_blue=leds[0].blue;
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      
+     // if (command != 's' && command != 'b')return;
+      if (i==(number_leds-1))
+      {
+        
+        leds[number_leds-1].red = next_red;
+        leds[number_leds-1].green = next_green;
+        leds[number_leds-1].blue =next_blue;
+        leds[number_leds-1].red = next_red;
+        leds[number_leds-1].green = next_green;
+        leds[number_leds-1].blue =next_blue;
+
+        leds[number_leds-1].maximizeBrightness();
+    //    Serial.print("setting first");
+      }
+      else
+      {
+        leds[i].red = leds[i+1].red;
+        leds[i].green = leds[i+1].green;
+        leds[i].blue = leds[i+1].blue;
+        leds[i].red = leds[i+1].red;
+        leds[i].green = leds[i+1].green;
+        leds[i].blue = leds[i+1].blue;
+        leds[i].maximizeBrightness();
+      }
+
+    }
+
+    //FastLED.show();
+      FastLED.show();
+      delay(delayms);
+     
+      
+   }
+  
+  blackit();
+}
+
+
+/*void orange_white(int runtime)
+{
+  //blackit();
+
+  
+  
+     if (command != 's' )return;
+
+
+    int orange=5;white=20;gap=20;
+     
+    for (uint16_t i = 0; i < number_leds; i++)
+    {
+      if (command != 's' ) return;
+
+        leds[i].red = 0;
+        leds[i].green = 0;
+        leds[i].blue = 0;
+        //leds[i].setBrightness(0);
+      
+    }
+    FastLED.show();
+
+  int endtime=millis()+runtime;
+  while( endtime>millis())
+  {
+
+  delay(10);
+  }
+}
+ */
+
+bool fade_out( const char* sfileCurrent)
+{
+
+
+          if( sfileCurrent[0]==FADEOUT[0] &&
+               sfileCurrent[1]==FADEOUT[1] &&
+               sfileCurrent[2]==FADEOUT[2] &&
+               sfileCurrent[3]==FADEOUT[3] &&
+               sfileCurrent[4]==FADEOUT[4] &&
+               sfileCurrent[5]==FADEOUT[5] &&
+               sfileCurrent[6]==FADEOUT[6] &&
+               sfileCurrent[7]==FADEOUT[7])
+               {
+                 return true;
+               }
+  return  false;
+
+}
+
+
+bool fade_in( const char* sfileCurrent)
+{
+
+
+          if( sfileCurrent[0]==FADEIN[0] &&
+               sfileCurrent[1]==FADEIN[1] &&
+               sfileCurrent[2]==FADEIN[2] &&
+               sfileCurrent[3]==FADEIN[3] &&
+               sfileCurrent[4]==FADEIN[4] &&
+               sfileCurrent[5]==FADEIN[5] &&
+               sfileCurrent[6]==FADEIN[6])
+               {
+                
+                 return true; 
+                 
+                 
+               }
+                
+  return  false;
+ 
+}
+
+bool no_light( const char* sfileCurrent)
+{
+
+
+          if( sfileCurrent[0]==NOLIGHT[0] &&
+               sfileCurrent[1]==NOLIGHT[1] &&
+               sfileCurrent[2]==NOLIGHT[2] &&
+               sfileCurrent[3]==NOLIGHT[3] &&
+               sfileCurrent[4]==NOLIGHT[4] &&
+               sfileCurrent[5]==NOLIGHT[5] &&
+               sfileCurrent[6]==NOLIGHT[6])
+               {
+                
+                 return true; 
+                                
+               }
+                
+  return  false;
+ 
+}
+
+bool hue__change( const char* sfileCurrent)
+{
+
+
+          if( sfileCurrent[0]==HUECHANGE[0] &&
+               sfileCurrent[1]==HUECHANGE[1] &&
+               sfileCurrent[2]==HUECHANGE[2] &&
+               sfileCurrent[3]==HUECHANGE[3] &&
+               sfileCurrent[4]==HUECHANGE[4] &&
+               sfileCurrent[5]==HUECHANGE[5] &&
+               sfileCurrent[6]==HUECHANGE[6])
+               {
+                
+                 return true; 
+                                
+               }
+                
+  return  false;
+ 
+}
+
+bool randomPattern( const char* sfileCurrent)
+{
+
+
+          if( sfileCurrent[0]==RANDOM[0] &&
+               sfileCurrent[1]==RANDOM[1] &&
+               sfileCurrent[2]==RANDOM[2] &&
+               sfileCurrent[3]==RANDOM[3] &&
+               sfileCurrent[4]==RANDOM[4] &&
+               sfileCurrent[5]==RANDOM[5] &&
+               sfileCurrent[6]==RANDOM[6])
+               {
+                
+                 return true; 
+                                
+               }
+                
+  return  false;
+ 
+}
+
+bool randomAll( const char* sfileCurrent)
+{
+
+
+          if( sfileCurrent[0]==SEQUENCERANDOM[0] &&
+               sfileCurrent[1]==SEQUENCERANDOM[1] &&
+               sfileCurrent[2]==SEQUENCERANDOM[2] &&
+               sfileCurrent[3]==SEQUENCERANDOM[3] &&
+               sfileCurrent[4]==SEQUENCERANDOM[4] &&
+               sfileCurrent[5]==SEQUENCERANDOM[5] &&
+               sfileCurrent[6]==SEQUENCERANDOM[6])
+               {
+                
+                 return true; 
+                                
+               }
+                
+  return  false;
+ 
+}
+
+bool Israinbow( const char* sfileCurrent)
+{
+
+ // Serial.print("In Israinbow - file is ");
+  //Serial.println(sfileCurrent);
+
+    if( sfileCurrent[0]==RAINBOW[0] &&
+          sfileCurrent[1]==RAINBOW[1] &&
+          sfileCurrent[2]==RAINBOW[2] &&
+          sfileCurrent[3]==RAINBOW[3] &&
+          sfileCurrent[4]==RAINBOW[4] &&
+          sfileCurrent[5]==RAINBOW[5] &&
+          sfileCurrent[6]==RAINBOW[6])
+          {
+              return true; 
+          }
+                
+    return  false;
+ 
+}
+
+bool Isrrotate( const char* sfileCurrent)
+{
+
+  
+  //Serial.print("In Israinbow Rotate - file is ");
+  //Serial.println(sfileCurrent);
+
+
+    if( sfileCurrent[0]==RRAINBOW[0] &&
+          sfileCurrent[1]==RRAINBOW[1] &&
+          sfileCurrent[2]==RRAINBOW[2] &&
+          sfileCurrent[3]==RRAINBOW[3] &&
+          sfileCurrent[4]==RRAINBOW[4] &&
+          sfileCurrent[5]==RRAINBOW[5] &&
+          sfileCurrent[8]==RRAINBOW[8])
+          {
+              return true; 
+          }
+                
+    return  false;
+ 
+}
+
+bool Isflashrbg( const char* sfileCurrent)
+{
+
+//Serial.print("in flash rbg");
+
+ // Serial.print(sfileCurrent);
+    if( sfileCurrent[0]==FLASHRGB[0] &&
+          sfileCurrent[1]==FLASHRGB[1] &&
+          sfileCurrent[2]==FLASHRGB[2] &&
+          sfileCurrent[3]==FLASHRGB[3] &&
+          sfileCurrent[4]==FLASHRGB[4] &&
+          sfileCurrent[5]==FLASHRGB[5] &&
+          sfileCurrent[6]==FLASHRGB[6])
+          {
+              return true; 
+          }
+                
+    return  false;
+ 
+}
+
+bool Issparkles( const char* sfileCurrent)
+{
+    if( sfileCurrent[0]==SPARKLES[0] &&
+          sfileCurrent[1]==SPARKLES[1] &&
+          sfileCurrent[2]==SPARKLES[2] &&
+          sfileCurrent[3]==SPARKLES[3] &&
+          sfileCurrent[4]==SPARKLES[4] &&
+          sfileCurrent[5]==SPARKLES[5] &&
+          sfileCurrent[6]==SPARKLES[6])
+          {
+              return true; 
+          }
+                
+    return  false;
+ 
+}
+
+
+void run_ble_pattern()
+{
+
+Serial.println("*********************************************In run_ble_pattern");
+Serial.println("display_image_parameters  are ");
+Serial.println(display_image_parameters);
+
+    delay(10);
+    yield();
+
+    DynamicJsonDocument jsonDoc(256);
+
+    // Deserialize the JSON document
+      DeserializationError error = deserializeJson(jsonDoc, display_image_parameters);
+
+      // Test if parsing succeeds.
+      if (error) {
+        #ifdef HOOP_DEBUG
+        Serial.print(F("deserializeJson() failed: "));
+        Serial.println(error.c_str());
+        #endif
+        yield();
+        delay(1000);
+        return;
+      }
+    //  JsonObject jsonObj = jsonDoc.as<JsonObject>();
+  
+     /* const char* filename= jsonDoc[0]["file"];
+
+
+      Serial.print(">>>>>>>>>>>>>>>>>>>>>>>first in json is ");
+      Serial.println(filename);
+
+      Serial.print(">>>>>>>>>>>>>>>>>>>>>>>lenght json is ");
+      Serial.println(jsonDoc.size());
+      Serial.print(">>>>>>>>>>>>>>>>>>>>>>>lenght json ins ");
+      Serial.println(jsonDoc[0].size());
+*/
+
+      current_display_image_parameters=display_image_parameters;
+      bool fadeout=false;
+      bool nolight=false;
+      bool huechange=false;
+      bool fadein=false;
+      bool randompat=false;
+      bool randomseq=false;
+      double fadestart=0;
+      double fade_start_bright=0;
+      double fade_end_bright=0;
+      int next_file=0;
+      int previous_file=0;
+      int current_file=0;
+      bool mempattern=false;
+      char mempatternno[2];
+      int pattno=0;
+      bool not_sent_seq_stop_pause=true;
+
+        #ifdef HOOP_DEBUG
+        Serial.println("\033[1;32mRunning Pattern>>>>>>>>>>>>>>>>\033[0m");
+        #endif
+        int sDelay=1;
+        
+
+     //   char* sfile;
+        long sbrightness=0;
+        long stime=0;
+        // loop will restart to 0
+
+    //  while (command=='s')
+     // {
+        delay(10);
+        
+
+        // only check to restart ble after every pattern has run, keep the leds running perfectly.
+     //   restart_ble_if_required();
+        //
+     //   scan_for_ble_prop();
+
+
+        do_ble();
+
+      
+
+          
+        #ifdef HOOP_DEBUG
+        Serial.print("\033[1;32mRProcessing Pattern  number >>>>\033[0m");
+        //Serial.println(cs);
+        #endif
+
+       // for (int cs=0;cs<jsonDoc.size();cs++)
+     //   {
+
+       //   send_power_space();
+
+
+
+
+          const char* sfile= jsonDoc[0];
+
+
+
+            const char* sfileCurrent= jsonDoc[0];
+            const char* sfileSpecial= jsonDoc[1];
+            stime= jsonDoc[2];
+            sbrightness= jsonDoc[3];
+
+       //     Serial.println(jsonDoc[cs].size());
+
+             Serial.println( "running pattern with params - @");
+             Serial.println( sfile);
+             Serial.println( sfileSpecial);
+             Serial.println( stime);
+             Serial.println( sbrightness);
+             
+        //     Serial.println( jsonDoc[4]);
+
+
+            if (jsonDoc.size()==4)
+            {
+
+              pattern_delay=250;
+              Serial.print("running pattern speed v2.2 at ");
+            }
+            else
+            {
+              pattern_delay=pattern_speed_from_percentage(jsonDoc[4]);
+              Serial.print("running pattern speed from file at ");
+
+            }
+            
+             Serial.println(pattern_delay);
+
+          //  pattern_delay=pattern_speed_from_percentage(jsonDoc[cs][4]);
+
+           
+        //  Serial.println(sfile1[0]);
+         //  Serial.println(FADEOUT);
+
+       //    const char* sfile= jsonDoc[current_file]["file"];
+
+            fadein=false;
+            fadeout=false;
+            nolight=false;
+            huechange=false;
+            randompat=false;
+            randomseq=false;
+            mempattern=false;
+
+
+
+String sFiletoPlay;
+
+
+           if ( fade_out(sfileCurrent))//sizeof(sfileCurrent)>7 &&
+           {
+             
+             Serial.println("Found a Fade out");
+             fadeout=true;
+             fadestart=millis();
+             fade_start_bright=255*(((double)sbrightness)/5);
+             Serial.print("bright starts at ");
+             Serial.println(fade_start_bright);
+             sFiletoPlay="/"+String(sfileSpecial);
+           }
+           else
+           {
+              if ( fade_in(sfileCurrent))//sizeof(sfileCurrent)>7 &&
+              {
+                
+                Serial.println("Found a Fade in");
+                fadein=true;
+                fadestart=millis();
+                fade_end_bright=255*(((double)sbrightness)/5);
+                Serial.print("bright starts at 0");
+                Serial.print("bright ends at");
+                Serial.println(fade_end_bright);
+                sFiletoPlay="/"+String(sfileSpecial);
+              }
+              else
+              {
+                if ( no_light(sfileCurrent))//sizeof(sfileCurrent)>7 &&
+                {
+                  Serial.println("Found a NO LIGHT");
+
+                  nolight=true;
+             //     current_file=cs;
+                }
+                else
+                {
+                  if ( hue__change(sfileCurrent))//sizeof(sfileCurrent)>7 &&
+                  {
+                    Serial.println("Found a HUE CHANGE");
+
+                    huechange=true;
+                    current_file=previous_file;
+                  }
+                  else
+                  {
+                    
+                    if (randomPattern(sfileCurrent))
+                    {
+                      Serial.println("Found a Random");
+                      randompat=true;
+    
+                    }
+                    else
+                    {
+                   
+                      if (randomAll(sfileCurrent))
+                      {
+                         Serial.println("Found a Sequence Random");
+                         
+                        randompat=true;
+                      }
+                      else
+                      {
+                        if (sfileCurrent[0]=='!' && isDigit(sfileCurrent[1]) && isDigit(sfileCurrent[2]) )
+                        {
+                           Serial.println("Found a ! - Pattern on Drive.");
+                           mempatternno[0]=sfileCurrent[1];
+                           mempatternno[1]=sfileCurrent[2];
+                           mempattern=true;
+                           Serial.print("displaying pattern number ");
+                           Serial.println(mempatternno);
+                           pattno=atoi(mempatternno);
+                //            current_file=cs;
+
+                        }
+                        else
+                        {
+                          /* code */
+                        
+                        
+
+                        
+                            Serial.println("setting all options off");
+                      //    sfile= jsonDoc[cs]["file"];
+                //          current_file=cs;
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+           }
+           
+        
+
+        //  const char* sfile= jsonDoc[0];
+         
+          
+          if (sfile[0]=='!' && isDigit(sfile[1]) && isDigit(sfile[2]) )
+                        {
+                           Serial.println("Making sure ! has been sorted in file");
+                           mempatternno[0]=sfile[1];
+                           mempatternno[1]=sfile[2];
+                           mempattern=true;
+                           Serial.print("displaying pattern number ");
+                           Serial.println(mempatternno);
+                           pattno=atoi(mempatternno);
+                    
+
+          }
+
+            Serial.println(sfile);
+             Serial.println(current_file);
+       //   const char* rndFile=jsonDoc[random(0,sequence_array_size)][0];
+
+            Serial.println("Continue");
+            if (prop_type=="f" || prop_type=="d")do_accel();
+           tick=0;
+           
+           
+           
+           File sf; 
+           bool nopattern=false;
+        
+             if (randompat)
+          {
+            Serial.print("Random pattern is ");
+            
+
+            sFiletoPlay=patternlist[random(0,patterns_on_hoop)];
+           // sFiletoPlay="/"+String(sFiletoPlay);
+            Serial.println("number");
+            Serial.println(patterns_on_hoop);
+            Serial.println(sFiletoPlay);
+
+          }
+          else
+          {
+            if (randomseq)
+            {
+                  sFiletoPlay=patternlist[random(0,patterns_on_hoop)];
+           // sFiletoPlay="/"+String(sFiletoPlay);
+            Serial.println(sFiletoPlay);
+            }
+            else
+            {
+              if (mempattern)
+              {
+                  Serial.print("Image number to display is \033[1;34m");
+                  Serial.print(pattno);
+           //       Serial.println((char*)images[pattno]);
+              }
+              else
+              {
+                if (!fadein && !fadeout)
+                {
+                  Serial.print("Image to display is \033[1;34m");
+            
+                  sFiletoPlay="/"+String(sfile);
+                  Serial.print(sFiletoPlay);
+                }
+              }
+            }
+          }
+          
+
+
+  #ifdef HOOP_DEBUG
+           
+           Serial.print(" at brightness ");
+           Serial.print(sbrightness);
+           Serial.print(" for ");
+           Serial.print(stime);   
+           Serial.println(" seconds.");     
+           printf("current free heap: %d, minimum ever free heap: %d\n", xPortGetFreeHeapSize(), xPortGetMinimumEverFreeHeapSize());   
+      
+          unsigned long timeis=millis()/1000;
+     Serial.print("Current run time in seconds: ");
+     Serial.println(timeis);
+           
+       #endif
+       
+      //      Serial.println(sfile);
+             
+          
+              if ( !nolight)
+              {  
+                if (mempattern )
+                {
+                  currentBitmap.nextFree();
+                }
+                else
+                {
+                  /* code */
+                  if (sFiletoPlay.substring(0,1)=="!")
+                  {
+                    #ifdef HOOP_DEBUG
+                        Serial.println("In a special with a mempattern around it");
+                        #endif
+                        currentBitmap.nextFree();
+                         nopattern=false;
+                         mempattern=true;
+                  }
+                  else
+                  {
+                      /* code */
+                    
+                    
+                    currentBitmap.nextFree();
+                    if (!SPIFFS.exists(sFiletoPlay))
+                    {
+                      nopattern=true;
+                      #ifdef HOOP_DEBUG
+                          Serial.println("Pattern file does not exist - could be running a special");
+                          Serial.println(sFiletoPlay);
+                          #endif
+                    }
+                    else
+                    {
+                  
+                
+                    
+                      sf = SPIFFS.open(sFiletoPlay, "r");
+                      if (!sf)
+                      {
+                          #ifdef HOOP_DEBUG
+                          Serial.println("There was an error opening the pattern file for writing");
+                          Serial.println(sFiletoPlay);
+                          #endif
+                          return;
+                      }
+                    }
+                }
+                }
+             }
+        
+        
+
+           switch (sbrightness)
+            {
+              case 1:
+                FastLED.setBrightness(BRIGHTNESS1);
+                break; 
+              case 2:
+                FastLED.setBrightness(BRIGHTNESS2);
+                break; 
+              case 3:
+                FastLED.setBrightness(BRIGHTNESS3);
+                break; 
+              case 4:
+                FastLED.setBrightness(BRIGHTNESS4);
+                break; 
+              case 5:
+                FastLED.setBrightness(BRIGHTNESS5);
+                break; 
+            }
+ 
+           if (Israinbow(jsonDoc[0]))
+           {
+              Serial.println("Running rainbow");    
+
+             rainbow(stime*1000,10);
+           }
+           else
+           {
+             if (Isrrotate(jsonDoc[0]))
+             {
+               Serial.println("Running R Rotate rainbow");    
+               rainbowrotate(stime*1000,10);
+             }
+             else
+             {
+               if (Isflashrbg(jsonDoc[0]))
+               {
+                 Serial.println("Running flash rgb"); 
+                 Serial.println("stime");   
+                 Serial.println(stime);   
+                 rgb_ble(stime*1000, 20);
+               }
+               else
+               {
+                 
+               
+                if (Issparkles(jsonDoc[0]))
+                {
+                  Serial.println("Running sparkles");    
+                  randomSingle(stime*1000, 1);
+                }
+                else
+                {
+ 
+             
+                  
+                  
+                
+                
+                    int endtime=millis()+(stime*1000);
+
+
+              /*      Serial.print("Current millis is ");
+                    Serial.println(millis());
+                    Serial.print("Playing pattern until");
+                    Serial.println(endtime);
+                  */
+                    while(  command == '@' && current_display_image_parameters.equals(display_image_parameters))   
+                    //while( endtime>millis() && command == 's' && sequence_player_command=='a' )
+                    {
+
+
+                        if ( millis() > ble_readvertise_time && ble_restart_required)
+                      {
+                        //
+                        //   ble_restart_required=true;
+
+                            restart_ble_if_required();
+                          }
+                          
+    feed_hardware_watchdog();
+
+                                      // wtf needs checking out.
+                  //     for (uint16_t i = 0; i < number_leds; i++)
+                    //    {
+                          if (fadeout)
+                          {
+                            double bright;
+                            bright=fade_start_bright*(1-((double)(millis()-fadestart)/(double)(stime*1000)));
+
+                        //   bright=fade_start_bright-(fade_start_bright*((cbrt  (fade_start_bright-bright))/cbrt (fade_start_bright)));
+                              bright=fade_start_bright-(fade_start_bright*((pow((fade_start_bright-bright),1.0/10.0))/pow((fade_start_bright),1.0/10.0)));
+                        //    Serial.print("Setting brightness    ");
+                    //       Serial.println(bright);
+
+
+
+                            FastLED.setBrightness(bright);
+                          //  Serial.println("fade out");
+         //  Serial.println(bright);
+
+                          }
+                          else
+                          {
+                            if (fadein)
+                            {
+                              double bright;
+                              bright=fade_end_bright*(((double)(millis()-fadestart)/(double)(stime*1000)));
+                              bright=fade_end_bright-(fade_end_bright*((pow((fade_end_bright-bright),1.0/10.0))/pow((fade_end_bright),1.0/10.0)));
+                              FastLED.setBrightness(bright);
+                     //         Serial.println("fade in");
+    //       Serial.println(bright);
+
+                            }
+                        //    Serial.println("no fade out");
+                          }
+
+                          if (nolight)
+                          {
+                            blackit();
+                            delay(10);
+                          }
+                          else
+                          {
+                            if (nopattern)
+                            {
+                                #ifdef HOOP_DEBUG
+                          //      Serial.println("displaying no pattern");
+                                #endif
+                              currentBitmap.displayRow(images[PATTERN_FILE_NO], tick); 
+                              yield();  
+                            }
+                            else
+                            {
+                              if (mempattern)
+                              {
+                                
+                              // Serial.println(images[atoi(mempatternno)]);
+                                currentBitmap.displayRow(images[pattno], tick);
+                                 yield();
+                              }
+                              else
+                              {
+                                currentBitmap.displayRow(sf, tick);
+                                yield();
+                              }
+                            }
+                        //   if ( huechange)
+                        //   {
+                        //     for (int i=0;i<number_leds;i++)
+                        //     {
+                              // leds[i].setHue(160);
+                          //      Serial.println("changing hue to 160");
+                        //     }
+                        //   }
+                          // Serial.println("show");
+                            FastLED.show();
+                            tick++;
+                            delayMicroseconds(pattern_delay);
+                              if (command!='@')
+                                {
+                                #ifdef HOOP_DEBUG 
+                                  Serial.println("\033[1;32mFinished Pattern inside for loop>>>>>>>>>>>>>>>>\033[0m");
+                                  #endif
+                                  
+                                  break;
+                                }
+                            }
+                    }
+
+                    if (!nolight)
+                    {
+                      if (!nopattern)
+                      {
+                        if (!mempattern)
+                        {
+                          #ifdef HOOP_DEBUG 
+                                    Serial.println("\033[1;32mClosing File\033[0m");
+                                    #endif
+                          sf.close();
+                        }
+                      }
+                    }
+                  }
+           }
+          }
+          }
+         
+        
+
+   //    }
+
+     // delay(5111);
+    #ifdef HOOP_DEBUG
+     Serial.println("\033[1;32mFinished Pattern>>>>>>>>>>>>>>>>\033[0m");
+     #endif
+     
+
+}
+
+void runsesh()
+{
+
+  bool off_file=true;
+
+  if (off_file)
+  {
+
+    File sequence_f;
+    sequence_f=SPIFFS.open(SEQUENCE_FILENAME, FILE_READ);
+  
+    if(!sequence_f){
+      #ifdef HOOP_DEBUG
+       Serial.println("Failed to open sequence file for reading ");
+       #endif
+      return;
+    }
+
+    size_t filesize = sequence_f.size();
+    //sequence=sequence_file.readAsString();
+
+    sequence_f.read(sequence_to_save,filesize);
+
+    sequence_f.close();
+
+#ifdef HOOP_DEBUG
+    String readS;
+    sequence_f=SPIFFS.open(SEQUENCE_FILENAME, FILE_READ);
+   while(sequence_f.available()){
+    Serial.write(sequence_f.read());
+    }
+    sequence_f.close();
+     #endif
+
+    
+
+//printf(sequence_to_save);
+
+    String sequence;
+    DynamicJsonDocument jsonDoc(8192);
+
+    // Deserialize the JSON document
+      DeserializationError error = deserializeJson(jsonDoc, sequence_to_save);
+
+      // Test if parsing succeeds.
+      if (error) {
+        #ifdef HOOP_DEBUG
+        Serial.print(F("deserializeJson() failed: "));
+        Serial.println(error.c_str());
+        #endif
+        yield();
+        delay(1000);
+
+        
+        return;
+      }
+    //  JsonObject jsonObj = jsonDoc.as<JsonObject>();
+  
+     /* const char* filename= jsonDoc[0]["file"];
+
+
+      Serial.print(">>>>>>>>>>>>>>>>>>>>>>>first in json is ");
+      Serial.println(filename);
+
+      Serial.print(">>>>>>>>>>>>>>>>>>>>>>>lenght json is ");
+      Serial.println(jsonDoc.size());
+      Serial.print(">>>>>>>>>>>>>>>>>>>>>>>lenght json ins ");
+      Serial.println(jsonDoc[0].size());
+*/
+      bool fadeout=false;
+      bool nolight=false;
+      bool huechange=false;
+      bool fadein=false;
+      bool randompat=false;
+      bool randomseq=false;
+      double fadestart=0;
+      double fade_start_bright=0;
+      double fade_end_bright=0;
+      int next_file=0;
+      int previous_file=0;
+      int current_file=0;
+      bool mempattern=false;
+      char mempatternno[2];
+      int pattno=0;
+      bool not_sent_seq_stop_pause=true;
+
+        #ifdef HOOP_DEBUG
+        Serial.println("\033[1;32mRunning Sequence>>>>>>>>>>>>>>>>\033[0m");
+        #endif
+        int sDelay=1;
+        
+
+        char* sfile="fire_purple_comet_r";
+        long sbrightness=0;
+        long stime=0;
+        // loop will restart to 0
+        int cs=jsonDoc.size();
+        int sequence_array_size=jsonDoc.size()-1;
+
+
+      while (command=='s')
+      {
+        delay(10);
+        
+
+        // only check to restart ble after every pattern has run, keep the leds running perfectly.
+     //   restart_ble_if_required();
+        //
+     //   scan_for_ble_prop();
+
+
+        do_ble();
+
+
+
+        //xTaskCreatePinnedToCore(scan_for_ble_prop, "scan_for_ble_prop", 6500, NULL, 1, NULL, ARDUINO_RUNNING_CORE1);
+
+  //      const char* sfile;
+//weirdness with const char etc
+// save previous filename and process.
+
+        // sort next file to play here.
+
+/*
+'c' - seq back
+'r' - seq restart
+'p' - seq pause
+'s' - seq stop
+'a' - seq play
+'f' - seq forward
+*/
+
+            #ifdef HOOP_DEBUG
+            Serial.print("Sorting Sequence command ");
+            Serial.print(sequence_player_command);
+            
+            #endif 
+
+        switch (sequence_player_command)
+        {
+          case 'c':
+            if (cs==0) 
+            {
+              cs=sequence_array_size;
+            }
+            else
+            {
+              cs--;
+            }
+            sequence_player_command=sequence_player_last_command;
+            #ifdef HOOP_DEBUG
+            Serial.print("\033[1;32mseq back >>>>\033[0m");
+            Serial.println(cs);
+            #endif            
+            break;      
+          case 'r':
+            cs=0;
+            sequence_player_command=sequence_player_last_command;   
+            #ifdef HOOP_DEBUG
+            Serial.print("\033[1;32mseq restart >>>>\033[0m");
+            Serial.println(cs);
+            #endif                     
+            break;   
+          case 'p':
+            not_sent_seq_stop_pause=true;
+            #ifdef HOOP_DEBUG
+            Serial.print("\033[1;32mseq pause >>>>\033[0m");
+            Serial.println(cs);
+            #endif
+            break; 
+          case 's':
+            not_sent_seq_stop_pause=true;
+            blackit();
+            #ifdef HOOP_DEBUG
+            Serial.print("\033[1;32mseq stop >>>>\033[0m");
+            Serial.println(cs);
+            #endif            
+            break;             
+          case 'a':
+          // if last command was pause , dont move on pattern.
+            if (sequence_player_last_command!='p')
+            {
+              if (cs>=sequence_array_size || sequence_player_last_command=='s') 
+              {
+                cs=0;
+              }
+              else
+              {
+                cs++;
+              }
+
+            }
+            sequence_player_command=sequence_player_last_command='a';
+            #ifdef HOOP_DEBUG
+            Serial.print("\033[1;32mseq play >>>>\033[0m");
+            Serial.println(cs);
+            #endif            
+            break;      
+          case 'f':
+            if (cs>=sequence_array_size) 
+            {
+              cs=0;
+            }
+            else
+            {
+              cs++;
+            }
+            sequence_player_command=sequence_player_last_command;
+            #ifdef HOOP_DEBUG
+            Serial.print("\033[1;32mseq forward >>>>\033[0m");
+            Serial.println(cs);
+            #endif            
+            break;    
+          case 'j':
+            #ifdef HOOP_DEBUG
+            Serial.print("\033[1;32mseq jump >>>>\033[0m");
+            Serial.println(cs);
+            #endif 
+            cs=sequence_jump;
+            sequence_player_command=sequence_player_last_command;
+            break;                              
+        } 
+       
+
+        
+        // sort prev and next file
+        if ( cs==0)
+        {
+          previous_file=sequence_array_size-1;
+          next_file=cs+1;
+
+        }
+        else
+        {
+            if (cs==sequence_array_size)
+            {
+              previous_file=cs-1;
+              next_file=0;
+            }
+            else
+            {
+              previous_file=cs-1;
+              next_file=cs+1;
+            }
+        }
+          
+
+          
+        #ifdef HOOP_DEBUG
+        Serial.print("\033[1;32mRProcessing Pattern  number >>>>\033[0m");
+        Serial.println(cs);
+        #endif
+
+       // for (int cs=0;cs<jsonDoc.size();cs++)
+     //   {
+
+          send_power_space();
+
+          const char* sfilePreviousFile= jsonDoc[previous_file][0];
+          const char* sfile= jsonDoc[cs][0];
+          const char* sfileNextFile= jsonDoc[next_file][0];
+
+          if ( command=='s')
+          {
+
+
+            const char* sfileCurrent= jsonDoc[cs][0];
+            
+            stime= jsonDoc[cs][2];
+            sbrightness= jsonDoc[cs][3];
+
+       //     Serial.println(jsonDoc[cs].size());
+
+            if (jsonDoc[cs].size()==4)
+            {
+
+              pattern_delay=250;
+              Serial.print("running pattern speed v2.2 at ");
+            }
+            else
+            {
+              pattern_delay=pattern_speed_from_percentage(jsonDoc[cs][4]);
+              Serial.print("running pattern speed from file at ");
+
+            }
+            
+             Serial.println(pattern_delay);
+
+          //  pattern_delay=pattern_speed_from_percentage(jsonDoc[cs][4]);
+
+           
+        //  Serial.println(sfile1[0]);
+         //  Serial.println(FADEOUT);
+
+       //    const char* sfile= jsonDoc[current_file]["file"];
+
+            fadein=false;
+            fadeout=false;
+            nolight=false;
+            huechange=false;
+            randompat=false;
+            randomseq=false;
+            mempattern=false;
+
+           if ( fade_out(sfileCurrent))//sizeof(sfileCurrent)>7 &&
+           {
+             
+             Serial.println("Found a Fade out");
+             fadeout=true;
+             fadestart=millis();
+             fade_start_bright=255*(((double)sbrightness)/5);
+             Serial.print("bright starts at ");
+             Serial.println(fade_start_bright);
+             current_file=previous_file;
+           }
+           else
+           {
+              if ( fade_in(sfileCurrent))//sizeof(sfileCurrent)>7 &&
+              {
+                
+                Serial.println("Found a Fade in");
+                fadein=true;
+                fadestart=millis();
+                fade_end_bright=255*(((double)sbrightness)/5);
+                Serial.print("bright starts at 0");
+                Serial.print("bright ends at");
+                Serial.println(fade_end_bright);
+                current_file=next_file;
+              }
+              else
+              {
+                if ( no_light(sfileCurrent))//sizeof(sfileCurrent)>7 &&
+                {
+                  Serial.println("Found a NO LIGHT");
+
+                  nolight=true;
+                  current_file=cs;
+                }
+                else
+                {
+                  if ( hue__change(sfileCurrent))//sizeof(sfileCurrent)>7 &&
+                  {
+                    Serial.println("Found a HUE CHANGE");
+
+                    huechange=true;
+                    current_file=previous_file;
+                  }
+                  else
+                  {
+                    
+                    if (randomPattern(sfileCurrent))
+                    {
+                      Serial.println("Found a Random");
+                      randompat=true;
+    
+                    }
+                    else
+                    {
+                   
+                      if (randomAll(sfileCurrent))
+                      {
+                         Serial.println("Found a Sequence Random");
+                         
+                        randomseq=true;
+                      }
+                      else
+                      {
+                        if (sfileCurrent[0]=='!' && isDigit(sfileCurrent[1]) && isDigit(sfileCurrent[2]) )
+                        {
+                           Serial.println("Found a ! - Pattern on Drive.");
+                           mempatternno[0]=sfileCurrent[1];
+                           mempatternno[1]=sfileCurrent[2];
+                           mempattern=true;
+                           Serial.print("displaying pattern number ");
+                           Serial.println(mempatternno);
+                           pattno=atoi(mempatternno);
+                            current_file=cs;
+
+                        }
+                        else
+                        {
+                          /* code */
+                        
+                        
+
+                        
+                            Serial.println("setting all options off");
+                      //    sfile= jsonDoc[cs]["file"];
+                          current_file=cs;
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+           }
+           
+        
+
+          const char* sfile= jsonDoc[current_file][0];
+         
+          
+          if (sfile[0]=='!' && isDigit(sfile[1]) && isDigit(sfile[2]) )
+                        {
+                           Serial.println("Making sure ! has been sorted in file");
+                           mempatternno[0]=sfile[1];
+                           mempatternno[1]=sfile[2];
+                           mempattern=true;
+                           Serial.print("displaying pattern number ");
+                           Serial.println(mempatternno);
+                           pattno=atoi(mempatternno);
+                    
+
+          }
+Serial.print("sfile ");
+            Serial.println(sfile);
+            Serial.print("current_file ");
+             Serial.println(current_file);
+          const char* rndFile=jsonDoc[random(0,sequence_array_size)][0];
+
+            Serial.println("Continue");
+            if (prop_type=="f"|| prop_type=="d")do_accel();
+           tick=0;
+           
+           
+          String sFiletoPlay;
+           File sf; 
+           bool nopattern=false;
+        
+          if (randompat)
+          {
+            Serial.print("Random pattern is ");
+            
+
+            sFiletoPlay=patternlist[random(0,patterns_on_hoop)];
+           // sFiletoPlay="/"+String(sFiletoPlay);
+            Serial.println(sFiletoPlay);
+
+          }
+          else
+          {
+            if (randomseq)
+            {Serial.println("Random pattern out of sequence");
+            Serial.println(rndFile);
+
+              sFiletoPlay=String(rndFile);
+              sFiletoPlay="/"+String(sFiletoPlay);
+            }
+            else
+            {
+              if (mempattern)
+              {
+                  Serial.print("Image number to display is \033[1;34m");
+                  Serial.print(pattno);
+           //       Serial.println((char*)images[pattno]);
+              }
+              else
+              {
+                Serial.print("Image to display is \033[1;34m");
+            
+                sFiletoPlay="/"+String(sfile);
+                Serial.print(sFiletoPlay);
+              }
+            }
+          }
+          
+
+
+  #ifdef HOOP_DEBUG
+           
+           Serial.print(" at brightness ");
+           Serial.print(sbrightness);
+           Serial.print(" for ");
+           Serial.print(stime);   
+           Serial.println(" seconds.");     
+           printf("current free heap: %d, minimum ever free heap: %d\n", xPortGetFreeHeapSize(), xPortGetMinimumEverFreeHeapSize());   
+      
+          unsigned long timeis=millis()/1000;
+     Serial.print("Current run time in seconds: ");
+     Serial.println(timeis);
+           
+       #endif
+           if (sequence_player_command=='s')
+           {  
+                if ( not_sent_seq_stop_pause)
+                {
+                  Serial.print("Sending stop to connected device: ");
+                  send_string_s("t");
+                  not_sent_seq_stop_pause=false;
+                }
+           }
+           else
+           { 
+             
+             if (sequence_player_command=='p')
+             {
+               if ( not_sent_seq_stop_pause)
+                {
+                  Serial.print("Sending pause to connected device: ");
+                  send_string_s("p");  
+                  not_sent_seq_stop_pause=false;
+                }         
+              }
+              else
+              { 
+                String tosend="";
+
+                jsonDoc[cs][1]=sfile;
+                serializeJson(jsonDoc[cs], tosend);
+                
+
+                send_pattern_ble(tosend);
+              }
+           }
+
+      //      Serial.println(sfile);
+             
+          
+              if ( !nolight)
+              {  
+                if (mempattern )
+                {
+                  currentBitmap.nextFree();
+                }
+                else
+                {
+                  /* code */
+                  if (sFiletoPlay.substring(0,1)=="!")
+                  {
+                    #ifdef HOOP_DEBUG
+                        Serial.println("In a special with a mempattern around it");
+                        #endif
+                        currentBitmap.nextFree();
+                         nopattern=false;
+                         mempattern=true;
+                  }
+                  else
+                  {
+                      /* code */
+                    
+                    
+                    currentBitmap.nextFree();
+                    if (!SPIFFS.exists(sFiletoPlay))
+                    {
+                      nopattern=true;
+                      #ifdef HOOP_DEBUG
+                          Serial.print("Pattern file does not exist : ");
+                          Serial.println(sFiletoPlay);
+                          #endif
+                    }
+                    else
+                    {
+                  
+                
+                    
+                      sf = SPIFFS.open(sFiletoPlay, "r");
+                      if (!sf)
+                      {
+                          #ifdef HOOP_DEBUG
+                          Serial.print("There was an error opening the pattern file for writing");
+                          Serial.println(sFiletoPlay);
+                          #endif
+                          return;
+                      }
+                    }
+                }
+                }
+             }
+        
+        
+
+           switch (sbrightness)
+            {
+              case 1:
+                FastLED.setBrightness(BRIGHTNESS1);
+                break; 
+              case 2:
+                FastLED.setBrightness(BRIGHTNESS2);
+                break; 
+              case 3:
+                FastLED.setBrightness(BRIGHTNESS3);
+                break; 
+              case 4:
+                FastLED.setBrightness(BRIGHTNESS4);
+                break; 
+              case 5:
+                FastLED.setBrightness(BRIGHTNESS5);
+                break; 
+            }
+ 
+           if (Israinbow(jsonDoc[cs][0]))
+           {
+                     rainbow(stime*1000,10);
+           }
+           else
+           {
+             if (Isrrotate(jsonDoc[cs][0]))
+             {
+               rainbowrotate(stime*1000,10);
+             }
+             else
+             {
+               if (Isflashrbg(jsonDoc[cs][0]))
+               {
+                 rgb(stime*1000, 20);
+               }
+               else
+               {
+                 
+               
+                if (Issparkles(jsonDoc[cs][0]))
+                {
+                  randomSingle(stime*1000, 1);
+                }
+                else
+                {
+ 
+             
+                  
+                  
+                
+                
+                    int endtime=millis()+(stime*1000);
+
+
+              /*      Serial.print("Current millis is ");
+                    Serial.println(millis());
+                    Serial.print("Playing pattern until");
+                    Serial.println(endtime);
+                  */
+                    while( endtime>millis() && command == 's' && sequence_player_command=='a' )
+                    {
+
+                        if ( millis() > ble_readvertise_time && ble_restart_required)
+  {
+                        //
+                        //   ble_restart_required=true;
+
+                            restart_ble_if_required();
+                          }
+                          
+    feed_hardware_watchdog();
+
+                                      // wtf needs checking out.
+                  //     for (uint16_t i = 0; i < number_leds; i++)
+                    //    {
+                          if (fadeout)
+                          {
+                            double bright;
+                            bright=fade_start_bright*(1-((double)(millis()-fadestart)/(double)(stime*1000)));
+
+                        //   bright=fade_start_bright-(fade_start_bright*((cbrt  (fade_start_bright-bright))/cbrt (fade_start_bright)));
+                              bright=fade_start_bright-(fade_start_bright*((pow((fade_start_bright-bright),1.0/10.0))/pow((fade_start_bright),1.0/10.0)));
+                        //    Serial.print("Setting brightness    ");
+                    //       Serial.println(bright);
+
+
+
+                            FastLED.setBrightness(bright);
+                          //  Serial.println("fade out");
+         //  Serial.println(bright);
+
+                          }
+                          else
+                          {
+                            if (fadein)
+                            {
+                              double bright;
+                              bright=fade_end_bright*(((double)(millis()-fadestart)/(double)(stime*1000)));
+                              bright=fade_end_bright-(fade_end_bright*((pow((fade_end_bright-bright),1.0/10.0))/pow((fade_end_bright),1.0/10.0)));
+                              FastLED.setBrightness(bright);
+                     //         Serial.println("fade in");
+    //       Serial.println(bright);
+
+                            }
+                        //    Serial.println("no fade out");
+                          }
+
+                          if (nolight)
+                          {
+                            blackit();
+                            delay(10);
+                          }
+                          else
+                          {
+                            if (nopattern)
+                            {
+                                #ifdef HOOP_DEBUG
+                          //      Serial.println("displaying no pattern");
+                                #endif
+                              currentBitmap.displayRow(images[PATTERN_FILE_NO], tick); 
+                              yield();  
+                            }
+                            else
+                            {
+                              if (mempattern)
+                              {
+                                
+                              // Serial.println(images[atoi(mempatternno)]);
+                                currentBitmap.displayRow(images[pattno], tick);
+                                 yield();
+                              }
+                              else
+                              {
+                                currentBitmap.displayRow(sf, tick);
+                                yield();
+                              }
+                            }
+                        //   if ( huechange)
+                        //   {
+                        //     for (int i=0;i<number_leds;i++)
+                        //     {
+                              // leds[i].setHue(160);
+                          //      Serial.println("changing hue to 160");
+                        //     }
+                        //   }
+                          // Serial.println("show");
+                            FastLED.show();
+                            tick++;
+                            delayMicroseconds(pattern_delay);
+                              if (command!='s')
+                                {
+                                #ifdef HOOP_DEBUG 
+                                  Serial.println("\033[1;32mFinished Sequence inside for loop>>>>>>>>>>>>>>>>\033[0m");
+                                  #endif
+                                  
+                                  break;
+                                }
+                            }
+                    }
+
+                    if (!nolight)
+                    {
+                      if (!nopattern)
+                      {
+                        if (!mempattern)
+                        {
+                          #ifdef HOOP_DEBUG 
+                                    Serial.println("\033[1;32mClosing File\033[0m");
+                                    #endif
+                          sf.close();
+                          if (prop_type=="f" || prop_type=="d")do_accel();
+                        }
+                      }
+                    }
+                  }
+           }
+          }
+          }
+         }
+  
+        
+
+       }
+
+     // delay(5111);
+    #ifdef HOOP_DEBUG
+     Serial.println("\033[1;32mFinished Sequence>>>>>>>>>>>>>>>>\033[0m");
+     #endif
+     
+
+  }
+   
+
+  //set brightness to global brightness
+  switch (brightness)
+  {
+    case 1:
+      FastLED.setBrightness(BRIGHTNESS1);
+      break; 
+    case 2:
+      FastLED.setBrightness(BRIGHTNESS2);
+      break; 
+    case 3:
+      FastLED.setBrightness(BRIGHTNESS3);
+      break; 
+    case 4:
+      FastLED.setBrightness(BRIGHTNESS4);
+      break; 
+    case 5:
+      FastLED.setBrightness(BRIGHTNESS5);
+      break; 
+  }
+
+}
+
+void runrandomsesh()
+{
+
+  randomSeed(millis()); 
+  runpattern(10000,1,random(0, 65));
+
+}
+
+float getBattery()
+{
+  float VBAT = (183.0f / 150.0f) * 3.30f * float(analogRead(34)) / 4096.0f; // LiPo battery
+  float VBAT1 = (183.0f / 150.0f) * 3.30f * float(analogRead(35)) / 4096.0f; // LiPo battery
+
+  
+  if ( VBAT1>VBAT)
+  {
+    VBAT=VBAT1;
+  }
+
+  return VBAT;
+}
+
+void doBattery()
+{
+  //float VBAT = (183.0f / 150.0f) * 3.30f * float(analogRead(34)) / 4096.0f; // LiPo battery
+//  float VBAT1 = (183.0f / 150.0f) * 3.30f * float(analogRead(35)) / 4096.0f; // LiPo battery
+
+  
+//  if ( VBAT1>VBAT)
+ // {
+ //   VBAT=VBAT1;
+//  }
+
+  float VBAT = getBattery();
+
+  #ifdef HOOP_DEBUG
+  Serial.print("Battery Voltage = ");
+  Serial.print(VBAT, 2);
+  Serial.println(" V");
+  #endif
+
+  VBAT = VBAT + 0.7;
+
+  if (VBAT <= 3.3)
+  {
+    writeBattery(1);
+  }
+  if (VBAT > 3.3 && VBAT <= 3.4)
+  {
+    writeBattery(2);
+  }
+  if (VBAT > 3.4 && VBAT <= 3.5)
+  {
+    writeBattery(3);
+  }
+  if (VBAT > 3.5 && VBAT <= 3.6)
+  {
+    writeBattery(4);
+  }
+  if (VBAT > 3.6 && VBAT <= 3.7)
+  {
+    writeBattery(5);
+  }
+  if (VBAT > 3.7 && VBAT <= 3.8)
+  {
+    writeBattery(6);
+  }
+  if (VBAT > 3.8 && VBAT <= 3.9)
+  {
+    writeBattery(7);
+  }
+  if (VBAT > 3.9 && VBAT <= 4)
+  {
+    writeBattery(8);
+  }
+  if (VBAT > 4 && VBAT <= 4.1)
+  {
+    writeBattery(9);
+  }
+  if (VBAT >= 4.1)
+  {
+    writeBattery(10);
+  }
+}
+
+void run_command()
+{
+
+ 
+  switch (command)
+  {
+    case 's':
+      switch (command1)
+      {
+        case 's':
+          runrandomsesh();
+          break;
+        default:
+          runsesh();
+          break;
+      }
+      break; 
+    case 'd':
+      #ifdef HOOP_DEBUG
+      Serial.println("Running dust.");
+      #endif
+      randomSingle(2000, 5);
+      break;  
+    case 'o':
+      #ifdef HOOP_DEBUG
+      Serial.println("Leds off.");
+      #endif
+      blackit();
+    //  last_command=command;
+      command='z';
+      delay(500);
+      break;    
+    case '_':
+      #ifdef HOOP_DEBUG
+      Serial.println("Leds on.");
+      #endif
+      command=last_command;
+      break;                
+    case 'g':
+      #ifdef HOOP_DEBUG
+      Serial.println("Hello green from Arduino loop ");
+      #endif
+      g(1, 1);
+      break;   
+    case 'r':
+      #ifdef HOOP_DEBUG
+      Serial.println("red-rainbow from Arduino loop ");
+      #endif 
+      switch (command1)
+      {
+        case 'a':
+          rainbow(10000,1);
+          break;
+        case 'r':
+          rainbowrotate(15000,0);
+          break;
+        default:
+          r(1, 1);
+          break;
+      }            
+      break;   
+    case 'b':
+      #ifdef HOOP_DEBUG
+      Serial.println("Hello blue from Arduino loop ");
+      #endif 
+      b(1, 1);
+      break;         
+    case '@':
+      #ifdef HOOP_DEBUG
+      Serial.println("@ - displaying pattern");
+      #endif 
+      //display_pattern(10000,1);
+      run_ble_pattern();
+
+      break;
+    case 'u':
+      #ifdef HOOP_DEBUG
+      Serial.println("U - Updating your prop");
+      #endif 
+      update_web();
+      break;      
+    case 'a':
+      #ifdef HOOP_DEBUG
+      Serial.println("a - start rgb 40.");
+      #endif 
+      rgb(90, 40);
+      break;   
+    case 't':
+      #ifdef HOOP_DEBUG
+      Serial.println("t - tracers ");
+      #endif 
+      switch (command1)
+      {
+        case '1':
+          tracer1();
+          break;
+        case '2':
+          tracer2();
+          break;
+        case '3':
+          ygflash(1, 1);
+          break;
+        case '4':
+          squares(1, 1);
+          break;
+        case '5':
+          squares5(1, 1,255,255,0);
+          break;                              
+        default:
+          break;
+      }     
+      break;   
+    case 'f':
+      #ifdef HOOP_DEBUG
+      Serial.println("f- confirmation flash ");
+      #endif 
+      green_flash();
+      break;   
+    case 'm':
+      #ifdef HOOP_DEBUG
+      Serial.println("f- confirmation flash ");
+      #endif 
+      blue_flash();
+      blue_flash();
+      break;  
+    case 'v':
+      #ifdef HOOP_DEBUG
+      Serial.println("f- confirmation flash ");
+      #endif 
+      red_flash();
+      red_flash();
+      break;      
+    case '+':
+      #ifdef HOOP_DEBUG
+      Serial.println("+ - display hoop colour. ");
+      #endif 
+      display_hoop_colour();
+      break;   
+    case 'p':
+      #ifdef HOOP_DEBUG
+      Serial.println("p - hoop power");
+      #endif 
+      doBattery();
+      break;   
+    case '-':
+      #ifdef HOOP_DEBUG
+      Serial.print("- - playing pattern number ");
+      Serial.println(stored_pattern);
+      #endif 
+    case 'z':
+      #ifdef HOOP_DEBUG
+      Serial.println("z - run nothing");
+      #endif 
+      delay(100);
+      yield();
+      break; 
+    default:
+      #ifdef HOOP_DEBUG
+      Serial.println("Command not found");
+      #endif
+      break; 
+  }
+}
+
+void three_spoke_test()
+{
+
+
+
+}
+
+void setup()
+{
+
+  esp_log_level_set("*", ESP_LOG_VERBOSE);
+
+  WiFi.disconnect(true);
+
+  Serial.flush();
+  Serial.begin(115200);
+
+  delay(10);
+  Serial.println("CPU0 reset reason:");
+  print_reset_reason(rtc_get_reset_reason(0));
+  verbose_print_reset_reason(rtc_get_reset_reason(0));
+
+  Serial.println("CPU1 reset reason:");
+  print_reset_reason(rtc_get_reset_reason(1));
+  verbose_print_reset_reason(rtc_get_reset_reason(1));
+  delay(10);
+
+
+  Serial.print("Startup Pixel Props - Version ");
+  Serial.print(versionMain);
+  Serial.print(".");
+  Serial.println(versionDot);
+#ifdef HOOP_DEBUG
+  Serial.println("Loading config file");
+#endif
+	osHoop_preferences.begin("osHoop", false);
+  number_leds=osHoop_preferences.getInt("number_leds",288);
+  #ifdef HOOP_DEBUG
+	Serial.println("number_leds=" + String(number_leds));
+  #endif
+
+	//osHoop_preferences.begin("osHoop", false);
+  hoopname=osHoop_preferences.getString("hoopname","my Prop");
+  #ifdef HOOP_DEBUG
+	Serial.println("hoopname=" + hoopname);
+  #endif
+
+  wifiname=osHoop_preferences.getString("wifiname","");
+  #ifdef HOOP_DEBUG
+	Serial.println("wifiname=" + wifiname);
+  #endif
+
+  ble_connect_prop_name=osHoop_preferences.getString("c_prop_name","");
+  #ifdef HOOP_DEBUG
+	Serial.println("c_prop_name=" + ble_connect_prop_name);  
+  #endif
+
+  wifipasswd=osHoop_preferences.getString("wifipasswd","");
+  #ifdef HOOP_DEBUG
+	Serial.println(("wifipasswd=" + mask_password(wifipasswd.c_str())).c_str());  
+  #endif
+
+  brightness=osHoop_preferences.getInt("brightness",5);
+  #ifdef HOOP_DEBUG
+	Serial.println("brightness=" + String( brightness));  
+  #endif
+
+  power_at_start=osHoop_preferences.getString("power_at_start","y");
+  #ifdef HOOP_DEBUG
+	Serial.println("power_at_start=" + String( brightness));  
+  #endif
+
+  if (osHoop_preferences.getString("connect_to_prop","n") == "y")
+  {
+    connect_to_prop=true;
+    #ifdef HOOP_DEBUG
+    Serial.println("connect_to_prop=y");
+    #endif
+  }
+  else
+  {
+    #ifdef HOOP_DEBUG
+    connect_to_prop=false;
+    Serial.println("connect_to_prop=n");
+    #endif
+  }
+  
+  prop_type=osHoop_preferences.getString("prop_type","h");
+  #ifdef HOOP_DEBUG
+	Serial.println("prop_type=" + String( prop_type));  
+  #endif
+
+ // osHoop_preferences.end();
+#ifdef HOOP_DEBUG
+  Serial.println("Config file loaded");
+  
+  Serial.println("Mounting Spiffs - wtf ");
+#endif
+
+
+#ifdef HOOP_DEBUG
+
+  Serial.println("Mallocing leds");
+    #endif
+  leds=( CRGB *) malloc (number_leds*4);
+
+  FastLED.addLeds<APA102, DATA_PIN_1, CLOCK_PIN_1, BGR>(leds, number_leds);
+
+  if (power_at_start=="y")
+  {
+    #ifdef HOOP_DEBUG
+        Serial.print("Start up time is ");
+        Serial.println(millis());
+      #endif
+      
+      #ifdef HOOP_DEBUG
+        Serial.print("writing battery level ");
+      #endif
+        //for (int f=0;f<10;f++)
+        //{
+        doBattery();
+ #ifdef HOOP_DEBUG
+        Serial.print("Start up time is ");
+        Serial.println(millis());
+      #endif
+        delay(1500);
+        //}
+        #ifdef HOOP_DEBUG
+        Serial.print(" END Battery Voltage ");
+  }
+
+
+
+  if(!SPIFFS.begin(true, "/littlefs", 5, "storage")){
+#ifdef HOOP_DEBUG    
+      Serial.println("An Error has occurred while mounting SPIFFS");
+#endif      
+      return;
+      
+  }
+
+  bool create_start_seq=false;
+
+  if (!SPIFFS.exists(SEQUENCE_FILENAME))
+  {
+    create_start_seq=true;
+  }
+  else
+  {
+    File sequence_f=SPIFFS.open(SEQUENCE_FILENAME, FILE_READ);
+    unsigned char old_seq[5];
+    sequence_f.read(old_seq,5);
+    sequence_f.close();
+    if (old_seq[1]=='{' && old_seq[2]=='\"'  && old_seq[3]=='l'  && old_seq[4]=='f' )
+    {
+      create_start_seq=true;
+    }
+
+  }
+
+
+  
+  if (create_start_seq)
+  {
+
+      Serial.println("Deleting a Start Sequence");
+       deleteFile(SPIFFS,SEQUENCE_FILE);
+    //   String SAMPLE_SEQUENCE_JSON="[{\"lfile\":\"Rainbows/afkrc.bmp\",\"file\":\"afkrc\",\"time\":\"2\",\"brightness\":\"5\"},{\"lfile\":\"Psychedelics/firey.bmp\",\"file\":\"firey\",\"time\":\"3\",\"brightness\":\"2\"}]";
+      delay(100);
+      //sequence_to_save="";
+    //   String SAMPLE_SEQUENCE_JSON=String(sequence_to_save);
+
+       Serial.println("Creating a new Start Sequence");
+        File file = SPIFFS.open(SEQUENCE_FILENAME, FILE_WRITE);
+      
+        if (!file) {
+          #ifdef HOOP_DEBUG
+          Serial.println("There was an error opening the file SEQUENCE_FILENAME for writing");
+          #endif
+          return;
+        }
+
+       // if (file.print(SAMPLE_SEQUENCE_JSON)) {
+         if (file.write(sequence_to_save,3500)) {
+          /*for (int f=0;f<sizeof(science_static_5_comets);f++)
+          {
+            file.print(science_static_5_comets[f]);
+          }*/
+          #ifdef HOOP_DEBUG
+              Serial.println("Sample Sequence File was written");
+              #endif
+        } else {
+          #ifdef HOOP_DEBUG
+          Serial.println("Sample Sequence File write failed");
+          #endif
+        }
+        file.close();
+
+  }
+#ifdef HOOP_DEBUG
+  Serial.println("SPIFFS.totalBytes");
+  Serial.println(SPIFFS.totalBytes());
+  
+  Serial.println("SPIFFS.usedBytes");
+  Serial.println(SPIFFS.usedBytes());
+#endif
+  
+   ssid= osHoop_preferences.getString("prop_id","");
+
+   if (ssid=="")
+   {
+      randomSeed(analogRead(14));
+      long pid=random(1,4294967);
+      Serial.println(pid);
+      ssid="PP-"+String(pid);
+      osHoop_preferences.putString("prop_id",ssid);
+      #ifdef HOOP_DEBUG
+      Serial.print("Creating prop  id on first run : - ");
+      Serial.println(ssid);
+      #endif
+   }
+   else
+   {
+     #ifdef HOOP_DEBUG
+     Serial.print("Prop ID has already been created !first run :- ");
+     Serial.println(ssid);
+     #endif
+   }
+   
+   
+  /*chipid=ESP.getEfuseMac();//The chip ID is essentially its MAC address(length: 6 bytes).
+  #ifdef HOOP_DEBUG
+	Serial.printf("ESP32 Chip ID = %04X",(uint16_t)(chipid>>32));//print High 2 bytes
+	Serial.printf("%08X\n",(uint32_t)chipid);//print Low 4bytes.
+  #endif
+  snprintf(ssid, 23, "PP-%04X%08X", chip, (uint32_t)chipid);
+
+
+  File file2 = SPIFFS.open("/test.txt");
+  if(!file2){
+    Serial.println("Failed to open file for reading ");
+    return;
+   }
+
+   while(file2.available()){
+    Serial.write(file2.read());
+   }
+   file2.close();
+*/
+
+  listDir(SPIFFS, "/", 0);
+
+
+  
+  
+ //prop_type="f";
+
+  if (prop_type=="f" || prop_type=="d")
+  {
+    Serial.println("Setting up for 3 spoke");
+    leds_spoke_2=( CRGB *) malloc (number_leds*4);
+    leds_spoke_3=( CRGB *) malloc (number_leds*4);
+    FastLED.addLeds<APA102, DATA_PIN_2, CLOCK_PIN_2, BGR>(leds_spoke_2, number_leds);
+    FastLED.addLeds<APA102, DATA_PIN_3, CLOCK_PIN_3, BGR>(leds_spoke_3, number_leds);
+  }
+  //#############
+
+  esp_bt_controller_mem_release(ESP_BT_MODE_CLASSIC_BT);
+  #ifdef HOOP_DEBUG
+
+  printf("current free heap: %d, minimum ever free heap: %d", xPortGetFreeHeapSize(), xPortGetMinimumEverFreeHeapSize());
+  Serial.println("");
+  // Create the BLE Device
+  Serial.print("Starting BLE with hoopname = ");
+  Serial.println(hoopname);
+#endif
+  
+
+  BLE.begin(hoopname);
+  #ifdef HOOP_DEBUG
+
+  Serial.println("Started BLE");
+  //esp_bt_controller_mem_release(ESP_BT_MODE_CLASSIC_BT);
+#endif
+  // Create the BLE Server
+  //esp_bt_controller_mem_release(ESP_BT_MODE_CLASSIC_BT);
+  pServer = BLE.createServer();
+  // esp_bt_controller_mem_release(ESP_BT_MODE_CLASSIC_BT);
+
+  pServer.onConnect([](BLEServer &, const BLEConnInfo &) { onServerConnect(); });
+  pServer.onDisconnect([](BLEServer &, const BLEConnInfo &, uint8_t) { onServerDisconnect(); });
+
+  // Create the BLE Service
+  BLEService pService = pServer.createService(BLEUUID(SERVICE_UUID));
+
+  // Create a BLE Characteristic
+  pTxCharacteristic = pService.createCharacteristic(
+      BLEUUID(CHARACTERISTIC_UUID_TX),
+      BLEProperty::Read | BLEProperty::Write | BLEProperty::Notify,
+      BLEPermission::ReadWriteOpen);
+
+  BLECharacteristic pRxCharacteristic = pService.createCharacteristic(
+      BLEUUID(CHARACTERISTIC_UUID_RX),
+      BLEProperty::Write,
+      BLEPermission::WriteOpen);
+  pRxCharacteristic.onWrite(onRxWrite);
+
+  // Start the server
+  pServer.start();
+  char str[13]="HDHiDefHoops";
+  
+  #ifdef HOOP_DEBUG
+  Serial.println("Setting manu data...");
+  #endif
+
+  // Start advertising
+  pAdvertising = BLE.getAdvertising();
+
+  // The first two characters ("HD") form the company ID, as in the old library
+  BLEAdvertisementData advertisementData;
+  advertisementData.setManufacturerData(uint16_t(str[0] | (str[1] << 8)),
+      reinterpret_cast<const uint8_t *>(str + 2), strlen(str + 2));
+  pAdvertising.setAdvertisementData(advertisementData);
+
+  // Send the hoop name so that other props can find it
+  BLEAdvertisementData scanResponseData;
+  scanResponseData.setName(hoopname);
+  pAdvertising.setScanResponseData(scanResponseData);
+
+  pAdvertising.start();
+
+  BLE.setPower(9);  // dBm
+  
+  #ifdef HOOP_DEBUG
+  Serial.println("Waiting a client connection to notify...");
+  #endif
+
+  //#####################
+
+ 
+  /*digitalWrite(dataPin, LOW);
+  pinMode(dataPin, OUTPUT);
+  digitalWrite(clockPin, LOW);
+  pinMode(clockPin, OUTPUT);
+   */
+
+ // looppos = 0;
+  randomSeed(0);
+
+  //blackit();
+
+  delay(50);
+  //	WiFi.onEvent(WiFiEvent);
+#ifdef HOOP_DEBUG
+
+  Serial.println("Setting saved brightness " + String(brightness));
+#endif
+  switch (brightness)
+  {
+    case 1:
+      FastLED.setBrightness(BRIGHTNESS1);
+      break; 
+    case 2:
+      FastLED.setBrightness(BRIGHTNESS2);
+      break; 
+    case 3:
+      FastLED.setBrightness(BRIGHTNESS3);
+      break; 
+    case 4:
+      FastLED.setBrightness(BRIGHTNESS4);
+      break; 
+    case 5:
+      FastLED.setBrightness(BRIGHTNESS5);
+      break; 
+  }
+
+ // blackit();
+
+  printf("current free heap: %d, minimum ever free heap: %d", xPortGetFreeHeapSize(), xPortGetMinimumEverFreeHeapSize());
+  Serial.println("");
+  #endif
+  delay(10);
+#ifdef HOOP_DEBUG
+  Serial.println("Hello ESP32 from Arduino setup");
+  #endif
+  WiFi.disconnect(true);
+
+  WiFi.mode(WIFI_OFF);
+  // btStop();
+if (sensor_type=='m')
+{
+    Serial.println(F("MPU9250 Sensor coming online")); Serial.println("");
+  Wire.begin(MPU9250_SDA_PIN, MPU9250_SCL_PIN);
+  mySensor.setWire(&Wire);
+//#endif
+
+  mySensor.beginAccel();
+  mySensor.beginGyro();
+  mySensor.beginMag();
+}
+else
+{
+  Serial.println(F("Adafruit 9 DOF Pitch/Roll/Heading Sensor coming online")); Serial.println("");
+  
+  /* Initialise the sensors */
+  initSensors();
+
+  three_spoke_test();
+
+}
+  delay(50);
+
+  //show_leds();
+}
+
+void loop()
+{
+
+
+
+  #ifdef HOOP_DEBUG
+  unsigned long timeis=millis()/1000;
+  Serial.print("Loop - Current run time in seconds: ");
+ Serial.println(timeis);
+ //printf("current free heap: %d, minimum ever free heap: %d\n", xPortGetFreeHeapSize(), xPortGetMinimumEverFreeHeapSize());
+  #endif
+
+  if ( incoming_pattern || incoming_sequence)
+  {
+    delay(500);  
+    yield();
+  }
+  else
+  {
+    //delay(10);
+   // yield();
+  }
+  
+   //xTaskCreatePinnedToCore(scan_for_ble_prop, "scan_for_ble_prop", 6500, NULL, 1, NULL, ARDUINO_RUNNING_CORE1);
+  // everytime we switch pattern or command - check for master prop, then leds arent slowed.
+  // but only do every 10 seconds max.
+ 
+  do_ble();
+
+  if (prop_type=="f" || prop_type=="d")do_accel();
+   
+  run_command();
+
+}

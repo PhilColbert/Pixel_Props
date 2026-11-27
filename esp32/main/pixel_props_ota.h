@@ -1,0 +1,24 @@
+#ifndef PIXEL_PROPS_OTA_H
+#define PIXEL_PROPS_OTA_H
+
+/*
+static esp_err_t event_handler(void *ctx, system_event_t *event);
+static bool read_past_http_header(char text[], int total_len, esp_ota_handle_t update_handle);
+static bool connect_to_http_server();
+static void __attribute__((noreturn)) task_fatal_error();
+static void ota_example_task(void *pvParameter);
+*/
+void update_hoopfx(bool pixel_props_live);
+
+#include <stddef.h>
+
+/* The app's "^ok" reply. Returns true if the message was that reply and we were waiting for it. */
+bool update_handle_app_reply(const char *data, size_t length);
+
+/* Provided by main.cpp, which owns the Bluetooth connection. */
+bool update_app_connected(void);
+void update_send_to_app(const char *message);
+
+
+#endif /* OTA_H */
+

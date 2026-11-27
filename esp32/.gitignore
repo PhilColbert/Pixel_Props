@@ -1,0 +1,9 @@
+
+build/
+managed_components/
+sdkconfig.old
+*.before*
+build_output*.txt
+Claude outputs/
+*.log
+log.*.txt
