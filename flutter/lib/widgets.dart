@@ -6,15 +6,21 @@ import 'package:flutter/material.dart';
 import 'package:PixelProps/app_theme.dart';
 import 'package:PixelProps/compat.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
+import 'package:PixelProps/appbar.dart';
+import 'package:PixelProps/prop_finder.dart';
 
 
 
 class ScanResultTile extends StatelessWidget {
-  const ScanResultTile({Key? key, required this.result, this.onTap})
+  const ScanResultTile(
+      {Key? key, required this.result, this.onTap, this.index = 0})
       : super(key: key);
 
   final ScanResult result;
   final VoidCallback? onTap;
+
+  /// Position in the list; alternates the LED stripe colours.
+  final int index;
 
   String get _name => result.device.platformName.isNotEmpty
       ? result.device.platformName
@@ -101,41 +107,124 @@ class ScanResultTile extends StatelessWidget {
       print(_name);
     }
 
+    final PropKind kind = PropKind.fromScan(result);
+    final SignalInfo sig = signalInfo(result.rssi);
+    final Color tint = index.isEven ? AppColors.cyan : AppColors.orange;
+
     return Card(
-        child: ExpansionTile(
-      shape: const Border(),
-      collapsedShape: const Border(),
-      title: _buildTitle(context),
-      leading: Icon(Icons.bluetooth, color: AppColors.cyan),
-      subtitle: Text('Signal ${result.rssi} dBm',
-          style: const TextStyle(color: AppColors.mutedText, fontSize: 12)),
-      trailing: RaisedButton(
-        child: Text('CONNECT'),
-        color: AppColors.orange,
-        textColor: AppColors.onAccent,
-        onPressed: (result.advertisementData.connectable) ? onTap : null,
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        children: [
+          // Striped LED edge down the left side
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: 5,
+            child: CustomPaint(painter: LedStripePainter(flip: index.isOdd)),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(left: 5),
+            child: ExpansionTile(
+              shape: const Border(),
+              collapsedShape: const Border(),
+              tilePadding: const EdgeInsets.only(left: 12, right: 10),
+              leading: Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: AppColors.background,
+                  border: Border.all(color: tint.withValues(alpha: 0.7), width: 2),
+                ),
+                child: Center(child: PropIcon(kind.glyph, size: 34)),
+              ),
+              title: Text(
+                _name.isNotEmpty ? _name : 'Unnamed prop',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: heading(size: 15.5, colour: AppColors.text),
+              ),
+              subtitle: Padding(
+                padding: const EdgeInsets.only(top: 3),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        SignalBars(
+                            rssi: result.rssi, connected: true, size: 15),
+                        const SizedBox(width: 5),
+                        Flexible(
+                          child: Text(
+                            sig.words,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                color: sig.colour,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w500),
+                          ),
+                        ),
+                      ],
+                    ),
+                    // Prop type on its own line, so it isn't cut off
+                    if (kind.known)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          kind.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: AppColors.mutedText, fontSize: 12),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              trailing: RaisedButton(
+                child: Text('Connect'),
+                color: AppColors.orange,
+                textColor: AppColors.onAccent,
+                onPressed: (result.advertisementData.connectable) ? onTap : null,
+              ),
+              children: <Widget>[
+                _buildAdvRow(
+                    context, 'Prop ID', result.device.remoteId.toString()),
+                _buildAdvRow(context, 'Signal', '${result.rssi} dBm'),
+                _buildAdvRow(context, 'Complete Local Name',
+                    result.advertisementData.advName),
+                _buildAdvRow(context, 'Tx Power Level',
+                    '${result.advertisementData.txPowerLevel ?? 'N/A'}'),
+                _buildAdvRow(
+                    context,
+                    'Manufacturer Data',
+                    getNiceManufacturerData(
+                            result.advertisementData.manufacturerData) ??
+                        'N/A'),
+                _buildAdvRow(
+                    context,
+                    'Service UUIDs',
+                    (result.advertisementData.serviceUuids.isNotEmpty)
+                        ? result.advertisementData.serviceUuids
+                            .join(', ')
+                            .toUpperCase()
+                        : 'N/A'),
+                _buildAdvRow(
+                    context,
+                    'Service Data',
+                    getNiceServiceData(result.advertisementData.serviceData) ??
+                        'N/A'),
+                const SizedBox(height: 8),
+              ],
+            ),
+          ),
+        ],
       ),
-      children: <Widget>[
-        _buildAdvRow(
-            context, 'Complete Local Name', result.advertisementData.advName),
-        _buildAdvRow(context, 'Tx Power Level',
-            '${result.advertisementData.txPowerLevel ?? 'N/A'}'),
-        _buildAdvRow(
-            context,
-            'Manufacturer Data',
-            getNiceManufacturerData(
-                    result.advertisementData.manufacturerData) ??
-                'N/A'),
-        _buildAdvRow(
-            context,
-            'Service UUIDs',
-            (result.advertisementData.serviceUuids.isNotEmpty)
-                ? result.advertisementData.serviceUuids.join(', ').toUpperCase()
-                : 'N/A'),
-        _buildAdvRow(context, 'Service Data',
-            getNiceServiceData(result.advertisementData.serviceData) ?? 'N/A'),
-      ],
-    ));
+    );
   }
 }
 /*

@@ -24,6 +24,7 @@ import 'package:PixelProps/splash.dart';
 import 'package:PixelProps/compat.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:PixelProps/widgets.dart';
+import 'package:PixelProps/prop_finder.dart';
 import 'package:PixelProps/pages.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:PixelProps/constants.dart' as Constants;
@@ -57,7 +58,27 @@ class _MyAppBarState extends State<MyAppBar> {
   @override
   Widget build(BuildContext context) {
     return AppBar(
-        title: const LogoTitle("Find your prop"),
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const AppLogo(),
+            const SizedBox(width: 10),
+            Flexible(
+              child: Text.rich(
+                TextSpan(children: [
+                  const TextSpan(text: 'Pixel Props '),
+                  TextSpan(
+                      text: 'nearby',
+                      style: TextStyle(
+                          color: AppColors.subtitleText,
+                          fontWeight: FontWeight.w400)),
+                ]),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
         actions: <Widget>[
           IconButton(
             icon: Icon(Icons.close),
@@ -684,21 +705,27 @@ final directory = await getApplicationDocumentsDirectory();
           physics: const AlwaysScrollableScrollPhysics(),
           child: Column(
             children: <Widget>[
+              const Padding(
+                padding: EdgeInsets.fromLTRB(14, 12, 14, 4),
+                child: LedStrip(rainbow: true),
+              ),
               StreamBuilder<List<ScanResult>>(
                 stream: FlutterBluePlus.scanResults,
                 initialData: const [],
                 builder: (c, snapshot) {
                   List<ScanResultTile> scanRes = [];
+                  List<PropKind> kinds = [];
                   final results = snapshot.data ?? const <ScanResult>[];
 
                   for (int i = 0; i < results.length; i++) {
                     ScanResult result = results.elementAt(i);
-                    if (result.advertisementData.manufacturerData
-                        .containsKey(17480)) {
+                    if (isPixelProp(result)) {
                       print("found a prop");
+                      kinds.add(PropKind.fromScan(result));
                       scanRes.add(
                         ScanResultTile(
                           result: result,
+                          index: scanRes.length,
                           onTap: () => Navigator.of(context)
                               .push(MaterialPageRoute(builder: (context) {
                             result.device
@@ -717,7 +744,45 @@ final directory = await getApplicationDocumentsDirectory();
                     }
                   }
 
-                  return Column(children: scanRes);
+                  return Column(children: <Widget>[
+                    // Person with phone; waves while searching, a link to
+                    // each prop found.
+                    StreamBuilder<bool>(
+                      stream: FlutterBluePlus.isScanning,
+                      initialData: FlutterBluePlus.isScanningNow,
+                      builder: (c, scanSnap) {
+                        final bool scanning = scanSnap.data ?? false;
+                        final int n = scanRes.length;
+                        String status;
+                        Color statusColour = AppColors.subtitleText;
+                        if (n > 0) {
+                          status = n == 1 ? 'Found 1 prop' : 'Found $n props';
+                        } else if (scanning) {
+                          status = 'Looking for props…';
+                        } else {
+                          status =
+                              'No props found. Pull down or tap search to look again.';
+                          statusColour = AppColors.mutedText;
+                        }
+                        return Column(children: [
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            child: PropScene(scanning: scanning, props: kinds),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 2, 20, 10),
+                            child: Text(status,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                    color: statusColour,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w500)),
+                          ),
+                        ]);
+                      },
+                    ),
+                    ...scanRes,
+                  ]);
                 },
               ),
               StreamBuilder<List<BluetoothDevice>>(
@@ -753,6 +818,23 @@ final directory = await getApplicationDocumentsDirectory();
                 ),
               ),
 
+              const Padding(
+                padding: EdgeInsets.fromLTRB(14, 12, 14, 12),
+                child: LedStrip(rainbow: false),
+              ),
+              // Every prop type the app supports
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 14),
+                child: Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 10,
+                  runSpacing: 8,
+                  children: [
+                    for (final g in PropGlyph.values)
+                      if (g != PropGlyph.unknown) PropIcon(g, size: 30),
+                  ],
+                ),
+              ),
               RaisedButton(
                   child: Text('Run App - No Connect'),
                   color: AppColors.surfaceRaised,

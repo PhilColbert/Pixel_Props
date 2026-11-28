@@ -4,27 +4,112 @@ import 'package:PixelProps/app_theme.dart';
 import 'package:PixelProps/constants.dart' as Constants;
 import 'package:flutter/services.dart';
 import 'dart:io';
+import 'dart:math' as math;
 
-/// Small rounded Pixel Props icon shown at the top left of every screen.
+/// Pixel Props logo shown at the top left of every screen: "PP" inside a
+/// ring of flashing LEDs.
 class AppLogo extends StatelessWidget {
   const AppLogo({super.key, this.size = 30});
   final double size;
 
   @override
+  Widget build(BuildContext context) => PPLogo(size: size);
+}
+
+/// "PP" (cyan and orange) inside a circle of twinkling rainbow LEDs.
+/// Used for the top-bar logo and the splash screen.
+class PPLogo extends StatefulWidget {
+  const PPLogo({super.key, this.size = 30});
+  final double size;
+
+  @override
+  State<PPLogo> createState() => _PPLogoState();
+}
+
+class _PPLogoState extends State<PPLogo> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 1400))
+    ..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-            color: AppColors.orange.withValues(alpha: 0.7), width: 1.2),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(7),
-        child: Image.asset('assets/icon/icon.png',
-            width: size, height: size, fit: BoxFit.cover),
+    final double s = widget.size;
+    final TextStyle letter = heading(size: s * 0.34, weight: FontWeight.w800)
+        .copyWith(height: 1.0, letterSpacing: -0.3 * s / 30);
+    return SizedBox(
+      width: s,
+      height: s,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Positioned.fill(
+            child: CustomPaint(painter: _LedRingPainter(_c)),
+          ),
+          MediaQuery.withNoTextScaling(
+            child: Text.rich(
+              TextSpan(children: [
+                TextSpan(
+                    text: 'P', style: letter.copyWith(color: AppColors.cyan)),
+                TextSpan(
+                    text: 'P', style: letter.copyWith(color: AppColors.orange)),
+              ]),
+            ),
+          ),
+        ],
       ),
     );
   }
+}
+
+class _LedRingPainter extends CustomPainter {
+  _LedRingPainter(this.anim) : super(repaint: anim);
+  final Animation<double> anim;
+
+  static const List<Color> _rainbow = [
+    Color(0xFFFF3D3D),
+    Color(0xFFFF8A3D),
+    Color(0xFFFFD23D),
+    Color(0xFF3DFF8A),
+    Color(0xFF40E0FF),
+    Color(0xFF7A5CFF),
+    Color(0xFFFF3DC8),
+  ];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final double s = size.shortestSide;
+    final Offset c = size.center(Offset.zero);
+    final double ringR = s * 0.40;
+    // Dark disc behind, so the logo reads on any background
+    canvas.drawCircle(c, s * 0.5, Paint()..color = AppColors.background);
+    canvas.drawCircle(
+        c,
+        ringR,
+        Paint()
+          ..color = AppColors.track
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = s * 0.06);
+    const int n = 14;
+    final double t = anim.value;
+    for (int i = 0; i < n; i++) {
+      final double a = i / n * 2 * math.pi - math.pi / 2;
+      final double b =
+          0.3 + 0.7 * (0.5 + 0.5 * math.sin(2 * math.pi * (t - i * 0.07)));
+      canvas.drawCircle(
+          Offset(c.dx + ringR * math.cos(a), c.dy + ringR * math.sin(a)),
+          s * 0.052,
+          Paint()..color = _rainbow[i % _rainbow.length].withValues(alpha: b));
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _LedRingPainter old) => false;
 }
 
 /// A top-bar title with the app icon in front of it.

@@ -203,7 +203,10 @@ int current_byte=0;
 int stored_pattern=0;
 
 bool new_colour=false;
-unsigned char pattern_to_save[30000];
+// Image receive buffer. Taken from the heap so an update can borrow the memory.
+#define PATTERN_BUFFER_SIZE 30000
+unsigned char *pattern_to_save = nullptr;
+bool pattern_data_lost = false;   // true if image data arrived while there was no buffer
 unsigned char sequence_to_save[7000]="[[\"!Rainbow\",\"Specials/Rainbow.bmp\",\"3\",\"5\",\"100%\"],\
 [\"!00fabricbl\",\"Rainbows/fabricbl.bmp\",\"10\",\"5\",\"100%\"],\
 [\"!Fade Out\",\"Specials/Fade Out.bmp\",\"5\",\"5\",\"100%\"],\
@@ -627,7 +630,14 @@ Serial.println("<");
      for (int f =0;f<rxValue.length();f++)
      {
        //pattern_to_save[current_byte]=chr[f];
-       pattern_to_save[current_byte]=chr[f];
+       if (pattern_to_save != nullptr)
+       {
+         pattern_to_save[current_byte]=chr[f];
+       }
+       else
+       {
+         pattern_data_lost = true;
+       }
        current_byte++;
 
      } 
@@ -639,7 +649,15 @@ Serial.println("<");
      Serial.println(number_bytes);
     #endif
 
-     if (current_byte>=number_bytes)
+     if (current_byte>=number_bytes && pattern_data_lost)
+     {
+       // part of this image arrived during an update: throw it away, save nothing
+       Serial.println("Update: image ignored, it was sent during an update. Send it again.");
+       current_byte=0;
+       incoming_pattern=false;
+       pattern_data_lost=false;
+     }
+     else if (current_byte>=number_bytes)
      {
        #ifdef HOOP_DEBUG
        Serial.println("Pattern Received - Writing File.");
@@ -909,6 +927,7 @@ Serial.println(display_image_parameters);
               Serial.println(number_bytes);
               #endif  
               incoming_pattern=true;
+              pattern_data_lost=false;
               current_byte=0;
               last_command=command;
               command='f';
@@ -4268,6 +4287,31 @@ void ygflash(uint32_t loops, uint16_t delayms)
   */
 }
 
+// Lends the image buffer's memory to the update. Not while an image is arriving.
+void release_pattern_buffer()
+{
+  if (pattern_to_save == nullptr || incoming_pattern) return;
+  unsigned char *buffer = pattern_to_save;
+  pattern_to_save = nullptr;   // clear first, so nothing new is written to it
+  free(buffer);
+  printf("Update: image buffer released, free memory %d bytes\n", (int)xPortGetFreeHeapSize());
+}
+
+// Takes the image buffer back. Restarts the prop if the memory cannot be had.
+void reclaim_pattern_buffer()
+{
+  if (pattern_to_save != nullptr) return;
+  pattern_to_save = (unsigned char *)calloc(PATTERN_BUFFER_SIZE, 1);
+  if (pattern_to_save == nullptr)
+  {
+    printf("Update: could not get the image buffer back, restarting\n");
+    fflush(stdout);
+    delay(500);
+    esp_restart();
+  }
+  printf("Update: image buffer reserved again\n");
+}
+
 void update_web()
 {
 #ifdef HOOP_DEBUG
@@ -4305,6 +4349,7 @@ void update_web()
         wifiname.toCharArray(hoopSsid, wifiname.length()+1);
         wifipasswd.toCharArray(hoopPassword,wifipasswd.length()+1);
 
+  release_pattern_buffer();
   WiFi_setup();
   //
   //Web_setup();
@@ -4320,6 +4365,7 @@ void update_web()
     #ifdef HOOP_DEBUG
     Serial.println("Hoop- failed to connect to Internet - abort update");
     #endif
+    reclaim_pattern_buffer();
     return;
   }
 
@@ -6450,6 +6496,7 @@ void setup()
   Serial.print(versionMain);
   Serial.print(".");
   Serial.println(versionDot);
+  reclaim_pattern_buffer();   // reserve it early, before Bluetooth starts
 #ifdef HOOP_DEBUG
   Serial.println("Loading config file");
 #endif
@@ -6727,7 +6774,9 @@ void setup()
 
   // Start the server
   pServer.start();
-  char str[13]="HDHiDefHoops";
+  char str[14]="HDpixelprops";   // "HD" company ID + "pixelprops" (was "HiDefHoops")
+  str[12] = prop_type[0];         // prop type letter, so the app can show the icon before connecting
+  str[13] = 0;
   
   #ifdef HOOP_DEBUG
   Serial.println("Setting manu data...");

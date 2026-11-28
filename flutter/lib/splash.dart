@@ -6,6 +6,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:PixelProps/app_theme.dart';
+import 'package:PixelProps/appbar.dart';
 
 // Must match android/app/src/main/res/values/colors.xml (splash_background).
 const Color splashGrey = Color(0xFF2B323C);
@@ -71,11 +72,7 @@ class _PixelPropsSplashState extends State<PixelPropsSplash>
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(24),
-                  child: Image.asset('assets/icon/icon.png',
-                      width: 110, height: 110),
-                ),
+                const PPLogo(size: 130),
                 const SizedBox(height: 28),
                 AnimatedBuilder(
                   animation: _shine,
