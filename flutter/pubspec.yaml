@@ -63,6 +63,8 @@ flutter:
      - assets/images/
      - assets/images/bmp/
      - assets/icon/
+     # Fonts bundled with the app (app text and image editor), so they work offline.
+     - assets/google_fonts/
 
 
 

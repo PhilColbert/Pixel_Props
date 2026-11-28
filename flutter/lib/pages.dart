@@ -7,6 +7,7 @@ import 'package:PixelProps/appbar.dart';
 import 'package:PixelProps/configs.dart';
 import 'package:PixelProps/sequences.dart';
 import 'package:PixelProps/player.dart';
+import 'package:PixelProps/image_editor.dart';
 import 'package:flutter_spinkit/flutter_spinkit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
@@ -4295,108 +4296,109 @@ dbval='5';
               {
                 return Container(
                   decoration: BoxDecoration(color: AppColors.background),
-                  child: Center(
+                  // Scrolls, so the extra card can't overflow on small phones
+                  child: SingleChildScrollView(
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.start,
                       children: [
                         const SizedBox(height: 8),
-                        Card(child: Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Row(
-                          children: [
-                            GestureDetector(
-                              onTap: () {
-                                showDialog(
-                                  context: context,
-                                  builder: (BuildContext context) {
-                                    return AlertDialog(
-                                      titlePadding: const EdgeInsets.all(0.0),
-                                      contentPadding: const EdgeInsets.all(0.0),
-                                      content: SingleChildScrollView(
-                                        child: Column(
-                                          children: <Widget>[
-                                            MaterialPicker(
-                                              pickerColor: currentColor,
-                                              onColorChanged: changeColor,
-                                              enableLabel: true,
-                                            ),
-                                            new FlatButton(
-                                              child: new Text("ok"),
-                                              onPressed: () {
-                                                print("Pressed ok");
-                                                Navigator.of(context).pop();
-                                                return false;
-                                              },
-                                            ),
-                                          ],
+                        Card(child: ListTile(
+                          leading: const Icon(Icons.brush_rounded,
+                              color: AppColors.orange),
+                          title: const Text('Image editor'),
+                          subtitle:
+                              const Text('Draw your own images for the prop.'),
+                          trailing: const Icon(Icons.arrow_forward_ios),
+                          onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                  builder: (context) =>
+                                      ImageEditorPage(
+                                          // Send to prop uses the same upload as My Patterns
+                                          onSend: (f) => upload_pattern(f),
+                                          isConnected: () => connect))),
+                        )),
+                        // Text, colour swatch and send button share the row
+                        // width instead of fixed 120-pixel boxes (overflowed).
+                        Card(child: ListTile(
+                          title: const Text('Select Colour'),
+                          onTap: () {
+                            showDialog(
+                              context: context,
+                              builder: (BuildContext context) {
+                                return AlertDialog(
+                                  titlePadding: const EdgeInsets.all(0.0),
+                                  contentPadding: const EdgeInsets.all(0.0),
+                                  content: SingleChildScrollView(
+                                    child: Column(
+                                      children: <Widget>[
+                                        MaterialPicker(
+                                          pickerColor: currentColor,
+                                          onColorChanged: changeColor,
+                                          enableLabel: true,
                                         ),
-                                      ),
-                                    );
-                                  },
-                                );
-                                setState(() {});
-                              },
-                              child: Row(children: <Widget>[
-                                Container(
-                                  width: 120,
-                                  child: const Text('     Select Colour'),
-                                  // color: AppColors.text
-                                  // textColor: useWhiteForeground(currentColor)
-                                  //     ? const Color(0xffffffff)
-                                  //     : const Color(0xff000000),
-                                ),
-                                Container(
-                                  width: 120,
-                                  child: SizedBox(
-                                    width: 42.0,
-                                    height: 42.0,
-                                    child: DecoratedBox(
-                                      decoration: BoxDecoration(
-                                        color: currentColor,
-                                      ),
+                                        new FlatButton(
+                                          child: new Text("ok"),
+                                          onPressed: () {
+                                            print("Pressed ok");
+                                            Navigator.of(context).pop();
+                                            return false;
+                                          },
+                                        ),
+                                      ],
                                     ),
-
-                                    // textColor: useWhiteForeground(currentColor)
-                                    //     ? const Color(0xffffffff)
-                                    //     : const Color(0xff000000),
                                   ),
+                                );
+                              },
+                            );
+                            setState(() {});
+                          },
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 36.0,
+                                height: 36.0,
+                                decoration: BoxDecoration(
+                                  color: currentColor,
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(color: AppColors.border),
                                 ),
-                                Container(
-                                  width: 120,
-                                  child: IconButton(
-                                    icon: Icon(Icons.arrow_forward_ios),
-                                    tooltip: 'Display on Prop',
-                                    onPressed: () {
-                                      if (!connect) {
-                                        Constants.pleaseconnect(context);
-                                      } else {
-                                        List<int> send = [];
-                                        send.add(43);
-                                        leds_on = true;
-                                        // Colour.toString() changed format in newer
-                                        // Flutter, so read the channels directly.
-                                        final int argb =
-                                            currentColor.toARGB32();
-                                        var n_1 = (argb >> 16) & 0xff;
-                                        var n_2 = (argb >> 8) & 0xff;
-                                        var n_3 = argb & 0xff;
-                                        print(currentColor.toString());
+                              ),
+                              const SizedBox(width: 4),
+                                IconButton(
+                                  icon: Icon(Icons.arrow_forward_ios),
+                                  tooltip: 'Display on Prop',
+                                  onPressed: () {
+                                    if (!connect) {
+                                      Constants.pleaseconnect(context);
+                                    } else {
+                                      List<int> send = [];
+                                      send.add(43);
+                                      leds_on = true;
+                                      // Colour.toString() changed format in newer
+                                      // Flutter, so read the channels directly.
+                                      final int argb =
+                                          currentColor.toARGB32();
+                                      var n_1 = (argb >> 16) & 0xff;
+                                      var n_2 = (argb >> 8) & 0xff;
+                                      var n_3 = argb & 0xff;
+                                      print(currentColor.toString());
 
-                                        String rgbc = n_1.toString() +
-                                            n_2.toString() +
-                                            n_3.toString();
+                                      String rgbc = n_1.toString() +
+                                          n_2.toString() +
+                                          n_3.toString();
 
-                                        for (int f = 0; f < rgbc.length; f++) {
-                                          send.add(rgbc.codeUnitAt(f));
-                                        }
-
-                                        bleCharacteristic?.write(send);
+                                      for (int f = 0; f < rgbc.length; f++) {
+                                        send.add(rgbc.codeUnitAt(f));
                                       }
-                                    },
-                                  ),
-                                )
-                              ]),
-                            ),
-                          ],
-                        ))),
+
+                                      bleCharacteristic?.write(send);
+                                    }
+                                  },
+                                ),
+                            ],
+                          ),
+                        )),
                         Card(child: ListTile(
                           title: Text('Rainbow'),
                           subtitle: Text('Run a perfect rainbow on your prop.'),
@@ -4946,7 +4948,7 @@ dbval='5';
                 label: 'Sequences',
               ),
               BottomNavigationBarItem(
-                  icon: Icon(Icons.color_lens), label: 'Colours'),
+                  icon: Icon(Icons.color_lens), label: 'Custom'),
               BottomNavigationBarItem(
                   icon: Icon(Icons.settings), label: 'Settings')
             ],
