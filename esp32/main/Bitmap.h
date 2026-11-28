@@ -45,9 +45,25 @@ struct OLED_Colour
   uint8_t blue  : 5;
 };
 
+// Dragon staff (prop type 'd') full-circle image settings                      // 2.7
+#define DRAGON_HUB_GAP   7.2f   // distance from staff centre to LED 0, in LED spacings  // 2.7
+#define DRAGON_SPOKES    3      // spokes, evenly spaced (120 degrees apart)    // 2.7
+#define DRAGON_MIN_RPS   0.25f  // turns per second at the slowest speed (y)   // 2.7
+#define DRAGON_MAX_RPS   4.0f   // turns per second at the fastest speed (y)   // 2.7
+#define DRAGON_MAX_FILE  30000  // largest uploaded image copied into memory    // 2.7
+#define DRAGON_FRAME_US  100    // pause between frames in place of pattern_delay // 2.7
+#define DRAGON_IMAGE_ROTATION 90.0f // degrees; the app turns images 90 deg anticlockwise on upload, this turns them back // 2.7
+#define DRAGON_DEBUG             // serial messages while testing; comment out to turn off // 2.7
+#define DRAGON_DEBUG_MS  500    // how often the spoke message prints             // 2.7
+#define DRAGON_SPEED_TEST        // speed test at start-up; comment out to turn off  // 2.7
+
 class Bitmap {
 
 public:
+  void setDragon(CRGB *spoke1, CRGB *spoke2, CRGB *spoke3, int leds_per_spoke); // 2.7
+  void dragonSpeedTest();       // 2.7 times drawing and sending, from an image built in memory
+  bool dragon = false;          // 2.7 true only when prop type is 'd'
+
   BMP_Status load(const uint8_t *pgm_addr);
   void next();
   void nextFree();
@@ -77,6 +93,23 @@ protected:
 
   template<typename SourceType> BMP_Status _load(SourceType &source);
   template<typename SourceType> void _displayRow(SourceType &source, uint8_t tick);
+
+  CRGB *dragon_spoke[DRAGON_SPOKES] = {nullptr};  // 2.7 LED buffer for each spoke
+  int dragon_leds = 0;                            // 2.7 LEDs on each spoke
+  uint8_t *dragon_img = nullptr;                  // 2.7 RAM copy of an uploaded image
+  float dragon_angle = 0;                         // 2.7 current spoke 1 angle, radians
+  uint32_t dragon_last_us = 0;                    // 2.7 time of the last frame
+  uint32_t dragon_dbg_ms = 0;                     // 2.7 last debug message time
+  uint32_t dragon_dbg_frames = 0;                 // 2.7 frames since last debug message
+  uint32_t dragon_dbg_draw_us = 0;                // 2.7 total drawing time since last message
+  uint32_t dragon_dbg_other_us = 0;               // 2.7 total time between draws (show + loop)
+  uint32_t dragon_dbg_end_us = 0;                 // 2.7 when the last draw finished
+  bool dragon_quiet = false;                      // 2.7 no debug messages during the speed test
+  bool dragon_dbg_builtin_said = false;           // 2.7 built-in image message printed once per pattern
+  void dragonFree();                              // 2.7
+  void dragonLoadFile(File &source);              // 2.7
+  void dragonDraw(const uint8_t *img);            // 2.7
+  CRGB dragonPixel(const uint8_t *img, int x, int y); // 2.7
 };
 
 #endif
