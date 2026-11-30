@@ -77,5 +77,6 @@ my stuff
 - Look into animating vids
 - Sd card for memory
 - video into gif
+- updater only use 5 pixels to keep power down and for smaller props
 
   
