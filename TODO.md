@@ -69,3 +69,12 @@ More flash storage doesn't give more RAM. Only about 34K is spare in normal use 
 - [ ] Bigger job: switch from Bluedroid to NimBLE Bluetooth. Saves about 50K or more, but all the prop's Bluetooth code changes.
 - [ ] Don't enlarge `pattern_to_save` (30K) on the current ESP32. It would leave almost no RAM free. For big files, write uploads straight to flash instead (section 7).
 
+
+my stuff
+
+- add pattern selector in sequence aswell.
+Store as jpg?
+Look into animating vids
+Sd card for memory
+
+  
