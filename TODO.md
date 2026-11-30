@@ -79,5 +79,6 @@ my stuff
 - video into gif
 - updater only use 5 pixels to keep power down and for smaller props
 - sharpening doesnt work at all
+- check correct icons when seatching , poi doesnt seem to be correct
 
   
