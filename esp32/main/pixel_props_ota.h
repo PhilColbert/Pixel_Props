@@ -10,6 +10,10 @@ static void ota_example_task(void *pvParameter);
 */
 void update_hoopfx(bool pixel_props_live);
 
+/* 2.7 Restart into the updater if the prop has one (does not return then).
+   Returns false, having changed nothing, if there is no updater. */
+bool update_via_updater(void); // 2.7
+
 #include <stddef.h>
 
 /* The app's "^ok" reply. Returns true if the message was that reply and we were waiting for it. */

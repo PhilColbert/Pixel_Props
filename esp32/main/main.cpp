@@ -121,6 +121,8 @@ command
 '{-m' - version minor
 '{-s' - space left
 '{-d' - total space on prop
+'{-f' - number of patterns stored // 2.7
+'{-x' - prop full: pattern not saved, followed by the limit (120) // 2.7
 '{-i' - prop id
 '{-ps' - power and space left
 '{-t' - prop type
@@ -130,6 +132,30 @@ command
 */
 
 Preferences osHoop_preferences;
+
+// 2.7 Number of patterns stored on the prop, for the app's storage card.
+// Same rule as listDir() in file_commands.cpp: every file in the top folder
+// except the sequence file. (Counted separately so the list random play
+// uses is not rebuilt while it may be in use.)
+static int count_pattern_files() // 2.7
+{ // 2.7
+  int n = 0; // 2.7
+  File root = SPIFFS.open("/"); // 2.7
+  if (!root || !root.isDirectory()) return 0; // 2.7
+  File f = root.openNextFile(); // 2.7
+  while (f) { // 2.7
+    if (!f.isDirectory()) { // 2.7
+      String p = String(f.path()); // 2.7
+      if (!p.startsWith("/se")) n++; // 2.7 same test as listDir (first 3 chars of "/sequence")
+#ifdef HOOP_DEBUG // 2.7
+      Serial.print("count_pattern_files: "); // 2.7
+      Serial.println(p); // 2.7
+#endif // 2.7
+    } // 2.7
+    f = root.openNextFile(); // 2.7
+  } // 2.7
+  return n; // 2.7
+} // 2.7
 
 IPAddress pixel_props_web_ip(37, 128, 187, 9);
 
@@ -141,7 +167,7 @@ char command1 = '\0';
 char last_command;
 
 int versionMain = 2;
-int versionDot = 6;
+int versionDot = 7; // 2.7 was 6
 
 #define clockPin 12   // GPIO-PIN
 
@@ -241,7 +267,7 @@ unsigned char sequence_to_save[7000]="[[\"!Rainbow\",\"Specials/Rainbow.bmp\",\"
 #define SEQUENCE_FILENAME "/sequence.seq"
 #define SEQUENCE_FILE "sequence.seq"
 bool hue_change=false;
-String patternlist[120];
+String patternlist[MAX_PATTERNS]; // 2.7 was [120]
 int patterns_on_hoop=0;
 
 String ssid;
@@ -662,6 +688,18 @@ Serial.println("<");
        #ifdef HOOP_DEBUG
        Serial.println("Pattern Received - Writing File.");
  #endif
+       // 2.7 Prop full: don't save a new pattern once MAX_PATTERNS are stored
+       // (replacing one that is already there is fine). Tell the app.
+       if (!SPIFFS.exists("/"+pattern_name) && count_pattern_files() >= MAX_PATTERNS) // 2.7
+       { // 2.7
+         Serial.println("Pattern not saved: prop is full (" + String(MAX_PATTERNS) + " patterns)"); // 2.7
+         std::string full = "{-x" + std::string(String(MAX_PATTERNS).c_str()); // 2.7
+         pTxCharacteristic.setValue(String(full.c_str())); // 2.7
+         pTxCharacteristic.notify(); // 2.7
+         current_byte=0; // 2.7
+         incoming_pattern=false; // 2.7
+         return; // 2.7
+       } // 2.7
        display_image=pattern_name;
        pattern_name="/"+pattern_name;
 
@@ -1339,6 +1377,13 @@ hard_restart();
             pTxCharacteristic.setValue(String(send.c_str()));
             pTxCharacteristic.notify();
             delay(50);  
+
+            sendparam = "{-f"; // 2.7 number of patterns stored
+            senddata = String(count_pattern_files()).c_str(); // 2.7
+            send=sendparam+senddata; // 2.7
+            pTxCharacteristic.setValue(String(send.c_str())); // 2.7
+            pTxCharacteristic.notify(); // 2.7
+            delay(50); // 2.7
             
             sendparam = "{-i";
             senddata = String(ssid).c_str();
@@ -4373,7 +4418,8 @@ void update_web()
   //xTaskCreatePinnedToCore(web_task, "web_task", 6500, NULL, 1, NULL, ARDUINO_RUNNING_CORE1);
 
   delay(500);
-  update_hoopfx(true);
+  if (!update_via_updater()) // 2.7 props with the updater slot: it does the download
+    update_hoopfx(true);     // 2.7 otherwise the old download (fetches the updater as hoopfx.bin)
 
   delay(50);
 #ifdef HOOP_DEBUG

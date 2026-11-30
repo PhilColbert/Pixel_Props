@@ -149,7 +149,7 @@ class UpdateHoopState extends State<UpdateHoop> {
     }
   }
 
-  void submitsave(BuildContext context) {
+  Future<void> submitsave(BuildContext context) async { // 2.7 was void (now waits for the battery check)
     // First validate form.
     if (this._formKey.currentState!.validate()) {
       _formKey.currentState!.save(); // Save our form now.
@@ -160,9 +160,57 @@ class UpdateHoopState extends State<UpdateHoop> {
 
       saveDataString("wifiname", _data.wifiname.toString());
       saveDataString("wifipassword", _data.wifipassword.toString());
+      if (!await _confirmCharged()) return; // 2.7 ask about the battery first
       _startUpdate();
     }
   }
+
+  /// 2.7 The update rewrites the prop's software (and can change its flash
+  /// layout); losing power part-way can leave it needing a USB cable.
+  /// Ask the user to confirm the battery is full before starting.
+  Future<bool> _confirmCharged() async { // 2.7
+    bool charged = false; // 2.7
+    final bool? ok = await showDialog<bool>( // 2.7
+      context: context, // 2.7
+      barrierDismissible: false, // 2.7
+      builder: (ctx) => StatefulBuilder( // 2.7
+        builder: (ctx, setD) => AlertDialog( // 2.7
+          title: Row(children: const [ // 2.7
+            Icon(Icons.battery_charging_full_rounded, // 2.7
+                color: AppColors.orange, size: 26), // 2.7
+            SizedBox(width: 10), // 2.7
+            Expanded(child: Text("Is the prop fully charged?")), // 2.7
+          ]), // 2.7
+          content: Column(mainAxisSize: MainAxisSize.min, children: [ // 2.7
+            const Text( // 2.7
+                "The update takes a few minutes and the prop restarts several times. " // 2.7
+                "If the battery runs out part-way, the prop may need a USB cable to fix it.\n\n" // 2.7
+                "Charge it fully first, and keep it switched on and near the WiFi until the update has finished."), // 2.7
+            const SizedBox(height: 8), // 2.7
+            CheckboxListTile( // 2.7
+              contentPadding: EdgeInsets.zero, // 2.7
+              controlAffinity: ListTileControlAffinity.leading, // 2.7
+              value: charged, // 2.7
+              onChanged: (v) => setD(() => charged = v ?? false), // 2.7
+              title: const Text("The prop is fully charged"), // 2.7
+            ), // 2.7
+          ]), // 2.7
+          actions: [ // 2.7
+            TextButton( // 2.7
+              onPressed: () => Navigator.of(ctx).pop(false), // 2.7
+              child: const Text("Cancel"), // 2.7
+            ), // 2.7
+            ElevatedButton.icon( // 2.7
+              onPressed: charged ? () => Navigator.of(ctx).pop(true) : null, // 2.7 only once ticked
+              icon: const Icon(Icons.system_update_rounded), // 2.7
+              label: const Text("Update"), // 2.7
+            ), // 2.7
+          ], // 2.7
+        ), // 2.7
+      ), // 2.7
+    ); // 2.7
+    return ok == true; // 2.7
+  } // 2.7
 
   // ---------------------------------------------------------------------
   // Update progress. The prop reports over Bluetooth:
@@ -177,12 +225,29 @@ class UpdateHoopState extends State<UpdateHoop> {
   int _secondsLeft = 0;
   StreamSubscription<String>? _propSub;
   Timer? _noReplyTimer;
+  // 2.7 Two steps: the prop downloads the updater (shown as 0-50%), then
+  // restarts into it and the updater fetches and installs the main software
+  // on its own, without Bluetooth (shown as "please wait" at 50%). The app
+  // waits until it sees this prop on Bluetooth again, then shows finished.
+  StreamSubscription<List<ScanResult>>? _scanSub; // 2.7
+  Timer? _scanTimer; // 2.7
+  Timer? _backTimer; // 2.7
+  DateTime _finishStart = DateTime.now(); // 2.7
+  static const Duration _minRestart = Duration(seconds: 15); // 2.7 ignore the prop before it has restarted
+  static const Duration _backTimeout = Duration(minutes: 5); // 2.7
+  Timer? _creepTimer; // 2.7 moves the bar slowly from 50% to 99% during step 2
+  double _finishValue = 0.5; // 2.7
+  double _finishFrom = 0.5; // 2.7 where the bar was when the prop handed over
+  int _finishEstimate = 60; // 2.7 seconds, worked out from the step 1 speed
+  static const int _finishOverhead = 40; // 2.7 restarts, WiFi, copying (s)
+  static const int _mainSoftwareKB = 1800; // 2.7 about the size of pixel_props.bin
 
   static const Duration _startTimeout = Duration(seconds: 60);
   static const Duration _stallTimeout = Duration(seconds: 45);
 
   Future<void> _startUpdate() async {
     _propSub?.cancel();
+    _stopWatching(); // 2.7
     _propSub = Constants.propMessages.stream.listen(_onPropMessage);
     setState(() {
       _stage = _UpdateStage.waiting;
@@ -215,12 +280,8 @@ class UpdateHoopState extends State<UpdateHoop> {
       // Acknowledge every D: the prop keeps sending it until it hears ^ok.
       Constants.sendData("^ok", bleCharacteristic);
       _noReplyTimer?.cancel();
-      if (_stage != _UpdateStage.done) {
-        setState(() {
-          _stage = _UpdateStage.done;
-          _percent = 100;
-          _secondsLeft = 0;
-        });
+      if (_stage != _UpdateStage.done && _stage != _UpdateStage.finishing) { // 2.7
+        _startFinishing(); // 2.7 was: straight to done
       }
     } else if (body.startsWith("F")) {
       _noReplyTimer?.cancel();
@@ -241,10 +302,80 @@ class UpdateHoopState extends State<UpdateHoop> {
     }
   }
 
+  // 2.7 Step 2: wait for this prop to show up on Bluetooth again.
+  void _startFinishing() {
+    _finishStart = DateTime.now(); // 2.7
+    final int speed = _kbPerSec > 10 ? _kbPerSec : 50; // 2.7 KB/s from step 1
+    _finishEstimate = _finishOverhead + _mainSoftwareKB ~/ speed; // 2.7
+    Constants.updateInProgress = true; // 2.7 no "prop disconnected" box while it restarts
+    // 2.7 Props with the updater slot download nothing first (bar at 0%);
+    // others downloaded the updater first (bar at 50%). Creep on from there.
+    _finishFrom = _stage == _UpdateStage.downloading ? _percent / 200 : 0.0; // 2.7
+    setState(() { // 2.7
+      _stage = _UpdateStage.finishing; // 2.7
+      _finishValue = _finishFrom; // 2.7
+    }); // 2.7
+    _creepTimer?.cancel(); // 2.7
+    _creepTimer = Timer.periodic(const Duration(seconds: 1), (t) { // 2.7
+      if (!mounted || _stage != _UpdateStage.finishing) { t.cancel(); return; } // 2.7
+      final secs = DateTime.now().difference(_finishStart).inSeconds; // 2.7
+      setState(() => _finishValue = // 2.7
+          (_finishFrom + (0.99 - _finishFrom) * secs / _finishEstimate).clamp(_finishFrom, 0.99).toDouble()); // 2.7 then waits at 99%
+    }); // 2.7
+    final id = bleCharacteristic?.remoteId; // 2.7
+    _scanSub?.cancel(); // 2.7
+    _scanSub = FlutterBluePlus.scanResults.listen((results) { // 2.7
+      if (!mounted || _stage != _UpdateStage.finishing || id == null) return; // 2.7
+      final since = _finishStart.add(_minRestart); // 2.7
+      for (final r in results) { // 2.7
+        if (r.device.remoteId == id && r.timeStamp.isAfter(since)) { // 2.7
+          _propIsBack(); // 2.7
+          return; // 2.7
+        } // 2.7
+      } // 2.7
+    }); // 2.7
+    _scanTimer?.cancel(); // 2.7
+    _scanTimer = Timer.periodic(const Duration(seconds: 6), (t) async { // 2.7
+      if (!mounted || _stage != _UpdateStage.finishing) { t.cancel(); return; } // 2.7
+      if (DateTime.now().isBefore(_finishStart.add(_minRestart))) return; // 2.7
+      try { // 2.7
+        if (!FlutterBluePlus.isScanningNow) { // 2.7
+          await FlutterBluePlus.startScan(timeout: const Duration(seconds: 4)); // 2.7
+        } // 2.7
+      } catch (e) { // 2.7
+        print("Scan for prop failed: $e"); // 2.7
+      } // 2.7
+    }); // 2.7
+    _backTimer?.cancel(); // 2.7
+    _backTimer = Timer(_backTimeout, () { // 2.7
+      if (!mounted || _stage != _UpdateStage.finishing) return; // 2.7
+      _stopWatching(); // 2.7
+      setState(() => _stage = _UpdateStage.noReply); // 2.7
+    }); // 2.7
+  }
+
+  void _propIsBack() { // 2.7
+    _stopWatching(); // 2.7
+    setState(() { // 2.7
+      _stage = _UpdateStage.done; // 2.7
+      _percent = 100; // 2.7
+      _secondsLeft = 0; // 2.7
+    }); // 2.7
+  } // 2.7
+
+  void _stopWatching() { // 2.7
+    Constants.updateInProgress = false; // 2.7
+    _scanSub?.cancel(); // 2.7
+    _scanTimer?.cancel(); // 2.7
+    _backTimer?.cancel(); // 2.7
+    _creepTimer?.cancel(); // 2.7
+  } // 2.7
+
   @override
   void dispose() {
     _propSub?.cancel();
     _noReplyTimer?.cancel();
+    _stopWatching(); // 2.7
     super.dispose();
   }
 
@@ -270,16 +401,25 @@ class UpdateHoopState extends State<UpdateHoop> {
       case _UpdateStage.downloading:
         icon = Icons.downloading_rounded;
         colour = AppColors.cyan;
-        title = "Updating  $_percent%";
+        title = "Updating  ${_percent ~/ 2}%"; // 2.7 step 1 is the first half
         detail = _kbPerSec > 0
-            ? "$_kbPerSec KB/s · ${_timeLeft(_secondsLeft)}"
-            : "Downloading the new software…";
+            ? "Step 1 of 2 · $_kbPerSec KB/s · ${_timeLeft(_secondsLeft)}" // 2.7
+            : "Step 1 of 2 · Downloading…"; // 2.7
         break;
+      case _UpdateStage.finishing: // 2.7
+        icon = Icons.hourglass_top_rounded; // 2.7
+        colour = AppColors.cyan; // 2.7
+        title = "Please wait…  ${(_finishValue * 100).round()}%"; // 2.7
+        detail = // 2.7
+            "The prop is installing its new software by itself and may restart a few times - keep it switched on. " // 2.7
+            "Its LEDs show progress: green bar = downloading, white flash = finished, red = a problem (it keeps trying). " // 2.7
+            "This screen carries on when the prop shows up on Bluetooth again."; // 2.7
+        break; // 2.7
       case _UpdateStage.done:
         icon = Icons.check_circle_rounded;
         colour = const Color(0xFF4ADE80);
         title = "Update finished";
-        detail = "The prop is restarting with its new software.";
+        detail = "The prop is back on Bluetooth with its new software. Restart the app and reconnect."; // 2.7 was: "The prop is restarting with its new software."
         break;
       case _UpdateStage.failed:
         icon = Icons.error_outline_rounded;
@@ -300,7 +440,8 @@ class UpdateHoopState extends State<UpdateHoop> {
     }
 
     final bool busy = _stage == _UpdateStage.waiting ||
-        _stage == _UpdateStage.downloading;
+        _stage == _UpdateStage.downloading ||
+        _stage == _UpdateStage.finishing; // 2.7
 
     return SectionCard(
       children: [
@@ -317,8 +458,10 @@ class UpdateHoopState extends State<UpdateHoop> {
             value: _stage == _UpdateStage.waiting
                 ? null
                 : (_stage == _UpdateStage.downloading
-                    ? _percent / 100
-                    : (_stage == _UpdateStage.done ? 1 : 0)),
+                    ? _percent / 200 // 2.7 was _percent / 100: step 1 fills half the bar
+                    : (_stage == _UpdateStage.finishing // 2.7
+                        ? _finishValue // 2.7 50% creeping to 99%
+                        : (_stage == _UpdateStage.done ? 1 : 0))),
             minHeight: 12,
             backgroundColor: AppColors.track,
             color: colour,
@@ -939,9 +1082,41 @@ class aboutHoop extends StatefulWidget {
 
 class aboutHoopState extends State<aboutHoop> {
   BluetoothCharacteristic? bleCharacteristic;
-  final int drive_space;
+  int drive_space; // 2.7 was final: refreshed from the prop when the page opens
   String chipid;
   aboutHoopState(this.bleCharacteristic, this.drive_space, this.chipid);
+
+  StreamSubscription<String>? _infoSub; // 2.7
+  bool _refreshing = false; // 2.7
+
+  // 2.7 Ask the prop for fresh details ("qp": storage, total, pattern count)
+  // every time this page opens, as patterns may have been added or deleted.
+  @override
+  void initState() { // 2.7
+    super.initState(); // 2.7
+    _infoSub = Constants.propMessages.stream.listen((msg) { // 2.7
+      if (!mounted) return; // 2.7
+      if (msg.startsWith("{-s")) { // 2.7 free space
+        final int? v = int.tryParse(msg.substring(3).trim()); // 2.7
+        if (v != null) setState(() => drive_space = v); // 2.7
+      } else if (msg.startsWith("{-d") || msg.startsWith("{-f")) { // 2.7 total / pattern count
+        setState(() => _refreshing = false); // 2.7 pages.dart has stored them: redraw
+      } // 2.7
+    }); // 2.7
+    _refreshing = true; // 2.7
+    bleCharacteristic?.write([0x71, 0x70]).catchError((e) { // 2.7 'qp' = send prop details
+      print("About prop: could not ask the prop for its details: $e"); // 2.7
+    }); // 2.7
+    Future.delayed(const Duration(seconds: 5), () { // 2.7 stop showing "checking" if no reply
+      if (mounted && _refreshing) setState(() => _refreshing = false); // 2.7
+    }); // 2.7
+  } // 2.7
+
+  @override
+  void dispose() { // 2.7
+    _infoSub?.cancel(); // 2.7
+    super.dispose(); // 2.7
+  } // 2.7
 
   final TextEditingController hoopnameController = TextEditingController();
   final TextEditingController numberledsController = TextEditingController();
@@ -1224,7 +1399,9 @@ class aboutHoopState extends State<aboutHoop> {
 
   @override
   Widget build(BuildContext context) {
-    final int total = Constants.FILE_SYSTEM;
+    final int total = Constants.propFileSystem > 0 // 2.7 the prop's real size
+        ? Constants.propFileSystem // 2.7
+        : Constants.FILE_SYSTEM; // 2.7 was always this fixed size
     final int used = (total - drive_space).clamp(0, total);
     final double usedFraction = total > 0 ? used / total : 0;
 
@@ -1258,9 +1435,14 @@ class aboutHoopState extends State<aboutHoop> {
               ),
             ),
             const SizedBox(height: 8),
+            if (_refreshing) // 2.7
+              const Text('Checking the prop…', // 2.7
+                  style: TextStyle(color: AppColors.mutedText, fontSize: 12.5)), // 2.7
             InfoRow('Used', _kb(used)),
             InfoRow('Free', _kb(drive_space)),
             InfoRow('Total', _kb(total)),
+            InfoRow('Patterns', // 2.7
+                Constants.propPatternCount >= 0 ? '${Constants.propPatternCount}' : '-'), // 2.7
           ],
         ),
         SectionCard(
@@ -2265,4 +2447,4 @@ class MultipropState extends State<Multiprop> {
 }
 
 /// Where a prop software update has got to.
-enum _UpdateStage { idle, waiting, downloading, done, failed, noReply }
+enum _UpdateStage { idle, waiting, downloading, finishing, done, failed, noReply } // 2.7 added finishing

@@ -80,7 +80,7 @@ void listDir(fs::FS &fs, const char * dirname, uint8_t levels){
                file.path()[2]==SEQUENCEF[2] 
 )
                {}
-               else
+               else if (patterns_on_hoop < MAX_PATTERNS) // 2.7 was: else (no limit - could overflow the list)
                {
                   patternlist[patterns_on_hoop]=String(file.path());
             patterns_on_hoop++;  

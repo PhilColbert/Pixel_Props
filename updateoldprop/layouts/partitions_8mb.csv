@@ -1,0 +1,10 @@
+# Espressif ESP32 Partition Table,,,,,
+# Layout the updater writes on a 8MB prop.
+# factory = the updater (0x10000), ota_0 = main firmware (0xA0000).
+# Name, Type, SubType, Offset, Size, Flags
+nvs,data,nvs,0x9000,0x4000,
+otadata,data,ota,0xd000,0x2000,
+phy_init,data,phy,0xf000,0x1000,
+factory,app,factory,,576K,
+ota_0,app,ota_0,,1792K,
+storage, data, spiffs, , 5760K,

@@ -1,0 +1,57 @@
+# updateoldprop - one-time updater settings
+
+# Same processor and crystal settings as the main firmware
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_XTAL_FREQ_AUTO=y
+
+# Built with the new 4MB layout, so the build checks it fits the 576K updater
+# slot and "idf.py flash" puts it at 0x10000. (At run time the updater reads
+# the real table from flash and picks the layout for the chip size.)
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+# When flashing by USB, write the real flash size into the bootloader (as the main firmware does)
+CONFIG_ESPTOOLPY_HEADER_FLASHSIZE_UPDATE=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="layouts/partitions_4mb.csv"
+
+# Use this app's 4MB header, not the bootloader's, so the updater still starts
+# on a prop whose bootloader header says more flash than it has
+CONFIG_SPI_FLASH_SIZE_OVERRIDE=y
+
+# Needed to rewrite the partition table at 0x8000 (updater only)
+CONFIG_SPI_FLASH_DANGEROUS_WRITE_ALLOWED=y
+
+# Don't store Wi-Fi or radio calibration in NVS (leave the saved settings alone)
+CONFIG_ESP_WIFI_NVS_ENABLED=n
+CONFIG_ESP_PHY_CALIBRATION_AND_DATA_STORAGE=n
+
+# Small and simple: no Bluetooth
+CONFIG_BT_ENABLED=n
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+
+# Keep the updater small (more room for patterns). Wi-Fi is plain WPA/WPA2
+# home networks only: no WPA3-only, Enterprise or hotspot mode.
+# (CONFIG_ESP_WIFI_MBEDTLS_CRYPTO=n doesn't link in ESP-IDF 6.1.1 - left on)
+CONFIG_ESP_WIFI_ENABLE_WPA3_SAE=n
+CONFIG_ESP_WIFI_ENABLE_WPA3_OWE_STA=n
+CONFIG_ESP_WIFI_SOFTAP_SUPPORT=n
+CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=n
+CONFIG_LWIP_IPV6=n
+CONFIG_LWIP_DHCPS=n
+CONFIG_ESP_ERR_TO_NAME_LOOKUP=n
+CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT=y
+CONFIG_COMPILER_OPTIMIZATION_CHECKS_SILENT=y
+# Link-time optimisation: the whole program is optimised together
+CONFIG_COMPILER_LTO_LINKTIME=y
+CONFIG_COMPILER_LTO_COMPILETIME=y
+# File-system extras the updater never uses (the serial console still works)
+CONFIG_VFS_SUPPORT_SELECT=n
+CONFIG_VFS_SUPPORT_TERMIOS=n
+CONFIG_VFS_SUPPORT_DIR=n
+# (ESP-IDF 6 already uses the small Picolibc printf by default)
+
+# Same as the main firmware
+CONFIG_ESP_BROWNOUT_DET=n
+
+# Show progress on the serial monitor (115200)
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192

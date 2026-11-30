@@ -28,7 +28,7 @@
 
 #define PIXEL_PROPS_SERVER_IP "37.128.187.9"
 #define PIXEL_PROPS_SERVER_PORT "80"
-#define PIXEL_PROPS_FILENAME "/downloads/pixel_props.bin"
+#define PIXEL_PROPS_FILENAME "/downloads/hoopfx.bin" // 2.7 testing: same name as the old props (was /downloads/pixel_props.bin)
 #define PIXEL_PROPS_DEV_FILENAME "/downloads/pixel_props.bin"
 #define PIXEL_PROPS_URL "www.ledhoop.co.uk"
 #define BUFFSIZE 1024
@@ -405,7 +405,7 @@ void ota_example_task(bool pixel_props_live)
     assert(update_partition != NULL);
 
     set_stage("preparing flash");
-    err = esp_ota_begin(update_partition, OTA_SIZE_UNKNOWN, &update_handle);
+    err = esp_ota_begin(update_partition, OTA_WITH_SEQUENTIAL_WRITES, &update_handle); // 2.7 was OTA_SIZE_UNKNOWN: erase as it goes, not all at once
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "esp_ota_begin failed, error=%d", err);
         task_fatal_error();
@@ -502,3 +502,30 @@ void update_hoopfx(bool pixel_props_live)
     ota_example_task(pixel_props_live);
     esp_restart();
 }
+
+/* 2.7 If this prop has the updater in its own (factory) slot, hand the update
+   over to it: tell the app, then restart into the updater, which downloads
+   and installs the firmware itself. Returns false, having changed nothing,
+   if there is no updater (the old download is used instead). */
+#define UPDATER_PROJECT_NAME "updateoldprop" // 2.7 project() name of the updater
+bool update_via_updater(void) // 2.7
+{ // 2.7
+    const esp_partition_t *updater = esp_partition_find_first( // 2.7
+            ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_FACTORY, NULL); // 2.7
+    if (updater == NULL) return false; // 2.7 old layout: no updater slot
+    esp_app_desc_t desc; // 2.7
+    if (esp_ota_get_partition_description(updater, &desc) != ESP_OK) return false; // 2.7 slot empty
+    if (strncmp(desc.project_name, UPDATER_PROJECT_NAME, sizeof(desc.project_name)) != 0) return false; // 2.7
+    if (esp_ota_set_boot_partition(updater) != ESP_OK) { // 2.7
+        printf("Update: could not select the updater\n"); // 2.7
+        return false; // 2.7
+    } // 2.7
+    printf("Update: handing over to the updater (version %.32s)\n", desc.version); // 2.7
+    fflush(stdout); // 2.7
+    update_send_to_app("{-ouS"); // 2.7
+    wait_for_app_reply(); // 2.7 sends {-ouD until the app answers ^ok
+    printf("Update: restarting into the updater...\n"); // 2.7
+    fflush(stdout); // 2.7
+    esp_restart(); // 2.7
+    return true; // 2.7 (not reached)
+} // 2.7

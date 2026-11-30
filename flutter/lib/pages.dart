@@ -315,6 +315,21 @@ class _PagesState extends State<Pages> {
 
         saveDataInt("spaceleft", drive_space);
       }
+      if (vString.startsWith("{-d")) { // 2.7 the prop's storage size
+        final int t = int.tryParse(vString.substring(3).trim()) ?? 0; // 2.7
+        if (t > 0) Constants.propFileSystem = t; // 2.7
+      } // 2.7
+      if (vString.startsWith("{-f")) { // 2.7 number of patterns stored
+        Constants.propPatternCount = int.tryParse(vString.substring(3).trim()) ?? -1; // 2.7
+      } // 2.7
+      if (vString.startsWith("{-x")) { // 2.7 prop full: the pattern was not saved
+        final int limit = int.tryParse(vString.substring(3).trim()) ?? Constants.MAX_PROP_PATTERNS; // 2.7
+        Constants.propPatternCount = limit; // 2.7
+        if (mounted) { // 2.7
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar( // 2.7
+              content: Text("The prop is full ($limit patterns) - that pattern was not saved. Delete some and try again."))); // 2.7
+        } // 2.7
+      } // 2.7
       if (vString.startsWith("{-i")) {
         chipid = vString.substring(3);
         saveDataString("chipid", vString.substring(3));
@@ -1073,8 +1088,13 @@ dbval='5';
     print(bytes.length);
 
     // need to check for space on drive first.
+    // 2.7 ...and that the prop isn't already holding the most patterns it keeps
+    // (replacing a pattern that is already on it is fine).
+    final bool alreadyOnProp = patterns_on_hoop.contains(filenameb); // 2.7
+    final bool propFull = !alreadyOnProp && // 2.7
+        Constants.propPatternCount >= Constants.MAX_PROP_PATTERNS; // 2.7
 
-    if (drive_space > bytes.length) {
+    if (drive_space > bytes.length && !propFull) { // 2.7 was: if (drive_space > bytes.length)
       pr.update(
         message: "Checking Connection \n",
         progressWidget: Container(
@@ -1421,6 +1441,7 @@ dbval='5';
           p.basename(pattern.path));
 
       patterns_on_hoop.add(filenameb);
+      if (!alreadyOnProp && Constants.propPatternCount >= 0) Constants.propPatternCount++; // 2.7 keep the count current
       // copy file over to patterns on hoop.
 
       saveStringList(Constants.chipid_patterns_string, patterns_on_hoop);
@@ -1436,8 +1457,9 @@ dbval='5';
           // return object of type Dialog
           return AlertDialog(
             title: new Text("Warning"),
-            content: new Text(
-                "No space on prop, remove some patterns and try again."),
+            content: new Text(propFull // 2.7
+                ? "The prop is full (${Constants.MAX_PROP_PATTERNS} patterns). Delete some patterns and try again." // 2.7
+                : "No space on prop, remove some patterns and try again."),
             actions: <Widget>[
               // usually buttons at the bottom of the dialog
               new FlatButton(
@@ -1956,7 +1978,7 @@ dbval='5';
       } else if (state == BluetoothConnectionState.disconnected &&
           _propConnected) {
         setState(() => _propConnected = false);
-        if (!_reconnecting) _showDisconnectedDialog();
+        if (!_reconnecting && !Constants.updateInProgress) _showDisconnectedDialog(); // 2.7 not while an update is finishing
       }
     });
   }
@@ -4320,6 +4342,7 @@ dbval='5';
                         // Text, colour swatch and send button share the row
                         // width instead of fixed 120-pixel boxes (overflowed).
                         Card(child: ListTile(
+                          leading: const Icon(Icons.palette_rounded, color: AppColors.orange), // 2.7
                           title: const Text('Select Colour'),
                           onTap: () {
                             showDialog(
@@ -4400,6 +4423,7 @@ dbval='5';
                           ),
                         )),
                         Card(child: ListTile(
+                          leading: const Icon(Icons.looks_rounded, color: AppColors.orange), // 2.7
                           title: Text('Rainbow'),
                           subtitle: Text('Run a perfect rainbow on your prop.'),
                           trailing: IconButton(
@@ -4417,6 +4441,7 @@ dbval='5';
                           //   onTap: bleCharacteristic?.write([0x6F]),
                         )),
                         Card(child: ListTile(
+                          leading: const Icon(Icons.autorenew_rounded, color: AppColors.orange), // 2.7
                           title: Text('Rainbow Rotate'),
                           subtitle:
                               Text('Spin a perfect rainbow on your prop.'),
@@ -4435,6 +4460,7 @@ dbval='5';
                           //   onTap: bleCharacteristic?.write([0x6F]),
                         )),
                         Card(child: ListTile(
+                          leading: const Icon(Icons.auto_awesome_rounded, color: AppColors.orange), // 2.7
                           title: Text('Sparkles'),
                           subtitle:
                               Text('Display random colours all over the prop.'),
@@ -4453,6 +4479,7 @@ dbval='5';
                           //   onTap: bleCharacteristic?.write([0x6F]),
                         )),
                         Card(child: ListTile(
+                          leading: const Icon(Icons.flash_on_rounded, color: AppColors.orange), // 2.7
                           title: Text('Flash sequence'),
                           subtitle: Text(
                               'Display Blue/Red/Green/Black flashing sequence.'),
@@ -4504,6 +4531,7 @@ dbval='5';
                       onChanged: (newRating) {},
                       value: _sliderValue)]))),
                       Card(child: ListTile(
+                          leading: const Icon(Icons.save_rounded, color: AppColors.orange), // 2.7
                           title: Text('Save brightness'),
                           subtitle: Text(
                               'Default for new patterns'),
@@ -4609,6 +4637,7 @@ dbval='5';
                           onChanged: (newRating) {},
                           value: _speedValue)]))),
                       Card(child: ListTile(
+                          leading: const Icon(Icons.add_photo_alternate_rounded, color: AppColors.orange), // 2.7
                           title: Text('Add a pattern'),
                           subtitle:
                               Text('From your phone, ready to send'),
@@ -4632,6 +4661,7 @@ dbval='5';
                             );
                           })),
                       Card(child: ListTile(
+                          leading: const Icon(Icons.playlist_add_rounded, color: AppColors.orange), // 2.7
                           title: Text('Add a sequence'),
                           subtitle:
                               Text('From your phone, ready to send'),
@@ -4657,6 +4687,7 @@ dbval='5';
                             }
                           })),
                       Card(child: ListTile(
+                          leading: const Icon(Icons.device_hub_rounded, color: AppColors.orange), // 2.7
                           title: Text('Multi-prop'),
                           subtitle: Text('Link props over Bluetooth'),
                           trailing: IconButton(
@@ -4683,6 +4714,7 @@ dbval='5';
                             }
                           })),
                       Card(child: ListTile(
+                        leading: const Icon(Icons.lightbulb_rounded, color: AppColors.orange), // 2.7
                         title: Text('LEDs on/off'),
                         subtitle: Text(
                             'Still uses battery when off'),
@@ -4707,6 +4739,7 @@ dbval='5';
                         //   onTap: bleCharacteristic?.write([0x6F]),
                       )),
                       Card(child: ListTile(
+                          leading: const Icon(Icons.battery_std_rounded, color: AppColors.orange), // 2.7
                           title: Text('Battery'),
                           subtitle: Text('Show power left'),
                           trailing: IconButton(
@@ -4731,6 +4764,7 @@ dbval='5';
                             }
                           })),
                       Card(child: ListTile(
+                          leading: const Icon(Icons.system_update_rounded, color: AppColors.orange), // 2.7
                           title: Text('Update prop'),
                           subtitle:
                               Text('Install new prop software'),
@@ -4762,6 +4796,7 @@ dbval='5';
                             }
                           })),
                       Card(child: ListTile(
+                          leading: const Icon(Icons.tune_rounded, color: AppColors.orange), // 2.7
                           title: Text('Prop settings'),
                           subtitle: Text('Name, LED count and type'),
                           trailing: IconButton(
@@ -4792,6 +4827,7 @@ dbval='5';
                             }
                           })),
                       Card(child: ListTile(
+                          leading: const Icon(Icons.terminal_rounded, color: AppColors.orange), // 2.7
                           title: Text('Custom command'),
                           subtitle: Text('Send a command directly'),
                           trailing: IconButton(
@@ -4822,6 +4858,7 @@ dbval='5';
                             }
                           })),
                       Card(child: ListTile(
+                          leading: const Icon(Icons.info_outline_rounded, color: AppColors.orange), // 2.7
                           title: Text('About prop'),
                           subtitle: Text('Info, storage and reset'),
                           trailing: IconButton(

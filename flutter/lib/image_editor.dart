@@ -12,6 +12,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -406,7 +407,7 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
         _playClock.stop();
         playing = false;
       } else {
-        if (g.cols > viewCols) off = (col - centre + g.cols) % g.cols;
+        off = (col - centre + g.cols) % g.cols; // 2.7 was only when wider than the screen
         playing = true;
         _startTimer();
       }
@@ -427,12 +428,10 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
       if (steps <= 0) return;
       _stepsDone = due;
       setState(() {
-        if (g.cols <= viewCols) {
-          col = (col + steps) % g.cols;
-        } else {
-          off = (off + steps) % g.cols;
-          col = (off + centre) % g.cols;
-        }
+        // 2.7 Always scroll the image, even when it is narrower than the
+        // screen (it wraps round). Was: narrow images only moved the column.
+        off = (off + steps) % g.cols; // 2.7
+        col = (off + centre) % g.cols; // 2.7
       });
     });
   }
@@ -828,6 +827,68 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
     if (picked != null) _pickColour(picked);
   }
 
+  /// Sharpen: every pixel becomes one of the picture's own main colours,
+  /// brightened a little for LEDs. You choose how many colours.
+  Future<void> _sharpen() async {
+    int k = 12;
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setLocal) => AlertDialog(
+          title: const Text('Sharpen colours'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                  'Finds the main colours in the image and makes every pixel one of them, '
+                  'brightened a little for LEDs. LEDs that are off stay off. Undo puts it back.'),
+              const SizedBox(height: 14),
+              const FieldLabel('How many colours'),
+              Wrap(
+                spacing: 6,
+                children: [
+                  for (final n in [8, 12, 16])
+                    choiceChip(
+                      label: '$n',
+                      selected: k == n,
+                      onTap: () => setLocal(() => k = n),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              const HintText('Fewer colours look bolder; more look closer to the original.'),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('Cancel')),
+            TextButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('Sharpen')),
+          ],
+        ),
+      ),
+    );
+    if (go != true || !mounted) return;
+    final out = sharpenToOwnColours(g, k);
+    int changed = 0;
+    for (int i = 0; i < out.px.length; i++) {
+      if (out.px[i] != g.px[i]) changed++;
+    }
+    if (changed == 0) {
+      _snack('Nothing to change: the colours are already solid.');
+      return;
+    }
+    setState(() {
+      _record();
+      g = out;
+      _changed();
+    });
+    _snack('Sharpened to $k colours. Undo puts the original back.');
+  }
+
   void _pickColour(int c) {
     setState(() {
       colour = c;
@@ -905,6 +966,7 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
                   color: AppColors.surface,
                   onSelected: (v) {
                     if (v == 'rename') _rename();
+                    if (v == 'sharpen') _sharpen();
                   },
                   itemBuilder: (context) => const [
                     PopupMenuItem(
@@ -913,6 +975,14 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
                         Icon(Icons.edit_rounded, color: AppColors.orange, size: 20),
                         SizedBox(width: 12),
                         Text('Rename'),
+                      ]),
+                    ),
+                    PopupMenuItem(
+                      value: 'sharpen',
+                      child: Row(children: [
+                        Icon(Icons.auto_fix_high_rounded, color: AppColors.orange, size: 20),
+                        SizedBox(width: 12),
+                        Text('Sharpen colours'),
                       ]),
                     ),
                   ],
@@ -1773,12 +1843,13 @@ class NewImagePage extends StatefulWidget {
 class _NewImagePageState extends State<NewImagePage> {
   late final TextEditingController _h = TextEditingController(text: '${widget.leds}');
   final TextEditingController _w = TextEditingController(text: '$_defaultColumns');
-  int start = 0; // 0 blank, 1 photo, 2 copy of a pattern
+  int start = 0; // 0 blank, 1 take a photo, 2 photo or picture, 3 copy of a pattern
   bool busy = false;
 
   static const _starts = [
     ('Blank', 'All LEDs off (black)'),
-    ('Photo or picture', 'From your phone, shrunk to fit the strip'),
+    ('Take a photo', 'Use the camera, then choose the size'),
+    ('Photo or picture', 'From your phone, then choose the size'),
     ('Copy of a pattern', 'Any pattern on your phone, to change'),
   ];
 
@@ -1809,11 +1880,20 @@ class _NewImagePageState extends State<NewImagePage> {
       PixelGrid? grid;
       if (start == 0) {
         grid = PixelGrid(h, w);
-      } else if (start == 1) {
-        final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
-        if (picked == null) return;
-        grid = await gridFromPicture(await picked.readAsBytes(), h, w);
-        if (grid == null) _error('Could not read that picture.');
+      } else if (start == 1 || start == 2) {
+        // The picker shrinks big photos and turns them the right way up
+        final picked = await ImagePicker().pickImage(
+          source: start == 1 ? ImageSource.camera : ImageSource.gallery,
+          maxWidth: 1600,
+          maxHeight: 1600,
+          imageQuality: 90,
+        );
+        if (picked == null || !mounted) return;
+        final bytes = await picked.readAsBytes();
+        if (!mounted) return;
+        grid = await Navigator.of(context).push<PixelGrid>(MaterialPageRoute(
+            builder: (_) => _PhotoSizePage(bytes: bytes, leds: h)));
+        if (grid == null) return;
       } else {
         final file = await Navigator.of(context).push<File>(
             MaterialPageRoute(builder: (_) => const _PatternPickerPage()));
@@ -2087,4 +2167,388 @@ class _PatternPickerPageState extends State<_PatternPickerPage> {
       ),
     );
   }
+}
+
+// ------------------------------------------- choosing the part and size of a photo
+
+/// After taking or picking a photo: choose the part of it to use (drag the
+/// frame, or its corners), and how many columns wide it becomes. The height
+/// is the number of LEDs on the prop.
+class _PhotoSizePage extends StatefulWidget {
+  const _PhotoSizePage({required this.bytes, required this.leds});
+  final Uint8List bytes;
+  final int leds;
+
+  @override
+  State<_PhotoSizePage> createState() => _PhotoSizePageState();
+}
+
+enum _CropDrag { none, move, topLeft, topRight, bottomRight, bottomLeft }
+
+class _PhotoSizePageState extends State<_PhotoSizePage> {
+  static const int _minCols = 8, _maxCols = 600;
+  static const double _minCrop = 0.05; // smallest frame, as part of the photo
+  RgbaPicture? pic;
+  bool failed = false;
+  // The frame, as parts of the photo's width and height (0 to 1)
+  double cx0 = 0, cy0 = 0, cx1 = 1, cy1 = 1;
+  int cols = _defaultColumns;
+  bool followShape = true; // width follows the frame's shape
+  PixelGrid? preview;
+  bool _lockScroll = false;
+  _CropDrag _drag = _CropDrag.none;
+  int? _pointer;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final p = await decodePicture(widget.bytes);
+    if (!mounted) return;
+    setState(() {
+      pic = p;
+      failed = p == null;
+      if (p != null) cols = _matching;
+    });
+    _update();
+  }
+
+  /// Columns that keep the framed part's own shape
+  int get _matching {
+    final p = pic;
+    if (p == null) return _defaultColumns;
+    final w = (cx1 - cx0) * p.w, h = (cy1 - cy0) * p.h;
+    if (h <= 0) return _defaultColumns;
+    return _clampInt((widget.leds * w / h).round(), _minCols, _maxCols);
+  }
+
+  void _update() {
+    final p = pic;
+    if (p == null) return;
+    setState(() {
+      if (followShape) cols = _matching;
+      preview = gridFromCrop(p, widget.leds, cols, cx0, cy0, cx1, cy1);
+    });
+  }
+
+  void _setCols(int v, {bool follow = false}) {
+    followShape = follow;
+    cols = _clampInt(v, _minCols, _maxCols);
+    _update();
+  }
+
+  // --- dragging the frame (positions are in the displayed photo's pixels)
+
+  void _down(PointerDownEvent e, Size box) {
+    if (_pointer != null) return;
+    final x = e.localPosition.dx, y = e.localPosition.dy;
+    final l = cx0 * box.width, t = cy0 * box.height, r = cx1 * box.width, b = cy1 * box.height;
+    bool near(double px, double py) => (Offset(px, py) - Offset(x, y)).distance < 32;
+    _CropDrag d = _CropDrag.none;
+    if (near(l, t)) {
+      d = _CropDrag.topLeft;
+    } else if (near(r, t)) {
+      d = _CropDrag.topRight;
+    } else if (near(r, b)) {
+      d = _CropDrag.bottomRight;
+    } else if (near(l, b)) {
+      d = _CropDrag.bottomLeft;
+    } else if (x > l && x < r && y > t && y < b) {
+      d = _CropDrag.move;
+    }
+    if (d == _CropDrag.none) return; // outside the frame: the page scrolls
+    _pointer = e.pointer;
+    setState(() {
+      _drag = d;
+      _lockScroll = true;
+    });
+  }
+
+  void _move(PointerMoveEvent e, Size box) {
+    if (e.pointer != _pointer) return;
+    final dx = e.delta.dx / box.width, dy = e.delta.dy / box.height;
+    setState(() {
+      switch (_drag) {
+        case _CropDrag.move:
+          final w = cx1 - cx0, h = cy1 - cy0;
+          cx0 = (cx0 + dx).clamp(0.0, 1.0 - w);
+          cy0 = (cy0 + dy).clamp(0.0, 1.0 - h);
+          cx1 = cx0 + w;
+          cy1 = cy0 + h;
+        case _CropDrag.topLeft:
+          cx0 = (cx0 + dx).clamp(0.0, cx1 - _minCrop);
+          cy0 = (cy0 + dy).clamp(0.0, cy1 - _minCrop);
+        case _CropDrag.topRight:
+          cx1 = (cx1 + dx).clamp(cx0 + _minCrop, 1.0);
+          cy0 = (cy0 + dy).clamp(0.0, cy1 - _minCrop);
+        case _CropDrag.bottomRight:
+          cx1 = (cx1 + dx).clamp(cx0 + _minCrop, 1.0);
+          cy1 = (cy1 + dy).clamp(cy0 + _minCrop, 1.0);
+        case _CropDrag.bottomLeft:
+          cx0 = (cx0 + dx).clamp(0.0, cx1 - _minCrop);
+          cy1 = (cy1 + dy).clamp(cy0 + _minCrop, 1.0);
+        case _CropDrag.none:
+          break;
+      }
+    });
+  }
+
+  void _up(PointerEvent e) {
+    if (e.pointer != _pointer) return;
+    _pointer = null;
+    _drag = _CropDrag.none;
+    setState(() => _lockScroll = false);
+    _update();
+  }
+
+  void _wholePhoto() {
+    cx0 = 0;
+    cy0 = 0;
+    cx1 = 1;
+    cy1 = 1;
+    _update();
+  }
+
+  Widget _cropArea() {
+    final p = pic!;
+    return LayoutBuilder(builder: (context, box) {
+      // The whole photo, no taller than 340
+      double w = box.maxWidth, h = w * p.h / p.w;
+      if (h > 340) {
+        h = 340;
+        w = h * p.w / p.h;
+      }
+      final size = Size(w, h);
+      return Center(
+        child: Listener(
+          onPointerDown: (e) => _down(e, size),
+          onPointerMove: (e) => _move(e, size),
+          onPointerUp: _up,
+          onPointerCancel: _up,
+          child: SizedBox(
+            width: w,
+            height: h,
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: Image.memory(widget.bytes, fit: BoxFit.fill, gaplessPlayback: true),
+                ),
+                Positioned.fill(
+                  child: CustomPaint(painter: _CropPainter(cx0, cy0, cx1, cy1)),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = pic, g = preview;
+    return Scaffold(
+      appBar: PagesAppBar(doleading: true, ptitle: 'Photo size'),
+      body: SafeArea(
+        child: ListView(
+          physics: _lockScroll
+              ? const NeverScrollableScrollPhysics()
+              : const ClampingScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+          children: [
+            SectionCard(
+              title: 'Choose the part to use',
+              icon: Icons.crop_rounded,
+              subtitle:
+                  'Drag inside the frame to move it, or drag a corner to change its size. Only the part inside the frame is used.',
+              children: [
+                if (failed)
+                  const Text('Could not read that photo.',
+                      style: TextStyle(color: _danger))
+                else if (p == null)
+                  const SizedBox(
+                      height: 160, child: Center(child: CircularProgressIndicator()))
+                else ...[
+                  _cropArea(),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Frame: ${((cx1 - cx0) * p.w).round()} × ${((cy1 - cy0) * p.h).round()} of ${p.w} × ${p.h} pixels',
+                          style: const TextStyle(color: AppColors.subtitleText, fontSize: 12.5),
+                        ),
+                      ),
+                      TextButton.icon(
+                        onPressed: _wholePhoto,
+                        icon: const Icon(Icons.fullscreen_rounded, size: 18),
+                        label: const Text('Whole photo'),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+            SectionCard(
+              title: 'How it will look',
+              icon: Icons.photo_size_select_large_rounded,
+              subtitle:
+                  'As the editor shows it: LEDs top to bottom, the spin left to right.',
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: Colors.black,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: g == null
+                      ? const SizedBox(height: 80)
+                      : LayoutBuilder(builder: (context, box) {
+                          // Square pixels, no taller than 220
+                          final cell = math.min(box.maxWidth / g.cols, 220 / g.leds);
+                          return Center(
+                            child: CustomPaint(
+                              size: Size(cell * g.cols, cell * g.leds),
+                              painter: _PreviewPainter(g),
+                            ),
+                          );
+                        }),
+                ),
+              ],
+            ),
+            SectionCard(
+              title: 'Size',
+              icon: Icons.straighten_rounded,
+              subtitle:
+                  'Height is ${widget.leds} LEDs, the number on your prop. Choose how many columns wide it becomes: fewer squashes it, more stretches it.',
+              children: [
+                Row(
+                  children: [
+                    const Expanded(child: FieldLabel('Width (columns)')),
+                    Text('$cols', style: heading(size: 16, colour: AppColors.text)),
+                  ],
+                ),
+                Row(
+                  children: [
+                    IconButton(
+                      tooltip: 'One fewer column',
+                      color: AppColors.orange,
+                      onPressed: () => _setCols(cols - 1),
+                      icon: const Icon(Icons.remove_rounded),
+                    ),
+                    Expanded(
+                      child: Slider(
+                        min: _minCols.toDouble(),
+                        max: _maxCols.toDouble(),
+                        value: cols.toDouble(),
+                        label: '$cols',
+                        onChanged: (v) => setState(() {
+                          followShape = false;
+                          cols = v.round();
+                        }),
+                        onChangeEnd: (v) => _setCols(v.round()),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'One more column',
+                      color: AppColors.orange,
+                      onPressed: () => _setCols(cols + 1),
+                      icon: const Icon(Icons.add_rounded),
+                    ),
+                  ],
+                ),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    choiceChip(
+                      label: 'Frame shape ($_matching)',
+                      selected: followShape,
+                      onTap: () => _setCols(_matching, follow: true),
+                    ),
+                    for (final n in [48, 96, 192])
+                      choiceChip(
+                        label: '$n',
+                        selected: !followShape && cols == n,
+                        onTap: () => _setCols(n),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+            PrimaryButton(
+              label: 'Use this',
+              icon: Icons.check_rounded,
+              onPressed: g == null || g.cols != cols
+                  ? null
+                  : () => Navigator.of(context).pop(g),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The frame over the photo: the rest dimmed, a white border, corner handles.
+class _CropPainter extends CustomPainter {
+  _CropPainter(this.x0, this.y0, this.x1, this.y1);
+  final double x0, y0, x1, y1;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = Rect.fromLTRB(x0 * size.width, y0 * size.height, x1 * size.width, y1 * size.height);
+    final dim = Paint()..color = Colors.black.withValues(alpha: 0.6);
+    canvas.drawPath(
+        Path()
+          ..fillType = PathFillType.evenOdd
+          ..addRect(Offset.zero & size)
+          ..addRect(r),
+        dim);
+    canvas.drawRect(
+        r,
+        Paint()
+          ..color = Colors.white
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2);
+    final handle = Paint()..color = AppColors.orange;
+    for (final c in [r.topLeft, r.topRight, r.bottomRight, r.bottomLeft]) {
+      canvas.drawCircle(c, 9, handle);
+      canvas.drawCircle(
+          c,
+          9,
+          Paint()
+            ..color = Colors.white
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _CropPainter old) =>
+      old.x0 != x0 || old.y0 != y0 || old.x1 != x1 || old.y1 != y1;
+}
+
+class _PreviewPainter extends CustomPainter {
+  _PreviewPainter(this.grid);
+  final PixelGrid grid;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cw = size.width / grid.cols, ch = size.height / grid.leds;
+    final p = Paint();
+    for (int r = 0; r < grid.leds; r++) {
+      for (int c = 0; c < grid.cols; c++) {
+        p.color = Color(grid.at(r, c));
+        canvas.drawRect(Rect.fromLTWH(c * cw, r * ch, cw + 0.5, ch + 0.5), p);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _PreviewPainter old) => old.grid != grid;
 }

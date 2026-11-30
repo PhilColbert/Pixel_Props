@@ -12,12 +12,15 @@ final StreamController<String> propMessages =
     StreamController<String>.broadcast();
 
 const int VERSIONMAJOR=2;
-const int VERSIONMINOR=6;
+const int VERSIONMINOR=7; // 2.7 was 6
 
 String? propvMa;
 String? propvMi;
 
 String propName="";
+/// 2.7 True while the Update prop screen is waiting for the prop to finish
+/// installing (it restarts, so losing Bluetooth is expected then).
+bool updateInProgress = false; // 2.7
 
 const String FIRST_START="first_start";
 const String SUCCESS_MESSAGE=" You will be contacted by us very soon.";
@@ -53,7 +56,13 @@ String myApplicationDocumentsDirectory="";
 
 const int FILE_DELAY=100;
 const int FILE_COPY_DELAY=1000;
-const int FILE_SYSTEM=1144811;
+const int FILE_SYSTEM=1144811; // 2.7 now only used if the prop does not send its total
+/// 2.7 The prop's real storage size in bytes, from its {-d message (0 = not heard yet).
+int propFileSystem = 0; // 2.7
+/// 2.7 Number of patterns stored on the prop, from its {-f message (-1 = not heard yet).
+int propPatternCount = -1; // 2.7
+/// 2.7 Most patterns a prop keeps (MAX_PATTERNS in the firmware).
+const int MAX_PROP_PATTERNS = 120; // 2.7
 
 const int INITIAL_BLE_MTU =150;
 const int INITIAL_BLE_MTU_MAX_DATA=147;
