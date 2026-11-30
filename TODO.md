@@ -73,8 +73,9 @@ More flash storage doesn't give more RAM. Only about 34K is spare in normal use 
 my stuff
 
 - add pattern selector in sequence aswell.
-Store as jpg?
-Look into animating vids
-Sd card for memory
+- Store as jpg?
+- Look into animating vids
+- Sd card for memory
+- video into gif
 
   
