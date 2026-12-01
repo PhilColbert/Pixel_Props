@@ -82,5 +82,7 @@ my stuff
 - check correct icons when seatching , poi doesnt seem to be correct
 - run another thread that if it deosnt get to a certain point by a certain time, it reflashes the updaterprop
 - start up for dragon remove flashing bit
-
+- dragon image upload needs to stay at specified pixel rate in preview
+- work out why some images arent being displayed or no pattern appears
+  
   
