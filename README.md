@@ -41,17 +41,6 @@ Photos from [ledhoop.co.uk](http://www.ledhoop.co.uk/).
   <img src="http://www.ledhoop.co.uk/smart-hoop-s/pixelgrenade.jpg" alt="Pixel grenades prototype" height="150">
 </p>
 
-## App screenshots
-
-<!-- Add app screenshots here, for example:
-<p align="center">
-  <img src="docs/images/app-find-prop.png" alt="Find your prop screen" width="220">
-  <img src="docs/images/app-patterns.png" alt="Patterns screen" width="220">
-  <img src="docs/images/app-sequences.png" alt="Sequence player" width="220">
-  <img src="docs/images/app-image-editor.png" alt="Image editor" width="220">
-</p>
--->
-
 ---
 
 ## The Pixel Props app
@@ -67,6 +56,35 @@ The Pixel Props app (`flutter/`) runs on **Android and iPhone** and talks to the
 - **Prop settings** – name, LED count and prop type, battery level and voltage, storage, information and reset.
 - **Install new prop software** – sends the Wi-Fi details and starts a Wi-Fi update, showing percent, speed and time left.
 - **Custom command** – send a command directly to the prop.
+
+### App screens
+
+<table>
+  <tr>
+    <td align="center" width="50%" valign="top">
+      <img src="docs/images/app-find-prop.png" alt="Pixel Props nearby screen, finding props over Bluetooth" width="240"><br>
+      <b>Pixel Props nearby</b><br>
+      <sub>The app scans all the time and lists every prop in range, with an icon for its type and a plain signal reading (Strong, Good, Weak). Tap Connect, or use the app without a prop.</sub>
+    </td>
+    <td align="center" width="50%" valign="top">
+      <img src="docs/images/app-patterns.png" alt="Patterns screen showing a folder of patterns with previews" width="240"><br>
+      <b>Patterns</b><br>
+      <sub>Browse pattern folders with a preview of each pattern. Switch patterns on or off for the prop, add them to a sequence, or delete them. The top bar shows the prop's name, signal and battery.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%" valign="top">
+      <img src="docs/images/app-sequences.png" alt="Sequence editor with pattern rows showing time, brightness and speed" width="240"><br>
+      <b>Sequences</b><br>
+      <sub>Build a play list with its own time, brightness and speed for each pattern. Add patterns, change them all at once from the ⋮ menu, load and save sequences, and run them on the prop.</sub>
+    </td>
+    <td align="center" width="50%" valign="top">
+      <img src="docs/images/app-image-editor.png" alt="Image editor showing a Pixel Dragon animation with four frames" width="240"><br>
+      <b>Image editor</b><br>
+      <sub>Draw your own patterns or make them from a photo. For the Pixel Dragon, make animations: edit each frame, set the frame time, press play to preview, then save or send to the prop.</sub>
+    </td>
+  </tr>
+</table>
 
 ## Supported props
 

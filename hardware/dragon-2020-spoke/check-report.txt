@@ -1,0 +1,6 @@
+Board 188.5 x 8.0 mm, 72 LEDs at 2.5 mm (LED 1 at x=9.0, last at x=186.5)
+Nets: 148
+Smallest gap between different nets: 0.250 mm ('GND', 'DI', 0.6, 5.3)
+Clearance problems (< 0.15 mm): 0
+Copper too close to edge (< 0.4 mm): 0
+Nets split into pieces: 0
