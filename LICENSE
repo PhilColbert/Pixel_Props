@@ -1,0 +1,43 @@
+Pixel Props Non-Commercial Licence
+
+Copyright (c) 2020-2026 the owner of the Pixel Props project
+(https://github.com/PhilColbert/Pixel_Props). All rights reserved except as
+set out below.
+
+1. Non-commercial use is free
+
+   You may use, copy, modify and share this software, and things you make
+   from it, free of charge, as long as you do not do so for commercial gain.
+
+   Allowed examples: personal and hobby use, building and using your own
+   props, learning, teaching and research.
+
+2. Commercial use needs permission first
+
+   Commercial use means any use for money or business advantage. This
+   includes selling the software or a modified version of it, selling props,
+   kits or devices that run it, using it in a paid product or service, and
+   using props that run it in performances, shows or events you are paid
+   for.
+
+   You must get written permission from the copyright holder before any
+   commercial use. To ask, open an issue at
+   https://github.com/PhilColbert/Pixel_Props or contact the copyright holder
+   through GitHub.
+
+3. Conditions
+
+   Any copy or modified version you share must include this licence and the
+   copyright notice above. Modified versions must say that they have been
+   changed.
+
+4. Third-party code
+
+   This licence covers the Pixel Props code only. Bundled libraries (for
+   example FastLED, ArduinoJson, the Adafruit libraries and MPU9250_asukiaaa)
+   keep their own licences, which are in their own folders.
+
+5. No warranty
+
+   This software is provided "as is", without any warranty. The copyright
+   holder is not liable for any damage or loss arising from its use.

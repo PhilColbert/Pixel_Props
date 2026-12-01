@@ -108,3 +108,22 @@ An "SD NAND" chip is a soldered-on chip that works exactly like an SD card: no s
   - Gives any subject and the best-looking results, but **costs money for every picture**.
   - Needs an account with an AI image service, and the key kept on the website (ledhoop.co.uk), not in the app.
   - Only works when the phone is online. Decide on a limit per user to control the cost.
+
+
+my stuff
+
+- add pattern selector in sequence aswell.
+- Store as jpg?
+- Look into animating vids
+- Sd card for memory
+- video into gif
+- updater only use 5 pixels to keep power down and for smaller props
+- sharpening doesnt work at all
+- check correct icons when seatching , poi doesnt seem to be correct
+- run another thread that if it deosnt get to a certain point by a certain time, it reflashes the updaterprop
+- start up for dragon remove flashing bit
+- dragon image upload needs to stay at specified pixel rate in preview
+- work out why some images arent being displayed or no pattern appears
+- Two pieces of pla printed lengthwise and then push together, space inside for lead, so can just undo tubes pull out and then change lead position? Make spacers perhaps ? To adjust where to go? 
+  
+  
