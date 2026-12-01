@@ -81,5 +81,6 @@ my stuff
 - sharpening doesnt work at all
 - check correct icons when seatching , poi doesnt seem to be correct
 - run another thread that if it deosnt get to a certain point by a certain time, it reflashes the updaterprop
+- start up for dragon remove flashing bit
 
   
