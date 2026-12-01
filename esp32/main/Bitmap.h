@@ -84,7 +84,7 @@ protected:
   uint32_t data_offs;
   uint16_t row_bits, row_bytes;
   //OLED_Colour*palette;
-  CRGB palette[3000];
+  CRGB palette[256]; // 2.7 was [3000]: a colour table never has more than 256 entries (1, 4 or 8-bit); saves 8,232 bytes of RAM
   bool rgb565;
 
 

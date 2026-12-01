@@ -166,6 +166,7 @@ template<typename SourceType> BMP_Status Bitmap::_load(SourceType &source)
   if(bpp < 16) {
    // return BMP_UNSUPPORTED_COLOURS;
     uint16_t palette_size = 1<<bpp;
+    if (palette_size > 256) palette_size = 256; // 2.7 never read past the end of palette[256] (odd colour depths)
  //   palette = (CRGB*)malloc(sizeof(CRGB)*palette_size);
     f.seek(OFFS_DIB_HEADER + dib_headersize);
     for(uint16_t i = 0; i < palette_size; i++) {

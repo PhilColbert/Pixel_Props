@@ -288,6 +288,36 @@ PixelGrid sharpenSolid(PixelGrid g, double cutoff) {  // 2.7
   return out;  // 2.7
 }  // 2.7
 
+/// Turning or flipping an editor image, as the editor shows it (LEDs down  // 2.7
+/// the side, columns across).  // 2.7
+enum GridTurn { right, left, half, flipAcross, flipUpDown }  // 2.7
+
+/// [g] turned or flipped. Quarter turns ([GridTurn.right], [GridTurn.left])  // 2.7
+/// swap height and width, so they are only offered for square images.  // 2.7
+PixelGrid turnGrid(PixelGrid g, GridTurn how) {  // 2.7
+  final int h = g.leds, w = g.cols;  // 2.7
+  final bool quarter = how == GridTurn.right || how == GridTurn.left;  // 2.7
+  final out = quarter ? PixelGrid(w, h) : PixelGrid(h, w);  // 2.7
+  for (int r = 0; r < h; r++) {  // 2.7
+    for (int c = 0; c < w; c++) {  // 2.7
+      final v = g.at(r, c);  // 2.7
+      switch (how) {  // 2.7
+        case GridTurn.right: // clockwise: top-left goes to top-right  // 2.7
+          out.set(c, h - 1 - r, v);  // 2.7
+        case GridTurn.left: // anticlockwise: top-left goes to bottom-left  // 2.7
+          out.set(w - 1 - c, r, v);  // 2.7
+        case GridTurn.half:  // 2.7
+          out.set(h - 1 - r, w - 1 - c, v);  // 2.7
+        case GridTurn.flipAcross: // mirror left-right  // 2.7
+          out.set(r, w - 1 - c, v);  // 2.7
+        case GridTurn.flipUpDown: // mirror top-bottom  // 2.7
+          out.set(h - 1 - r, c, v);  // 2.7
+      }  // 2.7
+    }  // 2.7
+  }  // 2.7
+  return out;  // 2.7
+}  // 2.7
+
 /// A little more colour and brightness, as LEDs look dim with photo colours.
 /// Very dark colours become off.
 int _brighten(int argb) {

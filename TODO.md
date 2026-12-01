@@ -45,9 +45,24 @@ More flash storage doesn't give more RAM. Only about 34K is spare in normal use 
 - [ ] Fewer Bluetooth connections: `CONFIG_BTDM_CTRL_BLE_MAX_CONN=9` and `CONFIG_BT_ACL_CONNECTIONS=7`. Try 3-4 (phone, the other end of the staff, multi-prop). Saves about 5-10K. Check multi-prop still connects.
 - [ ] Colour table CRGB palette[3000] to [256] in Bitmap.h. Saves 8.2K. (Same as the item in section 2.)
 - [ ] `sequence_to_save[7000]` is always in RAM. Borrow it only while a sequence is being received. Saves 7K. Careful: it also holds the default sequence.
+- [ ] Move the default start-up sequence out of RAM. At the moment it is typed into `sequence_to_save[7000]` (main.cpp line 251), so the whole 7K sits in RAM from power-on. Keep the default as a `const` string, which stays in flash, and copy it only when it's needed (writing `/sequence.seq` the first time). Then `sequence_to_save` can be borrowed only while a sequence is loaded or received (item above). Saves about 7K. Check the first-run write and sequence uploads still work.
 - [ ] `CONFIG_BTDM_SCAN_DUPL_CACHE_SIZE=200`: reduce. Saves about 1-2K.
 - [ ] Bigger job: switch from Bluedroid to NimBLE Bluetooth. Saves about 50K or more, but all the prop's Bluetooth code changes.
 - [ ] Don't enlarge pattern_to_save (30K) on the current ESP32. It would leave almost no RAM free. For big files, write uploads straight to flash instead (section 4).
+- [ ] To think about: starter patterns held by the app instead of the firmware.
+  - Idea: the firmware keeps only the no-pattern logo (`nopattern`, 6,736 bytes) and the first built-in pattern (`fabricbl`, 7,477 bytes), with a default sequence of just that one pattern. The app holds the starter sequence and starter patterns and offers to send them.
+  - Saves about 73K of firmware flash (all 21 built-ins are 88,558 bytes; the other 19 are 74,345 bytes). The built-ins use no RAM; the RAM saving (about 7K) comes from the start-up sequence buffer.
+  - Why it may matter: `pixel_props.bin` was 1,791,344 bytes, and the firmware slot is 1,835,008, so only about 43K is free. Check with `idf.py size`.
+  - App: offer "Would you like a starter sequence and starter patterns?" when the prop's real pattern list is empty (`{-l0`), not by checking for "my Prop" or 288 LEDs. Also add an "Install starter patterns" button in Settings (for use after Reset prop).
+  - One starter pack per prop type. The current built-ins are strips for hoops and poi; the dragon needs its own 64x64 starter image.
+  - Props already in use: their stored sequences name built-ins (e.g. `"!00fabricbl"`). After an update that removes them, the firmware should skip those entries, and the app should offer the starter pack, using the same names so old sequences work again.
+  - Sending 20 patterns (about 100K) over Bluetooth takes about 10-30 seconds; show a progress bar.
+  - Plan agreed (1 Dec): covers every case.
+    - After a Wi-Fi update: the new firmware downloads the starter patterns and sequence itself (it has just used Wi-Fi, so the details work). It knows it has just updated by keeping the last firmware version it ran in its settings; a different version means "just updated", done once. Only files missing from the prop are fetched, so the user's own patterns are never overwritten. If it fails, it tries again at the next few start-ups. Done by the main firmware, not the updater (the updater has about 23K spare and no file-system code).
+    - After Reset prop from the app: the app sends them over Bluetooth.
+    - Brand-new prop flashed over USB (may have no Wi-Fi details): the app offers them when the prop's pattern list is empty (`{-l0`).
+    - The firmware always keeps one built-in pattern (`fabricbl`), the no-pattern logo and a one-pattern default sequence. So if storage is ever empty or can't be read (format, file system fault), the prop still plays something and doesn't look dead. A crash or restart on its own doesn't erase the stored patterns.
+    - Packs are chosen by prop type (e.g. `starter_h`, `starter_d` for the dragon).
 
 ## 6. New hardware (ESP32-S3)
 

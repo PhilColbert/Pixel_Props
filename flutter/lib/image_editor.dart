@@ -138,6 +138,9 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
   int _frameIdx = 0;  // 2.7
   int _frameMs = 100;  // 2.7
   Timer? _frameTimer;  // 2.7
+  // Sharpen (or Rotate) on an animation changes every frame; Undo straight after puts them all back  // 2.7
+  List<PixelGrid>? _framesBeforeSharpen;  // 2.7
+  int _sharpenUndoAt = -1; // undo-list length just after that Sharpen  // 2.7
   bool _framesPlaying = false;  // 2.7
   (int, int)? lineStart; // (led, column)
 
@@ -222,6 +225,7 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
     g = _frames![_frameIdx];  // 2.7
     _undo.clear(); // undo is for the frame being edited  // 2.7
     _redo.clear();  // 2.7
+    _forgetSharpenUndo();  // 2.7
     lineStart = null;  // 2.7
   }  // 2.7
 
@@ -278,6 +282,7 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
       }  // 2.7
       _undo.clear();  // 2.7
       _redo.clear();  // 2.7
+      _forgetSharpenUndo();  // 2.7
       lineStart = null;  // 2.7
       _changed();  // 2.7
     });  // 2.7
@@ -305,9 +310,17 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
 
   void _record() {
     _undo.add(g.copy());
-    if (_undo.length > 50) _undo.removeAt(0);
+    if (_undo.length > 50) {  // 2.7
+      _undo.removeAt(0);  // 2.7
+      if (_sharpenUndoAt > 0) _sharpenUndoAt--; // the list moved down one  // 2.7
+    }  // 2.7
     _redo.clear();
   }
+
+  void _forgetSharpenUndo() {  // 2.7
+    _framesBeforeSharpen = null;  // 2.7
+    _sharpenUndoAt = -1;  // 2.7
+  }  // 2.7
 
   void _changed() {
     saved = false;
@@ -561,6 +574,22 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
 
   void _undoLast() {
     if (_undo.isEmpty) return;
+    if (_framesBeforeSharpen != null && _frames != null &&  // 2.7
+        _undo.length == _sharpenUndoAt &&  // 2.7
+        _framesBeforeSharpen!.length == _frames!.length) {  // 2.7
+      _stopFrames();  // 2.7
+      setState(() {  // 2.7 undo a Sharpen of every frame: put them all back
+        _undo.removeLast();  // 2.7
+        _frames = _framesBeforeSharpen;  // 2.7
+        g = _frames![_frameIdx];  // 2.7
+        _redo.clear(); // redo works on one frame, so not offered here  // 2.7
+        _forgetSharpenUndo();  // 2.7
+        lineStart = null;  // 2.7
+        _fixView();  // 2.7
+        _changed();  // 2.7
+      });  // 2.7
+      return;  // 2.7
+    }  // 2.7
     setState(() {
       _redo.add(g);
       g = _undo.removeLast();
@@ -860,6 +889,7 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
         col = 0;  // 2.7
         _undo.clear();  // 2.7
         _redo.clear();  // 2.7
+        _forgetSharpenUndo();  // 2.7
         name = _untitled;  // 2.7
         _ownFile = null;  // 2.7
         saved = false;  // 2.7
@@ -880,6 +910,7 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
       col = 0;
       _undo.clear();
       _redo.clear();
+      _forgetSharpenUndo();  // 2.7
       name = _untitled;
       _ownFile = null;
       saved = false;
@@ -1024,6 +1055,32 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
       ),
     );
     if (go != true || !mounted) return;
+    if (_animating) {  // 2.7 an animation: sharpen every frame
+      _stopFrames();  // 2.7
+      _storeFrame();  // 2.7
+      final before = List<PixelGrid>.of(_frames!);  // 2.7
+      final outs = [for (final f in before) sharpenSolid(f, cut / 100)];  // 2.7
+      int changedAll = 0;  // 2.7
+      for (int k = 0; k < outs.length; k++) {  // 2.7
+        for (int i = 0; i < outs[k].px.length; i++) {  // 2.7
+          if (outs[k].px[i] != before[k].px[i]) changedAll++;  // 2.7
+        }  // 2.7
+      }  // 2.7
+      if (changedAll == 0) {  // 2.7
+        _snack('Nothing to change: the colours are already solid.');  // 2.7
+        return;  // 2.7
+      }  // 2.7
+      setState(() {  // 2.7
+        _record();  // 2.7
+        _framesBeforeSharpen = before;  // 2.7
+        _sharpenUndoAt = _undo.length;  // 2.7
+        _frames = outs;  // 2.7
+        g = _frames![_frameIdx];  // 2.7
+        _changed();  // 2.7
+      });  // 2.7
+      _snack('Sharpened all ${outs.length} frames: solid colours above $cut%. Undo puts them back.');  // 2.7
+      return;  // 2.7
+    }  // 2.7
     final out = sharpenSolid(g, cut / 100);  // 2.7 was: sharpenToOwnColours(g, k)
     int changed = 0;
     for (int i = 0; i < out.px.length; i++) {
@@ -1040,6 +1097,93 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
     });
     _snack('Sharpened: solid colours above $cut%. Undo puts the original back.');  // 2.7
   }
+
+  /// Rotate or flip the image. Square images (the dragon) can also turn a  // 2.7
+  /// quarter; other props get a half turn and flips, so the size never  // 2.7
+  /// changes. On an animation it asks: every frame or just this one.  // 2.7
+  Future<void> _rotate() async {  // 2.7
+    final bool square = g.leds == g.cols;  // 2.7
+    final bool anim = _animating;  // 2.7
+    bool allFrames = true;  // 2.7
+    Widget option(BuildContext c, GridTurn how, IconData icon, String label) =>  // 2.7
+        ListTile(  // 2.7
+          dense: true,  // 2.7
+          contentPadding: EdgeInsets.zero,  // 2.7
+          leading: Icon(icon, color: AppColors.orange),  // 2.7
+          title: Text(label),  // 2.7
+          onTap: () => Navigator.of(c).pop(how),  // 2.7
+        );  // 2.7
+    final how = await showDialog<GridTurn>(  // 2.7
+      context: context,  // 2.7
+      builder: (context) => StatefulBuilder(  // 2.7
+        builder: (context, setLocal) => AlertDialog(  // 2.7
+          title: const Text('Rotate or flip'),  // 2.7
+          content: SingleChildScrollView(  // 2.7
+            child: Column(  // 2.7
+              mainAxisSize: MainAxisSize.min,  // 2.7
+              crossAxisAlignment: CrossAxisAlignment.stretch,  // 2.7
+              children: [  // 2.7
+                if (anim) ...[  // 2.7
+                  const FieldLabel('Which frames'),  // 2.7
+                  Wrap(spacing: 6, children: [  // 2.7
+                    choiceChip(  // 2.7
+                      label: 'All ${_frames!.length} frames',  // 2.7
+                      selected: allFrames,  // 2.7
+                      onTap: () => setLocal(() => allFrames = true),  // 2.7
+                    ),  // 2.7
+                    choiceChip(  // 2.7
+                      label: 'This frame only',  // 2.7
+                      selected: !allFrames,  // 2.7
+                      onTap: () => setLocal(() => allFrames = false),  // 2.7
+                    ),  // 2.7
+                  ]),  // 2.7
+                  const SizedBox(height: 10),  // 2.7
+                ],  // 2.7
+                if (square) ...[  // 2.7
+                  option(context, GridTurn.right, Icons.rotate_right_rounded, 'Turn right (a quarter)'),  // 2.7
+                  option(context, GridTurn.left, Icons.rotate_left_rounded, 'Turn left (a quarter)'),  // 2.7
+                ],  // 2.7
+                option(context, GridTurn.half, Icons.sync_rounded, 'Turn upside down (half turn)'),  // 2.7
+                option(context, GridTurn.flipAcross, Icons.flip_rounded, 'Flip left to right'),  // 2.7
+                option(context, GridTurn.flipUpDown, Icons.flip_rounded, 'Flip top to bottom'),  // 2.7
+              ],  // 2.7
+            ),  // 2.7
+          ),  // 2.7
+          actions: [  // 2.7
+            TextButton(  // 2.7
+                onPressed: () => Navigator.of(context).pop(),  // 2.7
+                child: const Text('Cancel')),  // 2.7
+          ],  // 2.7
+        ),  // 2.7
+      ),  // 2.7
+    );  // 2.7
+    if (how == null || !mounted) return;  // 2.7
+    if (anim && allFrames) {  // 2.7
+      _stopFrames();  // 2.7
+      _storeFrame();  // 2.7
+      final before = List<PixelGrid>.of(_frames!);  // 2.7
+      setState(() {  // 2.7
+        _record();  // 2.7
+        _framesBeforeSharpen = before; // same all-frames Undo as Sharpen  // 2.7
+        _sharpenUndoAt = _undo.length;  // 2.7
+        _frames = [for (final f in before) turnGrid(f, how)];  // 2.7
+        g = _frames![_frameIdx];  // 2.7
+        lineStart = null;  // 2.7
+        _fixView();  // 2.7
+        _changed();  // 2.7
+      });  // 2.7
+      _snack('Turned all ${_frames!.length} frames. Undo puts them back.');  // 2.7
+      return;  // 2.7
+    }  // 2.7
+    if (anim) _stopFrames();  // 2.7
+    setState(() {  // 2.7
+      _record();  // 2.7
+      g = turnGrid(g, how);  // 2.7
+      lineStart = null;  // 2.7
+      _fixView();  // 2.7
+      _changed();  // 2.7
+    });  // 2.7
+  }  // 2.7
 
   /// Clear dark pixels: pixels close to black become black (LED off), for a  // 2.7
   /// cleaner image. You choose how dark counts as "close to black".            // 2.7
@@ -1343,6 +1487,7 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
                     if (v == 'rename') _rename();
                     if (v == 'sharpen') _sharpen();
                     if (v == 'cleardark') _clearDark(); // 2.7
+                    if (v == 'rotate') _rotate(); // 2.7
                   },
                   itemBuilder: (context) => const [
                     PopupMenuItem(
@@ -1367,6 +1512,14 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
                         Icon(Icons.dark_mode_outlined, color: AppColors.orange, size: 20), // 2.7
                         SizedBox(width: 12), // 2.7
                         Text('Reduce black noise'), // 2.7
+                      ]), // 2.7
+                    ), // 2.7
+                    PopupMenuItem( // 2.7
+                      value: 'rotate', // 2.7
+                      child: Row(children: [ // 2.7
+                        Icon(Icons.rotate_right_rounded, color: AppColors.orange, size: 20), // 2.7
+                        SizedBox(width: 12), // 2.7
+                        Text('Rotate or flip'), // 2.7
                       ]), // 2.7
                     ), // 2.7
                   ],

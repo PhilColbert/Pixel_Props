@@ -1759,10 +1759,11 @@ hard_restart();
           if (rxValue.length() == 3 && chr[0] == 'n'  && isDigit(chr[1]) && isDigit(chr[2])) 
           {
             
-            char number_to_store[2];
+            char number_to_store[3]; // 2.7 was [2]: room for the end marker
 
             number_to_store[0]=chr[1];
             number_to_store[1]=chr[2];
+            number_to_store[2]='\0'; // 2.7 end marker, so atoi and the print stop after 2 digits
             
 
             #ifdef HOOP_DEBUG
@@ -1778,11 +1779,12 @@ hard_restart();
           if (rxValue.length() == 4 && chr[0] == 'n'  && isDigit(chr[1]) && isDigit(chr[2]) && isDigit(chr[3])  )
           {
             
-            char number_to_store[3];
+            char number_to_store[4]; // 2.7 was [3]: room for the end marker
 
             number_to_store[0]=chr[1];
             number_to_store[1]=chr[2];
             number_to_store[2]=chr[3];
+            number_to_store[3]='\0'; // 2.7 end marker, so atoi and the print stop after 3 digits
 
             #ifdef HOOP_DEBUG
             Serial.print("Saving number of leds = ");
@@ -1911,6 +1913,9 @@ hard_restart();
               #ifdef HOOP_DEBUG
               Serial.println(rxS);
               #endif
+              if (rxS.length() > 31) // 2.7 hoopSsid holds 31 characters (bytes) plus the end marker
+                Serial.println("Wi-Fi name refused: " + String(rxS.length()) + " characters, the most is 31. Not saved."); // 2.7
+              else // 2.7
               osHoop_preferences.putString("wifiname",rxS);
             }
 
@@ -1927,6 +1932,9 @@ hard_restart();
               #ifdef HOOP_DEBUG
               Serial.println(mask_password(rxS.c_str()).c_str());
               #endif
+              if (rxS.length() > 31) // 2.7 hoopPassword holds 31 characters (bytes) plus the end marker
+                Serial.println("Wi-Fi password refused: " + String(rxS.length()) + " characters, the most is 31. Not saved."); // 2.7
+              else // 2.7
               osHoop_preferences.putString("wifipasswd",rxS);
             }
 

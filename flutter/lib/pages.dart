@@ -9,6 +9,7 @@ import 'package:PixelProps/sequences.dart';
 import 'package:PixelProps/player.dart';
 import 'package:PixelProps/image_editor.dart';
 import 'package:PixelProps/preview_cache.dart';
+import 'package:PixelProps/pattern_backup.dart';  // 2.7
 import 'package:flutter_spinkit/flutter_spinkit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
@@ -3359,7 +3360,8 @@ dbval='5';
                   Container cd = Container(
                       child: Column(children: [
                     // Back to the folder list.
-                    Align(
+                    Row(children: [  // 2.7 room for the Back up button
+                    Expanded(child: Align(  // 2.7
                       alignment: Alignment.centerLeft,
                       child: TextButton.icon(
                         onPressed: () {
@@ -3370,9 +3372,44 @@ dbval='5';
                         label: Text(
                             "All folders  ›  " +
                                 currentPatternDirectory.replaceAll("_", " "),
+                            overflow: TextOverflow.ellipsis,  // 2.7
                             style: const TextStyle(fontSize: 15)),
                       ),
-                    ),
+                    )),  // 2.7
+                    if (currentPatternDirectory == Constants.MY_PATTERNS)  // 2.7 My Patterns only
+                      Padding(  // 2.7
+                        padding: const EdgeInsets.only(right: 6),  // 2.7
+                        child: OutlinedButton.icon(  // 2.7
+                          onPressed: () => backUpMyPatterns(context),  // 2.7
+                          icon: const Icon(Icons.backup_rounded, size: 18),  // 2.7
+                          label: const Text('Back up'),  // 2.7
+                          style: OutlinedButton.styleFrom(  // 2.7
+                            foregroundColor: AppColors.orange,  // 2.7
+                            side: const BorderSide(color: AppColors.orange),  // 2.7
+                            padding: const EdgeInsets.symmetric(horizontal: 10),  // 2.7
+                          ),  // 2.7
+                        ),  // 2.7
+                      ),  // 2.7
+                    if (currentPatternDirectory == Constants.MY_PATTERNS)  // 2.7 read a backup back in
+                      Padding(  // 2.7
+                        padding: const EdgeInsets.only(right: 8),  // 2.7
+                        child: OutlinedButton.icon(  // 2.7
+                          onPressed: () async {  // 2.7
+                            final n = await restoreMyPatterns(context);  // 2.7
+                            if (n > 0 && mounted) {  // 2.7
+                              setState(() => found_patterns = false); // list the folder again  // 2.7
+                            }  // 2.7
+                          },  // 2.7
+                          icon: const Icon(Icons.settings_backup_restore_rounded, size: 18),  // 2.7
+                          label: const Text('Restore'),  // 2.7
+                          style: OutlinedButton.styleFrom(  // 2.7
+                            foregroundColor: AppColors.cyan,  // 2.7
+                            side: const BorderSide(color: AppColors.cyan),  // 2.7
+                            padding: const EdgeInsets.symmetric(horizontal: 10),  // 2.7
+                          ),  // 2.7
+                        ),  // 2.7
+                      ),  // 2.7
+                    ]),  // 2.7
                     Expanded(
                         child: SingleChildScrollView(
                             controller: _controller,
@@ -4742,86 +4779,45 @@ dbval='5';
                         }
                       },
                       onChanged: (newRating) {},
-                      value: _sliderValue)]))),
-                      Card(child: ListTile(
-                          leading: const Icon(Icons.save_rounded, color: AppColors.orange), // 2.7
-                          title: Text('Save brightness'),
-                          subtitle: Text(
-                              'Default for new patterns'),
-                          trailing: IconButton(
-                            icon: Icon(Icons.arrow_forward_ios),
-                            onPressed: () {
-                              if (!connect) {
-                                Constants.pleaseconnect(context);
-                              } else {
-                                List<int> send = [];
-                                send.add('s'.toString().codeUnits[0]);
-                                send.add('b'.toString().codeUnits[0]);
-                                send.add(_sliderValue
-                                    .toInt()
-                                    .toString()
-                                    .codeUnits[0]);
-                                bleCharacteristic?.write(send);
-
-                                showDialog(
-                                  context: context,
-                                  builder: (BuildContext context) {
-                                    // return object of type Dialog
-                                    return AlertDialog(
-                                      title: new Text("Info"),
-                                      content:
-                                          new Text("Pattern Brightness saved."),
-                                      actions: <Widget>[
-                                        // usually buttons at the bottom of the dialog
-                                        new FlatButton(
-                                          child: new Text("OK"),  // 2.7
-                                          onPressed: () {
-                                            print("Pressed ok");
-                                            Navigator.of(context).pop();
-                                            return false;
-                                          },
-                                        ),
-                                      ],
-                                    );
-                                  },
-                                );
-                              }
-                            },
-                          ),
-                          onTap: () {
-                            if (!connect) {
-                              Constants.pleaseconnect(context);
-                            } else {
-                              List<int> send = [];
-                              send.add('s'.toString().codeUnits[0]);
-                              send.add('b'.toString().codeUnits[0]);
-                              send.add(
-                                  _sliderValue.toInt().toString().codeUnits[0]);
-                              bleCharacteristic?.write(send);
-                              showDialog(
-                                context: context,
-                                builder: (BuildContext context) {
-                                  // return object of type Dialog
-                                  return AlertDialog(
-                                    title: new Text("Info"),
-                                    content:
-                                        new Text("Pattern Brightness saved."),
-                                    actions: <Widget>[
-                                      // usually buttons at the bottom of the dialog
-                                      new FlatButton(
+                      value: _sliderValue),
+                      Align(  // 2.7 was the "Save brightness" card
+                        alignment: Alignment.centerRight,  // 2.7
+                        child: TextButton.icon(  // 2.7
+                          icon: const Icon(Icons.save_rounded, size: 18),  // 2.7
+                          label: const Text('Save as default for new patterns'),  // 2.7
+                          onPressed: () {  // 2.7 same as the old card
+                            if (!connect) {  // 2.7
+                              Constants.pleaseconnect(context);  // 2.7
+                            } else {  // 2.7
+                              List<int> send = [];  // 2.7
+                              send.add('s'.toString().codeUnits[0]);  // 2.7
+                              send.add('b'.toString().codeUnits[0]);  // 2.7
+                              send.add(_sliderValue.toInt().toString().codeUnits[0]);  // 2.7
+                              bleCharacteristic?.write(send);  // 2.7
+                              showDialog(  // 2.7
+                                context: context,  // 2.7
+                                builder: (BuildContext context) {  // 2.7
+                                  return AlertDialog(  // 2.7
+                                    title: new Text("Info"),  // 2.7
+                                    content: new Text("Pattern Brightness saved."),  // 2.7
+                                    actions: <Widget>[  // 2.7
+                                      new FlatButton(  // 2.7
                                         child: new Text("OK"),  // 2.7
-                                        onPressed: () {
-                                          print("Pressed ok");
-                                          Navigator.of(context).pop();
-                                          return false;
-                                        },
-                                      ),
-                                    ],
-                                  );
-                                },
-                              );
-                            }
-                          })),
+                                        onPressed: () {  // 2.7
+                                          Navigator.of(context).pop();  // 2.7
+                                          return false;  // 2.7
+                                        },  // 2.7
+                                      ),  // 2.7
+                                    ],  // 2.7
+                                  );  // 2.7
+                                },  // 2.7
+                              );  // 2.7
+                            }  // 2.7
+                          },  // 2.7
+                        ),  // 2.7
+                      ),  // 2.7
+                      ]))),  // 2.7
+                      // 2.7 the separate "Save brightness" card is now a button on the Brightness card
                       Card(child: Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 4), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Row(children: [Icon(Icons.speed_rounded, color: AppColors.orange), const SizedBox(width: 10), Text('Pattern play speed', style: const TextStyle(fontSize: 16))]), Slider(
                           min: 0.0,
                           max: 20.0,
