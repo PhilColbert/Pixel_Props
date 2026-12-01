@@ -295,8 +295,10 @@ Future<RgbaPicture?> decodePicture(Uint8List bytes) async {
 /// The part of [p] inside x0..x1, y0..y1 (parts of its width and height,
 /// 0 to 1), as an editor image [leds] high and [cols] wide. Each pixel is
 /// the average of up to 4 x 4 points in its area of the photo.
+/// [blackOutside]: parts of the frame beyond the photo's edges come out black
+/// (used by the dragon's circle, which can be bigger than the photo).
 PixelGrid gridFromCrop(RgbaPicture p, int leds, int cols,
-    double x0, double y0, double x1, double y1) {
+    double x0, double y0, double x1, double y1, {bool blackOutside = false}) {
   final g = PixelGrid(leds, cols);
   final double left = x0 * p.w, top = y0 * p.h;
   final double cw = (x1 - x0) * p.w / cols, ch = (y1 - y0) * p.h / leds;
@@ -306,9 +308,15 @@ PixelGrid gridFromCrop(RgbaPicture p, int leds, int cols,
     for (int c = 0; c < cols; c++) {
       int sr = 0, sg = 0, sb = 0, n = 0;
       for (int j = 0; j < ny; j++) {
-        final int y = (top + r * ch + (j + 0.5) * ch / ny).floor().clamp(0, p.h - 1);
+        final int yRaw = (top + r * ch + (j + 0.5) * ch / ny).floor();
+        final int y = yRaw.clamp(0, p.h - 1);
         for (int i = 0; i < nx; i++) {
-          final int x = (left + c * cw + (i + 0.5) * cw / nx).floor().clamp(0, p.w - 1);
+          final int xRaw = (left + c * cw + (i + 0.5) * cw / nx).floor();
+          if (blackOutside && (xRaw < 0 || xRaw >= p.w || yRaw < 0 || yRaw >= p.h)) {
+            n++; // a black sample
+            continue;
+          }
+          final int x = xRaw.clamp(0, p.w - 1);
           final int k = (y * p.w + x) * 4;
           sr += p.data.getUint8(k);
           sg += p.data.getUint8(k + 1);
@@ -321,3 +329,178 @@ PixelGrid gridFromCrop(RgbaPicture p, int leds, int cols,
   }
   return g;
 }
+// ---- Dragon staff (prop type 'd'): every image is one fixed square size ---- // 2.7
+/// A grid as a picture (w = columns, h = LEDs), so it can be resampled.        // 2.7
+RgbaPicture _gridPicture(PixelGrid g) {                                         // 2.7
+  final data = ByteData(g.leds * g.cols * 4);                                   // 2.7
+  for (int r = 0; r < g.leds; r++) {                                            // 2.7
+    for (int c = 0; c < g.cols; c++) {                                          // 2.7
+      final v = g.at(r, c), k = (r * g.cols + c) * 4;                           // 2.7
+      data.setUint8(k, (v >> 16) & 0xFF);                                       // 2.7 R
+      data.setUint8(k + 1, (v >> 8) & 0xFF);                                    // 2.7 G
+      data.setUint8(k + 2, v & 0xFF);                                           // 2.7 B
+      data.setUint8(k + 3, 0xFF);                                               // 2.7 A
+    }                                                                           // 2.7
+  }                                                                             // 2.7
+  return RgbaPicture(g.cols, g.leds, data);                                     // 2.7
+}                                                                               // 2.7
+/// An existing pattern file as a [size] x [size] dragon image.                 // 2.7
+/// [chop] false: the whole pattern is stretched or squashed to the square.     // 2.7
+/// [chop] true: the LED direction is fitted to [size], the shape is kept, and  // 2.7
+/// columns past [size] are cut off on the right (black added if too few).      // 2.7
+Future<PixelGrid?> gridFromPatternFileDragon(Uint8List bytes, int size,        // 2.7
+    {required bool chop}) async {                                               // 2.7
+  final dims = await pictureSize(bytes);                                        // 2.7 file width = LEDs
+  if (dims == null || dims.$1 == 0 || dims.$2 == 0) return null;                // 2.7
+  final own = await gridFromPatternFile(bytes, dims.$1);                        // 2.7 one LED per file pixel
+  if (own == null) return null;                                                 // 2.7
+  if (own.leds == size && own.cols == size) return own;                         // 2.7 already dragon size
+  final pic = _gridPicture(own);                                                // 2.7
+  if (!chop) return gridFromCrop(pic, size, size, 0, 0, 1, 1);                  // 2.7 stretch to fit
+  final cols = math.max(1, (own.cols * size / own.leds).round());               // 2.7 shape kept
+  return gridFromCrop(pic, size, cols, 0, 0, 1, 1).withColumns(size);           // 2.7 chop or pad on the right
+}                                                                               // 2.7
+/// Dragon uploads only. [bytes] (a picture, normally already 64 x 64) as an    // 2.7
+/// 8-bit uncompressed BMP with a full 256-entry colour table, rows padded to   // 2.7
+/// 4 bytes. Pixels are not resized, cropped or turned: the file rows are       // 2.7
+/// stored bottom-up, the same order and orientation as encodePatternBmp and a  // 2.7
+/// normal BMP. Exact colours when there are 256 or fewer; otherwise reduced to  // 2.7
+/// 256 (median cut, no dithering). Pure black stays pure black and no other    // 2.7
+/// colour becomes pure black. null if the picture can't be read.               // 2.7
+Future<Uint8List?> dragonBmp8(Uint8List bytes) async {                          // 2.7
+  final img = await _decode(bytes);                                             // 2.7 full size, no resampling
+  if (img == null || img.w == 0 || img.h == 0) return null;                     // 2.7
+  const int black = 0x000000;                                                   // 2.7
+  final int w = img.w, h = img.h;                                               // 2.7
+  final rgb = Uint32List(w * h);                                                // 2.7 0xRRGGBB, visual top row first
+  final counts = <int, int>{};                                                  // 2.7 colour -> how many pixels
+  for (int y = 0; y < h; y++) {                                                 // 2.7
+    for (int x = 0; x < w; x++) {                                               // 2.7
+      final i = (y * w + x) * 4;                                                // 2.7
+      final v = (img.data.getUint8(i) << 16) | (img.data.getUint8(i + 1) << 8) | img.data.getUint8(i + 2); // 2.7 R G B
+      rgb[y * w + x] = v;                                                       // 2.7
+      counts[v] = (counts[v] ?? 0) + 1;                                         // 2.7
+    }                                                                           // 2.7
+  }                                                                             // 2.7
+  final palette = <int>[];                                                      // 2.7 0xRRGGBB entries
+  final index = <int, int>{};                                                   // 2.7 colour -> palette entry
+  if (counts.length <= 256) {                                                   // 2.7 exact colours
+    for (final c in counts.keys) {                                              // 2.7
+      index[c] = palette.length;                                                // 2.7
+      palette.add(c);                                                           // 2.7
+    }                                                                           // 2.7
+  } else {                                                                      // 2.7 reduce to 256
+    final hasBlack = counts.containsKey(black);                                 // 2.7
+    if (hasBlack) { index[black] = 0; palette.add(black); }                     // 2.7 entry 0 kept for pure black
+    final others = counts.keys.where((c) => c != black).toList();               // 2.7
+    final boxes = _medianCut(others, counts, 256 - palette.length);             // 2.7
+    final start = palette.length;                                               // 2.7
+    for (final box in boxes) palette.add(_boxColour(box, counts));              // 2.7
+    for (final c in others) {                                                   // 2.7 nearest, never the black entry
+      int best = start, bestD = 1 << 30;                                        // 2.7
+      for (int k = start; k < palette.length; k++) {                            // 2.7
+        final d = _dist2(c, palette[k]);                                        // 2.7
+        if (d < bestD) { bestD = d; best = k; }                                 // 2.7
+      }                                                                         // 2.7
+      index[c] = best;                                                          // 2.7
+    }                                                                           // 2.7
+  }                                                                             // 2.7
+  final int rowBytes = (w + 3) & ~3;                                            // 2.7 rows padded to 4 bytes
+  const int offs = 54 + 256 * 4;                                                // 2.7 headers + full colour table
+  final int size = offs + rowBytes * h;                                         // 2.7
+  final b = ByteData(size);                                                     // 2.7 starts all zero
+  b.setUint8(0, 0x42); b.setUint8(1, 0x4D);                                     // 2.7 'BM'
+  b.setUint32(2, size, Endian.little);                                          // 2.7
+  b.setUint32(10, offs, Endian.little);                                         // 2.7 where the pixels start
+  b.setUint32(14, 40, Endian.little);                                           // 2.7 BITMAPINFOHEADER
+  b.setInt32(18, w, Endian.little);                                             // 2.7
+  b.setInt32(22, h, Endian.little);                                             // 2.7 positive: bottom-up, as now
+  b.setUint16(26, 1, Endian.little);                                            // 2.7 planes
+  b.setUint16(28, 8, Endian.little);                                            // 2.7 8 bits per pixel
+  b.setUint32(30, 0, Endian.little);                                            // 2.7 no compression
+  b.setUint32(34, rowBytes * h, Endian.little);                                 // 2.7
+  b.setInt32(38, 2835, Endian.little);                                          // 2.7 72 dpi, not used by the prop
+  b.setInt32(42, 2835, Endian.little);                                          // 2.7
+  b.setUint32(46, 256, Endian.little);                                          // 2.7 colours in the table
+  b.setUint32(50, 0, Endian.little);                                            // 2.7 all important
+  for (int k = 0; k < palette.length; k++) {                                    // 2.7 table: blue, green, red, 0
+    b.setUint8(54 + k * 4, palette[k] & 0xFF);                                  // 2.7
+    b.setUint8(54 + k * 4 + 1, (palette[k] >> 8) & 0xFF);                       // 2.7
+    b.setUint8(54 + k * 4 + 2, (palette[k] >> 16) & 0xFF);                      // 2.7
+  }                                                                             // 2.7 unused entries stay 0
+  for (int row = 0; row < h; row++) {                                           // 2.7 file row 0 = bottom picture row
+    final int y = h - 1 - row;                                                  // 2.7
+    final int start = offs + row * rowBytes;                                    // 2.7
+    for (int x = 0; x < w; x++) {                                               // 2.7
+      b.setUint8(start + x, index[rgb[y * w + x]]!);                            // 2.7
+    }                                                                           // 2.7
+  }                                                                             // 2.7
+  return b.buffer.asUint8List();                                                // 2.7
+}                                                                               // 2.7
+int _dist2(int a, int b) {                                                      // 2.7
+  final dr = ((a >> 16) & 0xFF) - ((b >> 16) & 0xFF);                           // 2.7
+  final dg = ((a >> 8) & 0xFF) - ((b >> 8) & 0xFF);                             // 2.7
+  final db = (a & 0xFF) - (b & 0xFF);                                           // 2.7
+  return dr * dr + dg * dg + db * db;                                           // 2.7
+}                                                                               // 2.7
+/// Splits [colours] into at most [n] boxes: each time the box with the widest  // 2.7
+/// colour range is cut at its pixel-weighted median along that channel.        // 2.7
+List<List<int>> _medianCut(List<int> colours, Map<int, int> counts, int n) {   // 2.7
+  if (colours.isEmpty) return [];                                               // 2.7
+  int ch(int c, int s) => (c >> s) & 0xFF;                                      // 2.7 s: 16 red, 8 green, 0 blue
+  (int, int) widest(List<int> box) {                                            // 2.7 (range, shift)
+    int best = -1, shift = 16;                                                  // 2.7
+    for (final s in const [16, 8, 0]) {                                         // 2.7
+      int lo = 255, hi = 0;                                                     // 2.7
+      for (final c in box) { final v = ch(c, s); if (v < lo) lo = v; if (v > hi) hi = v; } // 2.7
+      if (hi - lo > best) { best = hi - lo; shift = s; }                        // 2.7
+    }                                                                           // 2.7
+    return (best, shift);                                                       // 2.7
+  }                                                                             // 2.7
+  final boxes = <List<int>>[List<int>.from(colours)];                           // 2.7
+  while (boxes.length < n) {                                                    // 2.7
+    int pick = -1, pickRange = 0, pickShift = 16;                               // 2.7
+    for (int i = 0; i < boxes.length; i++) {                                    // 2.7
+      if (boxes[i].length < 2) continue;                                        // 2.7
+      final (r, s) = widest(boxes[i]);                                          // 2.7
+      if (r > pickRange) { pickRange = r; pick = i; pickShift = s; }            // 2.7
+    }                                                                           // 2.7
+    if (pick < 0) break;                                                        // 2.7 nothing left to split
+    final box = boxes[pick]..sort((a, b) => ch(a, pickShift).compareTo(ch(b, pickShift))); // 2.7
+    int total = 0;                                                              // 2.7
+    for (final c in box) total += counts[c]!;                                   // 2.7
+    int run = 0, cut = 1;                                                       // 2.7
+    for (int i = 0; i < box.length - 1; i++) {                                  // 2.7
+      run += counts[box[i]]!;                                                   // 2.7
+      cut = i + 1;                                                              // 2.7
+      if (run * 2 >= total) break;                                              // 2.7
+    }                                                                           // 2.7
+    boxes[pick] = box.sublist(0, cut);                                          // 2.7
+    boxes.add(box.sublist(cut));                                                // 2.7
+  }                                                                             // 2.7
+  return boxes;                                                                 // 2.7
+}                                                                               // 2.7
+/// Pixel-weighted average of a box. If that rounds to pure black, the box's    // 2.7
+/// most used colour is used instead, so nothing non-black becomes pure black.  // 2.7
+int _boxColour(List<int> box, Map<int, int> counts) {                           // 2.7
+  int r = 0, g = 0, bl = 0, n = 0, top = box.first, topN = 0;                   // 2.7
+  for (final c in box) {                                                        // 2.7
+    final k = counts[c]!;                                                       // 2.7
+    r += ((c >> 16) & 0xFF) * k; g += ((c >> 8) & 0xFF) * k; bl += (c & 0xFF) * k; n += k; // 2.7
+    if (k > topN) { topN = k; top = c; }                                        // 2.7
+  }                                                                             // 2.7
+  final v = ((r / n).round() << 16) | ((g / n).round() << 8) | (bl / n).round(); // 2.7
+  return v == 0 ? top : v;                                                      // 2.7
+}                                                                               // 2.7
+/// Clear dark pixels: any pixel whose brightest colour channel is [limit] or  // 2.7
+/// less becomes black (LED off). Everything else is left exactly as it is.     // 2.7
+PixelGrid darkToBlack(PixelGrid g, int limit) {                                 // 2.7
+  final out = g.copy();                                                         // 2.7
+  for (int i = 0; i < out.px.length; i++) {                                     // 2.7
+    final v = out.px[i];                                                        // 2.7
+    final r = (v >> 16) & 0xFF, gr = (v >> 8) & 0xFF, b = v & 0xFF;             // 2.7
+    final m = r > gr ? (r > b ? r : b) : (gr > b ? gr : b);                     // 2.7 brightest channel
+    if (m <= limit) out.px[i] = PixelGrid.off;                                  // 2.7
+  }                                                                             // 2.7
+  return out;                                                                   // 2.7
+}                                                                               // 2.7

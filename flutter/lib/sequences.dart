@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:PixelProps/appbar.dart';
 import 'package:PixelProps/app_theme.dart';
 import 'package:PixelProps/compat.dart';
+import 'package:PixelProps/ui_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
 import 'package:PixelProps/constants.dart' as Constants;
@@ -157,275 +158,249 @@ class LoadSaveSequenceState extends State<LoadSaveSequence> {
     setState(() {});
   }
 
+  /// Number of patterns in a saved sequence file (null if unreadable).
+  int? _patternCount(File f) {
+    try {
+      final decoded = json.decode(f.readAsStringSync());
+      return decoded is List ? decoded.length : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _saveAs() {
+    showDialog(
+      context: context,
+      builder: (BuildContext context) {
+        return AlertDialog(
+          title: const Text("Save as"),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text("Enter a name for the sequence."),
+              const SizedBox(height: 12),
+              TextFormField(
+                  controller: sequencenamecontroller,
+                  decoration: fieldDecoration(hint: 'Sequence name'),
+                  validator: (value) {
+                    value ??= "";
+                    if (value.isEmpty) {
+                      return 'Please enter some text';
+                    }
+                    if (!alphanumericspace.hasMatch(value)) {
+                      return 'Name must be letters or characters';
+                    }
+                    return null;
+                  },
+                  onSaved: (String? value) {
+                    value ??= "";
+                  }),
+            ],
+          ),
+          actions: <Widget>[
+            FlatButton(
+              child: const Text("cancel"),
+              onPressed: () {
+                Navigator.of(context).pop();
+              },
+            ),
+            FlatButton(
+              child: const Text("ok"),
+              onPressed: () {
+                if (this._formKey.currentState!.validate()) {
+                  _formKey.currentState!.save(); // Save our form now.
+                  SaveFile(sequencenamecontroller.text);
+                }
+                Navigator.pop(context, sf);
+              },
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _sequenceCard(File f) {
+    final String name = p.basename(f.path);
+    final bool isCurrent = p.basename(current_sequence) == name;
+    final int? count = _patternCount(f);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+        child: Row(
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: AppColors.background,
+                border: Border.all(
+                    color: (isCurrent ? AppColors.orange : AppColors.cyan)
+                        .withValues(alpha: 0.7),
+                    width: 2),
+              ),
+              child: Icon(Icons.queue_music_rounded,
+                  size: 20,
+                  color: isCurrent ? AppColors.orange : AppColors.cyan),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: heading(size: 15.5, colour: AppColors.text)),
+                  const SizedBox(height: 2),
+                  Text(
+                    [
+                      if (count != null)
+                        count == 1 ? '1 pattern' : '$count patterns',
+                      if (isCurrent) 'Current sequence',
+                    ].join(' · '),
+                    style: TextStyle(
+                        color: isCurrent
+                            ? AppColors.orange
+                            : AppColors.subtitleText,
+                        fontSize: 12.5),
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              tooltip: 'Share',
+              icon: const Icon(Icons.share_rounded, color: AppColors.cyan),
+              onPressed: () => shareit(f),
+            ),
+            IconButton(
+              tooltip: 'Delete',
+              icon: const Icon(Icons.delete_outline_rounded,
+                  color: Color(0xFFFF6B6B)),
+              onPressed: () {
+                File def = new File(f.path);
+                def.deleteSync();
+                setState(() {});
+              },
+            ),
+            const SizedBox(width: 2),
+            RaisedButton(
+              child: const Text('Load'),
+              color: AppColors.orange,
+              textColor: AppColors.onAccent,
+              onPressed: () {
+                saveDataString(Constants.CURRENT_SEQUENCE, f.path);
+                current_sequence = f.readAsStringSync();
+                Navigator.pop(context, f.path);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-// Build a Form widget using the _formKey created above.
-
     if (_result == false) {
       // This is what we show while we're loading
-      return Container(
-        decoration: BoxDecoration(color: AppColors.background),
-        child: Center(
+      return Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: PagesAppBar(doleading: true, ptitle: 'Load / save sequences'),
+        body: Center(
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text(
-                '''Listing Sequences''',
-                style: TextStyle(
-                    fontSize: 14,
-                    fontStyle: FontStyle.normal,
-                    color: AppColors.text),
-              ),
-              Text(
-                '',
-                style: TextStyle(
-                    fontSize: 14,
-                    fontStyle: FontStyle.normal,
-                    color: AppColors.text),
-              ),
-              SpinKitFadingCircle(
-                color: AppColors.orange,
-                size: 50.0,
-              ),
+              SpinKitFadingCircle(color: AppColors.orange, size: 50.0),
+              const SizedBox(height: 14),
+              const Text('Loading sequences…',
+                  style: TextStyle(color: AppColors.subtitleText, fontSize: 14)),
             ],
           ),
         ),
       );
-    } else {
-      List<Row> rowlist = [];
-
-      listfiles();
-
-      seqlist.forEach((f) {
-        print("Seq files are");
-        print(f);
-        rowlist.add(new Row(
-            mainAxisSize: MainAxisSize.max,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 16.0),
-                child: Container(width: 120, child: Text(p.basename(f.path))),
-              ),
-              Padding(
-                  padding: const EdgeInsets.all(3.0),
-                  child: GestureDetector(
-                      onTap: () {
-                        File def = new File(f.path);
-                        def.deleteSync();
-                        setState(() {});
-                      },
-                      child: Container(
-                        child:
-                            //Image.file(patternlist[i], width:30)
-                            //Image.asset(entity.path,
-                            //  height: 40.0),
-                            //Image.asset('assets/images/gif/upload.gif'),
-                            FlatButton(
-                          child: Text('Load',
-                              style: TextStyle(color: AppColors.onAccent)),
-                          onPressed: () {
-                            saveDataString(Constants.CURRENT_SEQUENCE, f.path);
-                            current_sequence = f.readAsStringSync();
-
-                            ///  Navigator.of(context).pop();
-                            Navigator.pop(context, f.path);
-                          },
-                          color: AppColors.orange,
-                        ),
-                      ))),
-              Padding(
-                  padding: const EdgeInsets.all(3.0),
-                  child: GestureDetector(
-                      onTap: () {
-                        File def = new File(f.path);
-                        def.deleteSync();
-                        setState(() {});
-                      },
-                      child: Container(
-                        child:
-                            //Image.file(patternlist[i], width:30)
-                            //Image.asset(entity.path,
-                            //  height: 40.0),
-                            //Image.asset('assets/images/gif/upload.gif'),
-                            FlatButton(
-                          child: Text('Share',
-                              style: TextStyle(color: AppColors.onAccent)),
-                          onPressed: () {
-                            //  saveDataString(Constants.CURRENT_SEQUENCE,f.path);
-                            //  current_sequence=f.readAsStringSync();
-
-                            ///  Navigator.of(context).pop();
-                            //   Navigator.pop(context, f.path);
-                            shareit(f);
-                          },
-                          color: AppColors.orange,
-                        ),
-                      ))),
-              Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 16.0),
-                  child: GestureDetector(
-                      onTap: () {
-                        File def = new File(f.path);
-                        def.deleteSync();
-                        setState(() {});
-                      },
-                      child: Container(
-                        width: 40,
-                        child:
-                            //Image.file(patternlist[i], width:30)
-                            //Image.asset(entity.path,
-                            //  height: 40.0),
-                            //Image.asset('assets/images/gif/upload.gif'),
-                            Icon(
-                          Icons.delete,
-                          color: AppColors.orange,
-                        ),
-                      ))),
-            ]));
-      });
-
-      double height = MediaQuery.of(context).size.height;
-      var padding = MediaQuery.of(context).padding;
-      double height3 = height - padding.top - kToolbarHeight - 150;
-
-      return Scaffold(
-          appBar: AppBar(
-            title: const LogoTitle("Load / save sequences"),
-          ),
-          body: Center(
-            child: Container(
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: <Widget>[
-                    //  ButtonBar(children: <Widget>[
-                    Text("Sequences Available"),
-
-                    Container(
-                      decoration: BoxDecoration(
-                        border: Border.all(
-                          color: AppColors.border, // border colour
-                          width: 1.0,
-                        ),
-                      ),
-                      constraints: new BoxConstraints(
-                          maxHeight: height3,
-                          maxWidth: MediaQuery.of(context).size.width),
-                      child: SingleChildScrollView(
-                          child: Column(
-                        mainAxisAlignment: MainAxisAlignment.start,
-                        children: rowlist,
-                      )),
-                    ),
-                    Row(
-                        //  mainAxisSize: MainAxisSize.max,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: <Widget>[
-                          Padding(
-                            padding: const EdgeInsets.all(10.0),
-                            child: FlatButton(
-                              child: Text('Save',
-                                  style: TextStyle(color: AppColors.onAccent)),
-                              onPressed: () {
-                                print("SAve");
-
-                                SaveFile(p.basename(current_sequence));
-                                Navigator.of(context).pop();
-                              },
-                              color: AppColors.orange,
-                            ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.all(10.0),
-                            child: FlatButton(
-                              child: Text('Save As',
-                                  style: TextStyle(color: AppColors.onAccent)),
-                              onPressed: () {
-                                showDialog(
-                                  context: context,
-                                  builder: (BuildContext context) {
-                                    // return object of type Dialog
-                                    return AlertDialog(
-                                      title: Text("Save As"),
-                                      content: Text("Enter new sequence name."),
-                                      actions: <Widget>[
-                                        Column(
-                                          children: <Widget>[
-                                            SizedBox(
-                                              width: 200.0,
-                                              height: 50.0,
-                                              child: TextFormField(
-                                                  controller:
-                                                      sequencenamecontroller,
-                                                  validator: (value) {
- value ??= "";
-                                                    if (value.isEmpty) {
-                                                      return 'Please enter some text';
-                                                    }
-                                                    if (!alphanumericspace
-                                                        .hasMatch(value)) {
-                                                      return 'Name must be letters or characters';
-                                                    }
-                                                    return null;
-                                                  },
-                                                  onSaved: (String? value) {
- value ??= "";
-                                                    //this._dataP.hoop_name = value;
-                                                  }),
-                                            ),
-                                            // usually buttons at the bottom of the dialog
-                                            FlatButton(
-                                              child: Text("cancel"),
-                                              onPressed: () {
-                                                print("Pressed cancel");
-                                                Navigator.of(context).pop();
-                                                return false;
-                                              },
-                                            ),
-                                            FlatButton(
-                                              child: Text("ok"),
-                                              onPressed: () {
-                                                print("Pressed ok");
-
-                                                if (this
-                                                    ._formKey
-                                                    .currentState!
-                                                    .validate()) {
-                                                  _formKey.currentState!
-                                                      .save(); // Save our form now.
-                                                  SaveFile(
-                                                      sequencenamecontroller
-                                                          .text);
-                                                }
-                                                // Navigator.of(context).pop();
-                                                Navigator.pop(context, sf);
-
-                                                //  return true;
-                                              },
-                                            ),
-                                          ],
-                                        )
-                                      ],
-                                    );
-                                  },
-                                );
-                              },
-                              color: AppColors.orange,
-                            ),
-                          ),
-                        ]),
-
-                    Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 16.0),
-                        child: Text("Current Sequence Name      " +
-                            p.basename(current_sequence))),
-                  ],
-                ),
-              ),
-            ),
-          ));
     }
+
+    listfiles();
+    seqlist.sort((a, b) => p
+        .basename(a.path)
+        .toLowerCase()
+        .compareTo(p.basename(b.path).toLowerCase()));
+
+    return Scaffold(
+      appBar: PagesAppBar(doleading: true, ptitle: 'Load / save sequences'),
+      body: SafeArea(
+        child: Form(
+          key: _formKey,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(12, 14, 12, 28),
+            children: [
+              SectionCard(
+                title: 'Current sequence',
+                icon: Icons.queue_music_rounded,
+                subtitle: p.basename(current_sequence),
+                children: [
+                  Row(children: [
+                    Expanded(
+                      child: PrimaryButton(
+                        icon: Icons.save_rounded,
+                        label: 'Save',
+                        onPressed: () {
+                          SaveFile(p.basename(current_sequence));
+                          Navigator.of(context).pop();
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: SecondaryButton(
+                        icon: Icons.save_as_rounded,
+                        label: 'Save as',
+                        onPressed: _saveAs,
+                      ),
+                    ),
+                  ]),
+                ],
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 6, 4, 8),
+                child: Row(children: [
+                  const Expanded(
+                    child: Text('SAVED SEQUENCES',
+                        style: TextStyle(
+                            color: AppColors.mutedText,
+                            fontSize: 11.5,
+                            letterSpacing: 0.8,
+                            fontWeight: FontWeight.w500)),
+                  ),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: AppColors.cyanDim,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text('${seqlist.length}',
+                        style: const TextStyle(
+                            color: AppColors.cyan,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600)),
+                  ),
+                ]),
+              ),
+              if (seqlist.isEmpty)
+                const NoteBox(
+                    'No saved sequences yet. Use Save as to keep this one.',
+                    icon: Icons.queue_music_rounded)
+              else
+                for (final f in seqlist) _sequenceCard(f),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }

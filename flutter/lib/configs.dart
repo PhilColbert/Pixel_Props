@@ -838,6 +838,9 @@ class HoopParametersState extends State<HoopParameters> {
                       onSaved: (String? value) {
                         this._dataP.number_leds = value ?? "";
                       }),
+                  // Standard dragon: 26 LEDs per spoke (144/m). A future 2020-LED dragon will need its own count. // 2.7
+                  if (prop_type == 'd') // 2.7 only shown when Pixel Dragon is picked
+                    const HintText('Pixel Dragon: use 26, the LEDs on one spoke of a standard dragon.'), // 2.7
                 ],
               ),
               SectionCard(
@@ -1171,9 +1174,27 @@ class aboutHoopState extends State<aboutHoop> {
     }
   }
 
+  /// Sends 'h' + the default name (saved on the prop without a restart).
+  Future<void> _resetPropName() async {
+    final List<int> send = [0x68];
+    Constants.DEFAULT_PROP_NAME
+        .split('')
+        .forEach((ch) => send.add(ch.codeUnitAt(0)));
+    try {
+      await bleCharacteristic?.write(send);
+    } catch (e) {
+      print(e);
+    }
+    await Future.delayed(const Duration(milliseconds: 250));
+  }
+
   Future<bool> resetall() async {
     await Future.delayed(Duration(milliseconds: 250));
     //send.add('b'.toString().codeUnits[0]);
+
+    // Put the prop's name back to the default first, so the
+    // "Set up your prop" pop-up appears on the next connect.
+    await _resetPropName();
 
     bleCharacteristic?.write([105]);
 
@@ -1207,6 +1228,10 @@ class aboutHoopState extends State<aboutHoop> {
   Future<bool> resetallh() async {
     await Future.delayed(Duration(milliseconds: 250));
     //send.add('b'.toString().codeUnits[0]);
+
+    // Put the prop's name back to the default first, so the
+    // "Set up your prop" pop-up appears on the next connect.
+    await _resetPropName();
 
     bleCharacteristic?.write([105]);
 

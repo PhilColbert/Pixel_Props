@@ -27,11 +27,15 @@ import 'package:PixelProps/prop_finder.dart';
 import 'package:PixelProps/constants.dart' as Constants;
 import 'package:PixelProps/pattern_bmp.dart';
 import 'package:PixelProps/pixel_text.dart';
+import 'package:PixelProps/pattern_ideas.dart';
+import 'package:PixelProps/preview_cache.dart';
 
 const String _untitled = 'Untitled pattern';
 const int _maxNameLength = 20;
 const int _viewColumns = 38; // columns on screen at once
 const int _defaultColumns = 96;
+const int _dragonSize = 64; // 2.7 dragon images are always 64 x 64: 2 x (4 cm hub + 26 LEDs) at 144/m
+const int _dragonHubRadius = 6; // the hub in the middle has no LEDs: 4 cm at 144/m, about 6 pixels
 const Color _gridLines = Color(0xFF4A5568);
 const Color _danger = Color(0xFFFF6B6B);
 
@@ -160,6 +164,7 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
     super.initState();
     _loadProp();
   }
+  bool get _isDragon => Constants.prop_type == 'd'; // 2.7 dragon: fixed square images
 
   Future<void> _loadProp() async {
     // The prop sends its LED count when it connects; the app keeps it.
@@ -168,7 +173,11 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
     final kind = PropKind.byLetter[Constants.prop_type];
     if (!mounted) return;
     setState(() {
-      if (n != null && n > 0 && n <= 999) g = PixelGrid(n, _defaultColumns);
+      if (_isDragon) {                                                  // 2.7
+        g = PixelGrid(_dragonSize, _dragonSize);                        // 2.7 dragon: always the fixed square
+      } else if (n != null && n > 0 && n <= 999) {                      // 2.7 was: if (...) g = ...
+        g = PixelGrid(n, _defaultColumns);                              // 2.7
+      }                                                                 // 2.7
       propLabel = kind?.label ?? 'Prop';
     });
   }
@@ -391,6 +400,10 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
   }
 
   void _addColumn() {
+    if (_isDragon) {                                                    // 2.7
+      _snack('Dragon images are always $_dragonSize x $_dragonSize, so columns can\'t be added.'); // 2.7
+      return;                                                           // 2.7
+    }                                                                   // 2.7
     setState(() {
       _record();
       g = g.withColumns(g.cols + 1);
@@ -723,7 +736,7 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
     if (!mounted) return;
     final result = await Navigator.of(context).push<_NewImageResult>(
       MaterialPageRoute(
-          builder: (_) => NewImagePage(leds: g.leds, propLabel: propLabel)),
+          builder: (_) => NewImagePage(leds: g.leds, propLabel: propLabel, dragon: _isDragon)), // 2.7 dragon flag
     );
     if (result == null || !mounted) return;
     _playTimer?.cancel();
@@ -745,6 +758,10 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
   }
 
   Future<void> _resize() async {
+    if (_isDragon) {                                                    // 2.7
+      _snack('Dragon images are always $_dragonSize x $_dragonSize, so they can\'t be resized.'); // 2.7
+      return;                                                           // 2.7
+    }                                                                   // 2.7
     final ctl = TextEditingController(text: '${g.cols}');
     final n = await showDialog<int>(
       context: context,
@@ -889,6 +906,67 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
     _snack('Sharpened to $k colours. Undo puts the original back.');
   }
 
+  /// Clear dark pixels: pixels close to black become black (LED off), for a  // 2.7
+  /// cleaner image. You choose how dark counts as "close to black".            // 2.7
+  Future<void> _clearDark() async {                                            // 2.7
+    int limit = 40;                                                            // 2.7 brightest channel at or below this -> black
+    final go = await showDialog<bool>(                                         // 2.7
+      context: context,                                                        // 2.7
+      builder: (context) => StatefulBuilder(                                   // 2.7
+        builder: (context, setLocal) => AlertDialog(                           // 2.7
+          title: const Text('Reduce black noise'),                             // 2.7
+          content: Column(                                                     // 2.7
+            mainAxisSize: MainAxisSize.min,                                    // 2.7
+            crossAxisAlignment: CrossAxisAlignment.stretch,                    // 2.7
+            children: [                                                        // 2.7
+              const Text(                                                      // 2.7
+                  'Turns pixels that are nearly black into black (LED off), for a cleaner image. ' // 2.7
+                  'Other colours are not changed. Undo puts it back.'),        // 2.7
+              const SizedBox(height: 14),                                      // 2.7
+              const FieldLabel('How dark'),                                    // 2.7
+              Wrap(                                                            // 2.7
+                spacing: 6,                                                    // 2.7
+                children: [                                                    // 2.7
+                  for (final o in const [(20, 'A little'), (40, 'Medium'), (70, 'A lot')]) // 2.7
+                    choiceChip(                                                // 2.7
+                      label: o.$2,                                             // 2.7
+                      selected: limit == o.$1,                                 // 2.7
+                      onTap: () => setLocal(() => limit = o.$1),               // 2.7
+                    ),                                                         // 2.7
+                ],                                                             // 2.7
+              ),                                                               // 2.7
+              const SizedBox(height: 6),                                       // 2.7
+              const HintText('"A lot" also clears dim colours, not just near-black.'), // 2.7
+            ],                                                                 // 2.7
+          ),                                                                   // 2.7
+          actions: [                                                           // 2.7
+            TextButton(                                                        // 2.7
+                onPressed: () => Navigator.of(context).pop(false),             // 2.7
+                child: const Text('Cancel')),                                  // 2.7
+            TextButton(                                                        // 2.7
+                onPressed: () => Navigator.of(context).pop(true),              // 2.7
+                child: const Text('Clear')),                                   // 2.7
+          ],                                                                   // 2.7
+        ),                                                                     // 2.7
+      ),                                                                       // 2.7
+    );                                                                         // 2.7
+    if (go != true || !mounted) return;                                        // 2.7
+    final out = darkToBlack(g, limit);                                         // 2.7
+    int changed = 0;                                                           // 2.7
+    for (int i = 0; i < out.px.length; i++) {                                  // 2.7
+      if (out.px[i] != g.px[i]) changed++;                                     // 2.7
+    }                                                                          // 2.7
+    if (changed == 0) {                                                        // 2.7
+      _snack('Nothing to change: no pixels that dark.');                       // 2.7
+      return;                                                                  // 2.7
+    }                                                                          // 2.7
+    setState(() {                                                              // 2.7
+      _record();                                                               // 2.7
+      g = out;                                                                 // 2.7
+      _changed();                                                              // 2.7
+    });                                                                        // 2.7
+    _snack('$changed dark pixels cleared. Undo puts them back.');              // 2.7
+  }                                                                            // 2.7
   void _pickColour(int c) {
     setState(() {
       colour = c;
@@ -967,6 +1045,7 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
                   onSelected: (v) {
                     if (v == 'rename') _rename();
                     if (v == 'sharpen') _sharpen();
+                    if (v == 'cleardark') _clearDark(); // 2.7
                   },
                   itemBuilder: (context) => const [
                     PopupMenuItem(
@@ -985,6 +1064,14 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
                         Text('Sharpen colours'),
                       ]),
                     ),
+                    PopupMenuItem( // 2.7
+                      value: 'cleardark', // 2.7
+                      child: Row(children: [ // 2.7
+                        Icon(Icons.dark_mode_outlined, color: AppColors.orange, size: 20), // 2.7
+                        SizedBox(width: 12), // 2.7
+                        Text('Reduce black noise'), // 2.7
+                      ]), // 2.7
+                    ), // 2.7
                   ],
                 ),
               ],
@@ -1825,6 +1912,45 @@ class _MaskPainter extends CustomPainter {
 
 // ------------------------------------------------------- New image screen
 
+/// Dragon only. Asks how to fit a pattern that isn't the dragon size.          // 2.7
+/// true: fit the LEDs side and cut off the rest; false: stretch to fit;        // 2.7
+/// null: cancelled.                                                            // 2.7
+Future<bool?> askDragonFit(BuildContext context, String name, int w, int h) {  // 2.7
+  return showDialog<bool>(                                                      // 2.7
+    context: context,                                                           // 2.7
+    builder: (context) => AlertDialog(                                          // 2.7
+      title: const Text('Fit to the dragon'),                                   // 2.7
+      content: Text('"$name" is $w x $h. Dragon images are $_dragonSize x $_dragonSize. How should it fit?'), // 2.7
+      actions: [                                                                // 2.7
+        TextButton(                                                             // 2.7
+            onPressed: () => Navigator.of(context).pop(),                       // 2.7
+            child: const Text('Cancel')),                                       // 2.7
+        TextButton(                                                             // 2.7
+            onPressed: () => Navigator.of(context).pop(true),                   // 2.7
+            child: const Text('Fit height, cut the rest')),                     // 2.7
+        TextButton(                                                             // 2.7
+            onPressed: () => Navigator.of(context).pop(false),                  // 2.7
+            child: const Text('Stretch to fit')),                               // 2.7
+      ],                                                                        // 2.7
+    ),                                                                          // 2.7
+  );                                                                            // 2.7
+}                                                                               // 2.7
+/// Dragon only. The bytes to send for [pattern]: fitted to the dragon size the // 2.7
+/// way the user picks if it isn't already, then always sent as a 64 x 64       // 2.7
+/// 8-bit BMP (dragonBmp8). The file on the phone is not changed. null:         // 2.7
+/// cancelled or the file could not be read.                                    // 2.7
+Future<Uint8List?> dragonPatternBytes(BuildContext context, File pattern) async { // 2.7
+  final bytes = await pattern.readAsBytes();                                    // 2.7
+  final dims = await pictureSize(bytes);                                        // 2.7
+  if (dims == null) return bytes;                                               // 2.7 not a picture: send as it is
+  if (dims.$1 == _dragonSize && dims.$2 == _dragonSize) return dragonBmp8(bytes); // 2.7 already dragon size: 8-bit, pixels as they are (was: return bytes)
+  if (!context.mounted) return null;                                            // 2.7
+  final chop = await askDragonFit(context, pattern.path.split('/').last, dims.$1, dims.$2); // 2.7
+  if (chop == null) return null;                                                // 2.7
+  final g = await gridFromPatternFileDragon(bytes, _dragonSize, chop: chop);    // 2.7
+  if (g == null) return null;                                                   // 2.7
+  return dragonBmp8(encodePatternBmp(g));                                       // 2.7 8-bit (was: return encodePatternBmp(g))
+}                                                                               // 2.7
 class _NewImageResult {
   _NewImageResult(this.grid, this.fromFile);
   final PixelGrid grid;
@@ -1832,18 +1958,19 @@ class _NewImageResult {
 }
 
 class NewImagePage extends StatefulWidget {
-  const NewImagePage({super.key, required this.leds, required this.propLabel});
+  const NewImagePage({super.key, required this.leds, required this.propLabel, this.dragon = false}); // 2.7 dragon added
   final int leds;
   final String propLabel;
+  final bool dragon; // 2.7 dragon: size fixed, photos fitted whole into the square
 
   @override
   State<NewImagePage> createState() => _NewImagePageState();
 }
 
 class _NewImagePageState extends State<NewImagePage> {
-  late final TextEditingController _h = TextEditingController(text: '${widget.leds}');
-  final TextEditingController _w = TextEditingController(text: '$_defaultColumns');
-  int start = 0; // 0 blank, 1 take a photo, 2 photo or picture, 3 copy of a pattern
+  late final TextEditingController _h = TextEditingController(text: widget.dragon ? '$_dragonSize' : '${widget.leds}'); // 2.7 dragon: fixed
+  late final TextEditingController _w = TextEditingController(text: widget.dragon ? '$_dragonSize' : '$_defaultColumns'); // 2.7 dragon: fixed (was final, not late)
+  int start = 0; // 0 blank, 1 take a photo, 2 photo or picture, 3 copy of a pattern, 4 ideas
   bool busy = false;
 
   static const _starts = [
@@ -1851,6 +1978,7 @@ class _NewImagePageState extends State<NewImagePage> {
     ('Take a photo', 'Use the camera, then choose the size'),
     ('Photo or picture', 'From your phone, then choose the size'),
     ('Copy of a pattern', 'Any pattern on your phone, to change'),
+    ('Ideas', 'Made-up patterns from words, shapes and colours'),
   ];
 
   @override
@@ -1865,8 +1993,8 @@ class _NewImagePageState extends State<NewImagePage> {
   }
 
   Future<void> _create() async {
-    final h = int.tryParse(_h.text.trim());
-    final w = int.tryParse(_w.text.trim());
+    final h = widget.dragon ? _dragonSize : int.tryParse(_h.text.trim()); // 2.7 dragon: fixed size
+    final w = widget.dragon ? _dragonSize : int.tryParse(_w.text.trim()); // 2.7
     if (h == null || h < 1 || h > 999) {
       _error('Height must be between 1 and 999 LEDs.');
       return;
@@ -1892,13 +2020,32 @@ class _NewImagePageState extends State<NewImagePage> {
         final bytes = await picked.readAsBytes();
         if (!mounted) return;
         grid = await Navigator.of(context).push<PixelGrid>(MaterialPageRoute(
-            builder: (_) => _PhotoSizePage(bytes: bytes, leds: h)));
+            builder: (_) => _PhotoSizePage(bytes: bytes, leds: h, dragon: widget.dragon))); // 2.7 dragon flag
+        if (grid == null) return;
+      } else if (start == 4) {
+        // The app makes up a few patterns to choose from
+        grid = await Navigator.of(context).push<PixelGrid>(MaterialPageRoute(
+            builder: (_) => PatternIdeasPage(
+                leds: h, cols: w, dragon: widget.dragon, hubRadius: _dragonHubRadius)));
         if (grid == null) return;
       } else {
         final file = await Navigator.of(context).push<File>(
             MaterialPageRoute(builder: (_) => const _PatternPickerPage()));
         if (file == null) return;
+        if (widget.dragon) {                                            // 2.7 dragon: fitted into the square
+          final bytes = await file.readAsBytes();                       // 2.7
+          final dims = await pictureSize(bytes);                        // 2.7
+          bool chop = false;                                            // 2.7
+          if (dims != null && (dims.$1 != _dragonSize || dims.$2 != _dragonSize)) { // 2.7 not dragon size: ask
+            if (!mounted) return;                                       // 2.7
+            final c = await askDragonFit(context, file.path.split('/').last, dims.$1, dims.$2); // 2.7
+            if (c == null) return;                                      // 2.7 cancelled
+            chop = c;                                                   // 2.7
+          }                                                             // 2.7
+          grid = await gridFromPatternFileDragon(bytes, _dragonSize, chop: chop); // 2.7
+        } else {                                                        // 2.7
         grid = await gridFromPatternFile(await file.readAsBytes(), h);
+        }                                                               // 2.7
         if (grid == null) _error('Could not read that pattern.');
       }
       if (grid != null && mounted) {
@@ -1920,8 +2067,9 @@ class _NewImagePageState extends State<NewImagePage> {
         SectionCard(
           title: 'Size',
           icon: Icons.grid_on_rounded,
-          subtitle:
-              'Height is how many LEDs your prop has (${widget.propLabel}: ${widget.leds}). Each column is one step of the spin.',
+          subtitle: widget.dragon                                       // 2.7
+              ? 'Dragon images are always $_dragonSize x $_dragonSize, the whole spinning circle. The part of a photo you choose is stretched or shrunk to fit.' // 2.7
+              : 'Height is how many LEDs your prop has (${widget.propLabel}: ${widget.leds}). Each column is one step of the spin.', // 2.7 was the only text
           children: [
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1933,6 +2081,7 @@ class _NewImagePageState extends State<NewImagePage> {
                       const FieldLabel('Height (LEDs)'),
                       TextField(
                         controller: _h,
+                        readOnly: widget.dragon, // 2.7 dragon: can't be changed
                         keyboardType: TextInputType.number,
                         decoration: fieldDecoration(),
                       ),
@@ -1947,6 +2096,7 @@ class _NewImagePageState extends State<NewImagePage> {
                       const FieldLabel('Width (columns)'),
                       TextField(
                         controller: _w,
+                        readOnly: widget.dragon, // 2.7 dragon: can't be changed
                         keyboardType: TextInputType.number,
                         decoration: fieldDecoration(),
                       ),
@@ -1955,6 +2105,7 @@ class _NewImagePageState extends State<NewImagePage> {
                 ),
               ],
             ),
+            if (!widget.dragon) // 2.7 not true for the dragon
             const HintText('Wide images loop round in the editor. A copied pattern keeps its own width.'),
           ],
         ),
@@ -1972,7 +2123,9 @@ class _NewImagePageState extends State<NewImagePage> {
                   color: start == i ? AppColors.cyan : AppColors.mutedText,
                 ),
                 title: Text(_starts[i].$1),
-                subtitle: Text(_starts[i].$2),
+                subtitle: Text(widget.dragon && i > 0 && i < 4           // 2.7 (4 = ideas: same text)
+                    ? (i == 3 ? 'Any pattern on your phone, fitted into the square' : 'Choose the part, it is fitted into the square') // 2.7
+                    : _starts[i].$2),                                   // 2.7 was the only text
                 onTap: () => setState(() => start = i),
               ),
           ],
@@ -1991,8 +2144,15 @@ class _NewImagePageState extends State<NewImagePage> {
 // ------------------------------------------------- choosing a pattern to copy
 
 /// Every pattern folder on the phone, with a preview of each pattern.
+/// Opens the pattern picker (every pattern folder, with previews) and returns
+/// the pattern tapped, or null. Also used by the sequence editor.
+Future<File?> pickPatternFile(BuildContext context, {String title = 'Copy a pattern'}) =>
+    Navigator.of(context).push<File>(
+        MaterialPageRoute(builder: (_) => _PatternPickerPage(title: title)));
+
 class _PatternPickerPage extends StatefulWidget {
-  const _PatternPickerPage();
+  const _PatternPickerPage({this.title = 'Copy a pattern'});
+  final String title;
 
   @override
   State<_PatternPickerPage> createState() => _PatternPickerPageState();
@@ -2075,7 +2235,7 @@ class _PatternPickerPageState extends State<_PatternPickerPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: PagesAppBar(doleading: true, ptitle: 'Copy a pattern'),
+      appBar: PagesAppBar(doleading: true, ptitle: widget.title),
       body: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2138,7 +2298,7 @@ class _PatternPickerPageState extends State<_PatternPickerPage> {
                                       // (played first) ends up on the left
                                       child: RotatedBox(
                                         quarterTurns: 1,
-                                        child: Image.file(
+                                        child: PatternThumb(
                                           f,
                                           fit: BoxFit.contain,
                                           filterQuality: FilterQuality.none,
@@ -2175,9 +2335,10 @@ class _PatternPickerPageState extends State<_PatternPickerPage> {
 /// frame, or its corners), and how many columns wide it becomes. The height
 /// is the number of LEDs on the prop.
 class _PhotoSizePage extends StatefulWidget {
-  const _PhotoSizePage({required this.bytes, required this.leds});
+  const _PhotoSizePage({required this.bytes, required this.leds, this.dragon = false}); // 2.7 dragon added
   final Uint8List bytes;
   final int leds;
+  final bool dragon; // 2.7 dragon: always leds x leds, width can't be chosen
 
   @override
   State<_PhotoSizePage> createState() => _PhotoSizePageState();
@@ -2202,6 +2363,10 @@ class _PhotoSizePageState extends State<_PhotoSizePage> {
   @override
   void initState() {
     super.initState();
+    if (widget.dragon) {                                                // 2.7
+      cols = widget.leds;                                               // 2.7 square: as wide as it is high
+      followShape = false;                                              // 2.7 frame shape doesn't change the width
+    }                                                                   // 2.7
     _load();
   }
 
@@ -2211,9 +2376,82 @@ class _PhotoSizePageState extends State<_PhotoSizePage> {
     setState(() {
       pic = p;
       failed = p == null;
-      if (p != null) cols = _matching;
+      if (p != null && !widget.dragon) cols = _matching; // 2.7 dragon: width stays fixed
+      if (p != null && widget.dragon) _biggestCircle(); // dragon: circular frame
     });
     _update();
+  }
+
+  // --- Dragon: the frame is a circle (a square in the photo's pixels), which
+  // is moved by dragging inside it and resized by dragging its edge. It can
+  // go past the photo's edges, into a black border; that part comes out black.
+
+  /// Black border round the photo (photo pixels) the circle can go into.
+  double get _margin =>
+      widget.dragon && pic != null ? math.max(pic!.w, pic!.h) * 0.5 : 0.0;
+
+  double get _circleR => (cx1 - cx0) * pic!.w / 2;
+  Offset get _circleCentre =>
+      Offset((cx0 + cx1) / 2 * pic!.w, (cy0 + cy1) / 2 * pic!.h);
+
+  /// Sets the circle (photo pixels). It stays within the black border, and
+  /// its centre stays on the photo.
+  void _setCircle(Offset centre, double r) {
+    final p = pic!;
+    final double m = _margin;
+    final double maxR = math.min(p.w, p.h) / 2 + m;
+    final double minR = math.max(4.0, math.min(p.w, p.h) * _minCrop);
+    r = r.clamp(minR, maxR).toDouble();
+    final double fx = centre.dx
+        .clamp(math.max(r - m, 0.0), math.min(p.w + m - r, p.w.toDouble()))
+        .toDouble();
+    final double fy = centre.dy
+        .clamp(math.max(r - m, 0.0), math.min(p.h + m - r, p.h.toDouble()))
+        .toDouble();
+    cx0 = (fx - r) / p.w;
+    cx1 = (fx + r) / p.w;
+    cy0 = (fy - r) / p.h;
+    cy1 = (fy + r) / p.h;
+  }
+
+  /// The largest circle that fits, in the middle of the photo.
+  void _biggestCircle() {
+    final p = pic!;
+    _setCircle(Offset(p.w / 2, p.h / 2), math.min(p.w, p.h) / 2);
+  }
+
+  void _downCircle(PointerDownEvent e, Size box) {
+    final double m = _margin;
+    final double scale = box.width / (pic!.w + 2 * m);
+    final Offset c = (_circleCentre + Offset(m, m)) * scale;
+    final double r = _circleR * scale;
+    final double d = (e.localPosition - c).distance;
+    _CropDrag drag = _CropDrag.none;
+    if ((d - r).abs() < 28) {
+      drag = _CropDrag.bottomRight; // on the edge: resize
+    } else if (d < r) {
+      drag = _CropDrag.move;
+    }
+    if (drag == _CropDrag.none) return; // outside the circle: the page scrolls
+    _pointer = e.pointer;
+    setState(() {
+      _drag = drag;
+      _lockScroll = true;
+    });
+  }
+
+  void _moveCircle(PointerMoveEvent e, Size box) {
+    if (e.pointer != _pointer) return;
+    final double m = _margin;
+    final double scale = box.width / (pic!.w + 2 * m);
+    setState(() {
+      if (_drag == _CropDrag.move) {
+        _setCircle(_circleCentre + e.delta / scale, _circleR);
+      } else if (_drag == _CropDrag.bottomRight) {
+        final Offset c = _circleCentre;
+        _setCircle(c, (e.localPosition / scale - Offset(m, m) - c).distance);
+      }
+    });
   }
 
   /// Columns that keep the framed part's own shape
@@ -2230,7 +2468,8 @@ class _PhotoSizePageState extends State<_PhotoSizePage> {
     if (p == null) return;
     setState(() {
       if (followShape) cols = _matching;
-      preview = gridFromCrop(p, widget.leds, cols, cx0, cy0, cx1, cy1);
+      preview = gridFromCrop(p, widget.leds, cols, cx0, cy0, cx1, cy1,
+          blackOutside: widget.dragon); // dragon: beyond the photo is black
     });
   }
 
@@ -2244,6 +2483,10 @@ class _PhotoSizePageState extends State<_PhotoSizePage> {
 
   void _down(PointerDownEvent e, Size box) {
     if (_pointer != null) return;
+    if (widget.dragon) {
+      _downCircle(e, box);
+      return;
+    }
     final x = e.localPosition.dx, y = e.localPosition.dy;
     final l = cx0 * box.width, t = cy0 * box.height, r = cx1 * box.width, b = cy1 * box.height;
     bool near(double px, double py) => (Offset(px, py) - Offset(x, y)).distance < 32;
@@ -2268,6 +2511,10 @@ class _PhotoSizePageState extends State<_PhotoSizePage> {
   }
 
   void _move(PointerMoveEvent e, Size box) {
+    if (widget.dragon) {
+      _moveCircle(e, box);
+      return;
+    }
     if (e.pointer != _pointer) return;
     final dx = e.delta.dx / box.width, dy = e.delta.dy / box.height;
     setState(() {
@@ -2305,6 +2552,11 @@ class _PhotoSizePageState extends State<_PhotoSizePage> {
   }
 
   void _wholePhoto() {
+    if (widget.dragon) {
+      _biggestCircle();
+      _update();
+      return;
+    }
     cx0 = 0;
     cy0 = 0;
     cx1 = 1;
@@ -2315,13 +2567,17 @@ class _PhotoSizePageState extends State<_PhotoSizePage> {
   Widget _cropArea() {
     final p = pic!;
     return LayoutBuilder(builder: (context, box) {
-      // The whole photo, no taller than 340
-      double w = box.maxWidth, h = w * p.h / p.w;
+      // The whole photo (plus, for the dragon, a black border the circle can
+      // go into), no taller than 340
+      final double m = _margin;
+      final double sw = p.w + 2 * m, sh = p.h + 2 * m;
+      double w = box.maxWidth, h = w * sh / sw;
       if (h > 340) {
         h = 340;
-        w = h * p.w / p.h;
+        w = h * sw / sh;
       }
       final size = Size(w, h);
+      final double scale = w / sw;
       return Center(
         child: Listener(
           onPointerDown: (e) => _down(e, size),
@@ -2333,11 +2589,24 @@ class _PhotoSizePageState extends State<_PhotoSizePage> {
             height: h,
             child: Stack(
               children: [
-                Positioned.fill(
+                if (widget.dragon)
+                  const Positioned.fill(child: ColoredBox(color: Colors.black)),
+                Positioned(
+                  left: m * scale,
+                  top: m * scale,
+                  width: p.w * scale,
+                  height: p.h * scale,
                   child: Image.memory(widget.bytes, fit: BoxFit.fill, gaplessPlayback: true),
                 ),
                 Positioned.fill(
-                  child: CustomPaint(painter: _CropPainter(cx0, cy0, cx1, cy1)),
+                  child: CustomPaint(
+                      painter: widget.dragon
+                          ? _CircleCropPainter(
+                              (m + cx0 * p.w) / sw,
+                              (m + cy0 * p.h) / sh,
+                              (m + cx1 * p.w) / sw,
+                              (m + cy1 * p.h) / sh)
+                          : _CropPainter(cx0, cy0, cx1, cy1)),
                 ),
               ],
             ),
@@ -2362,8 +2631,9 @@ class _PhotoSizePageState extends State<_PhotoSizePage> {
             SectionCard(
               title: 'Choose the part to use',
               icon: Icons.crop_rounded,
-              subtitle:
-                  'Drag inside the frame to move it, or drag a corner to change its size. Only the part inside the frame is used.',
+              subtitle: widget.dragon
+                  ? 'Drag inside the circle to move it, or drag its edge to change its size. Only the part inside the circle is used.'
+                  : 'Drag inside the frame to move it, or drag a corner to change its size. Only the part inside the frame is used.',
               children: [
                 if (failed)
                   const Text('Could not read that photo.',
@@ -2385,7 +2655,7 @@ class _PhotoSizePageState extends State<_PhotoSizePage> {
                       TextButton.icon(
                         onPressed: _wholePhoto,
                         icon: const Icon(Icons.fullscreen_rounded, size: 18),
-                        label: const Text('Whole photo'),
+                        label: Text(widget.dragon ? 'Largest circle' : 'Whole photo'),
                       ),
                     ],
                   ),
@@ -2395,31 +2665,61 @@ class _PhotoSizePageState extends State<_PhotoSizePage> {
             SectionCard(
               title: 'How it will look',
               icon: Icons.photo_size_select_large_rounded,
-              subtitle:
-                  'As the editor shows it: LEDs top to bottom, the spin left to right.',
+              subtitle: widget.dragon                                   // 2.7
+                  ? 'The ${widget.leds} x ${widget.leds} square. The frame is stretched or shrunk to fill it.' // 2.7
+                  : 'As the editor shows it: LEDs top to bottom, the spin left to right.', // 2.7 was the only text
               children: [
-                Container(
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    color: Colors.black,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  child: g == null
-                      ? const SizedBox(height: 80)
-                      : LayoutBuilder(builder: (context, box) {
-                          // Square pixels, no taller than 220
-                          final cell = math.min(box.maxWidth / g.cols, 220 / g.leds);
+                // The black background is exactly the image's size (a circle
+                // for the dragon), so you see just what goes on the prop.
+                g == null
+                    ? const SizedBox(height: 80)
+                    : LayoutBuilder(builder: (context, box) {
+                        // Square pixels, no taller than 220
+                        final cell = math.min(box.maxWidth / g.cols, 220 / g.leds);
+                        final Widget image = CustomPaint(
+                          size: Size(cell * g.cols, cell * g.leds),
+                          painter: _PreviewPainter(g),
+                        );
+                        if (!widget.dragon) {
                           return Center(
-                            child: CustomPaint(
-                              size: Size(cell * g.cols, cell * g.leds),
-                              painter: _PreviewPainter(g),
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: Colors.black,
+                                border: Border.all(color: AppColors.border),
+                              ),
+                              child: image,
                             ),
                           );
-                        }),
-                ),
+                        }
+                        // Dragon: the spinning circle, with the hub (no LEDs)
+                        // blanked out
+                        final double hub = cell * _dragonHubRadius * 2;
+                        return Center(
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              Container(
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: AppColors.border),
+                                ),
+                                child: ClipOval(child: image),
+                              ),
+                              Container(
+                                width: hub,
+                                height: hub,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: Colors.black,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
               ],
             ),
+            if (!widget.dragon) // 2.7 dragon: size is fixed
             SectionCard(
               title: 'Size',
               icon: Icons.straighten_rounded,
@@ -2530,6 +2830,42 @@ class _CropPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _CropPainter old) =>
+      old.x0 != x0 || old.y0 != y0 || old.x1 != x1 || old.y1 != y1;
+}
+
+/// Dragon: a circular frame, with a handle on its right-hand edge.
+class _CircleCropPainter extends CustomPainter {
+  _CircleCropPainter(this.x0, this.y0, this.x1, this.y1);
+  final double x0, y0, x1, y1;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = Rect.fromLTRB(x0 * size.width, y0 * size.height, x1 * size.width, y1 * size.height);
+    canvas.drawPath(
+        Path()
+          ..fillType = PathFillType.evenOdd
+          ..addRect(Offset.zero & size)
+          ..addOval(r),
+        Paint()..color = Colors.black.withValues(alpha: 0.6));
+    canvas.drawOval(
+        r,
+        Paint()
+          ..color = Colors.white
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2);
+    final Offset h = r.centerRight;
+    canvas.drawCircle(h, 9, Paint()..color = AppColors.orange);
+    canvas.drawCircle(
+        h,
+        9,
+        Paint()
+          ..color = Colors.white
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2);
+  }
+
+  @override
+  bool shouldRepaint(covariant _CircleCropPainter old) =>
       old.x0 != x0 || old.y0 != y0 || old.x1 != x1 || old.y1 != y1;
 }
 

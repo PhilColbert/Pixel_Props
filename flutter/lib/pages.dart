@@ -8,6 +8,7 @@ import 'package:PixelProps/configs.dart';
 import 'package:PixelProps/sequences.dart';
 import 'package:PixelProps/player.dart';
 import 'package:PixelProps/image_editor.dart';
+import 'package:PixelProps/preview_cache.dart';
 import 'package:flutter_spinkit/flutter_spinkit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
@@ -64,6 +65,13 @@ class _PagesState extends State<Pages> {
   // Watching the Bluetooth link to the prop.
   StreamSubscription<BluetoothConnectionState>? _connSub;
   bool _propConnected = false;
+
+  // First-time setup: a prop whose name, LED count and type are all still
+  // the firmware's defaults hasn't been set up, so offer the Prop setup page
+  // once per connect. If any of them has been changed, carry on as normal.
+  bool _needsSetup = false; // name and LED count are both defaults
+  bool _setupOffered = false;
+  bool _defaultName = false;
   bool _disconnectDialogOpen = false;
   bool _reconnecting = false;
   late Directory list_dir;
@@ -82,9 +90,12 @@ class _PagesState extends State<Pages> {
   bool leds_on = true;
   var prop_power;
   bool no_pattern_directory = true;
+  List<String> _propListIncoming = []; // 2.7 pattern names arriving from the prop
+  int _propListExpected = -1; // 2.7 how many the prop said it would send
 
   String _timev = "10";
   String _bright = "5";
+  String _speedAll = "100%"; // "Speed" button: speed for every pattern
   //private
   late ScrollController _controller;
   double _rowlistposition = 0;
@@ -231,6 +242,8 @@ class _PagesState extends State<Pages> {
 
       if (vString.startsWith("{-h")) {
         saveDataString("hoop_name", vString.substring(3));
+        _defaultName =
+            vString.substring(3).trim() == Constants.DEFAULT_PROP_NAME;
       }
 
       if (vString.startsWith("{-b")) {
@@ -245,6 +258,8 @@ class _PagesState extends State<Pages> {
 
       if (vString.startsWith("{-n")) {
         saveDataString("number_leds", vString.substring(3));
+        _needsSetup = _defaultName &&
+            vString.substring(3).trim() == Constants.DEFAULT_NUMBER_LEDS;
       }
 
       if (vString.startsWith("{-v")) {
@@ -330,6 +345,16 @@ class _PagesState extends State<Pages> {
               content: Text("The prop is full ($limit patterns) - that pattern was not saved. Delete some and try again."))); // 2.7
         } // 2.7
       } // 2.7
+      if (vString.startsWith("{-l")) { // 2.7 the prop's real pattern list starts
+        _propListExpected = int.tryParse(vString.substring(3).trim()) ?? -1; // 2.7
+        _propListIncoming = []; // 2.7
+      } // 2.7
+      if (vString.startsWith("{-w")) { // 2.7 some names, each starting with /
+        _propListIncoming.addAll(vString.substring(3).split("/").where((s) => s.isNotEmpty)); // 2.7
+      } // 2.7
+      if (vString.startsWith("{-e")) { // 2.7 list finished
+        _usePropList(int.tryParse(vString.substring(3).trim()) ?? -1); // 2.7
+      } // 2.7
       if (vString.startsWith("{-i")) {
         chipid = vString.substring(3);
         saveDataString("chipid", vString.substring(3));
@@ -377,6 +402,15 @@ class _PagesState extends State<Pages> {
 
         // no_pattern_directory=false;
       }
+      // Prop type comes after the name, LED count and pattern list, so all
+      // the setup details have been saved by now.
+      if (vString.startsWith("{-t") &&
+          _needsSetup &&
+          vString.substring(3).trim() == Constants.DEFAULT_PROP_TYPE &&
+          !_setupOffered) {
+        _setupOffered = true;
+        Future.delayed(const Duration(milliseconds: 600), _offerFirstSetup);
+      }
       if (vString.startsWith("{-a")) {
         Constants.multipropname = vString.substring(3);
         saveDataString("multipropname", vString.substring(3));
@@ -423,6 +457,8 @@ class _PagesState extends State<Pages> {
       List contents = list_dir.listSync();
       for (var fileOrDir in contents) {
         if (fileOrDir is File) {
+          if (currentPatternDirectory == Constants.PATTERNS_ON_HOOP && // 2.7 only what is on the prop
+              !patterns_on_hoop.contains(p.basename(fileOrDir.path).split(".").first)) continue; // 2.7
           //     print ("is a file");
           //     print(fileOrDir);
           patternlist.add(fileOrDir);
@@ -944,6 +980,52 @@ dbval='5';
     return "boot";
   }
 
+  // 2.7 The prop sent its real pattern list: use it instead of the app's own record.
+  // 2.7 If any part went missing on the way, the old list is kept.
+  Future<void> _usePropList(int sent) async { // 2.7
+    final names = List<String>.from(_propListIncoming); // 2.7
+    final expected = _propListExpected; // 2.7
+    _propListExpected = -1; // 2.7
+    if (sent < 0 || names.length != sent || sent != expected) { // 2.7
+      print("Prop pattern list incomplete: got ${names.length}, prop sent $sent of $expected - keeping the old list"); // 2.7
+      return; // 2.7
+    } // 2.7
+    print("Prop pattern list: ${names.length} patterns"); // 2.7
+    patterns_on_hoop = names; // 2.7
+    Constants.propPatternCount = names.length; // 2.7
+    if (chipid.isNotEmpty) { // 2.7
+      await saveStringList(chipid, names); // 2.7 same key the app loads when it connects
+      await _copyMissingPropPatterns(names); // 2.7
+    } // 2.7
+    if (mounted) setState(() {}); // 2.7
+  } // 2.7
+  // 2.7 Patterns on the prop that this phone has no copy of in the prop's folder
+  // 2.7 (for example sent from another phone): if the same name is anywhere in the
+  // 2.7 phone's pattern folders, copy it in so it shows on the Patterns on Prop page.
+  Future<void> _copyMissingPropPatterns(List<String> names) async { // 2.7
+    try { // 2.7
+      final docs = (await getApplicationDocumentsDirectory()).path; // 2.7
+      final propDir = Directory(docs + "/" + chipid); // 2.7 same folder as chipid_patterns_directory
+      if (!propDir.existsSync()) propDir.createSync(); // 2.7
+      final have = <String>{}; // 2.7
+      for (final f in propDir.listSync()) { // 2.7
+        if (f is File) have.add(p.basename(f.path).split(".").first); // 2.7
+      } // 2.7
+      final missing = names.where((n) => !have.contains(n)).toSet(); // 2.7
+      if (missing.isEmpty) return; // 2.7
+      final lib = Directory(docs + "/" + Constants.PATTERN_DIRECTORY); // 2.7
+      if (!lib.existsSync()) return; // 2.7
+      for (final f in lib.listSync(recursive: true)) { // 2.7
+        if (missing.isEmpty) break; // 2.7
+        if (f is! File) continue; // 2.7
+        final n = p.basename(f.path).split(".").first; // 2.7
+        if (missing.remove(n)) f.copySync(propDir.path + "/" + p.basename(f.path)); // 2.7
+      } // 2.7
+      if (missing.isNotEmpty) print("No phone copy of: $missing"); // 2.7
+    } catch (e) { // 2.7
+      print("Copying prop patterns failed: $e"); // 2.7
+    } // 2.7
+  } // 2.7
   Future<bool> delete_pattern(File pattern) async {
     String filename = pattern.path;
     print("Deleting $filename");
@@ -1022,6 +1104,11 @@ dbval='5';
   }
 
   Future<bool> upload_pattern(File pattern) async {
+    Uint8List? dragonBytes; // 2.7 dragon: the pattern fitted to the dragon size
+    if (Constants.prop_type == 'd') { // 2.7
+      dragonBytes = await dragonPatternBytes(context, pattern); // 2.7 asks how to fit if it isn't dragon size
+      if (dragonBytes == null) return false; // 2.7 cancelled or unreadable: nothing sent
+    } // 2.7
     ProgressDialog pr;
     //  pr = new ProgressDialog(context);
     pr = new ProgressDialog(context,
@@ -1084,6 +1171,7 @@ dbval='5';
             color: AppColors.text, fontSize: 13.0, fontWeight: FontWeight.w600),
       );
     });
+    if (dragonBytes != null) bytes = dragonBytes; // 2.7 dragon: send the fitted version
     print("file size is");
     print(bytes.length);
 
@@ -1555,9 +1643,11 @@ dbval='5';
     files_list_downloaded =
         await loadStringList(Constants.files_list_downloaded);
 
+    final List<String> notFound = [];
     for (int pattern = 0; pattern < patterns_to_up.length; pattern++) {
       print("looking for ");
       print(patterns_to_up.elementAt(pattern));
+      bool uploaded = false;
 
       for (int i = 0; i < files_list_downloaded.length; i++) {
         //  print (p.basename(files_list_downloaded.elementAt(i)));
@@ -1577,11 +1667,67 @@ dbval='5';
 
           await Future.delayed(Duration(milliseconds: 500));
           await upload_pattern(toUpload);
+          uploaded = true;
 
           break;
         }
       }
+
+      // Not a downloaded pattern (e.g. one from My Patterns or the image
+      // editor): use the file the sequence row points at.
+      if (!uploaded) {
+        final File? own = await _sequencePatternFile(patterns_to_up.elementAt(pattern));
+        if (own != null) {
+          print("uploading " + own.path);
+          await Future.delayed(Duration(milliseconds: 500));
+          await upload_pattern(own);
+        } else {
+          notFound.add(patterns_to_up.elementAt(pattern).toString());
+        }
+      }
     }
+
+    if (notFound.isNotEmpty && mounted) {
+      await showDialog(
+        context: context,
+        builder: (BuildContext context) => AlertDialog(
+          title: const Text("Patterns not found"),
+          content: Text(
+              "These patterns couldn't be found on your phone, so they weren't sent to the prop:\n\n" +
+                  notFound.join("\n")),
+          actions: <Widget>[
+            FlatButton(
+              child: const Text("ok"),
+              onPressed: () => Navigator.of(context).pop(),
+            ),
+          ],
+        ),
+      );
+    }
+  }
+
+  /// The pattern file for the sequence row named [name]: its path is
+  /// relative to the patterns folder (or, for patterns on the prop, to the
+  /// app's documents folder). Falls back to searching the patterns folder.
+  Future<File?> _sequencePatternFile(String name) async {
+    final directory = await getApplicationDocumentsDirectory();
+    final String patternsDir =
+        directory.path + "/" + Constants.PATTERN_DIRECTORY;
+    for (final row in sequence) {
+      if (row[0].toString() != name) continue;
+      final String rel = row[1].toString();
+      for (final String path in [patternsDir + "/" + rel, directory.path + "/" + rel]) {
+        final f = File(path);
+        if (f.existsSync()) return f;
+      }
+    }
+    final dir = Directory(patternsDir);
+    if (dir.existsSync()) {
+      for (final e in dir.listSync(recursive: true)) {
+        if (e is File && p.basename(e.path) == name + ".bmp") return e;
+      }
+    }
+    return null;
   }
 
   Future<bool> upload_file(File uploadfile) async {
@@ -1983,6 +2129,38 @@ dbval='5';
     });
   }
 
+  /// Pop-up for a prop that hasn't been set up yet (still named "my Prop").
+  void _offerFirstSetup() {
+    if (!mounted) return;
+    showDialog(
+      context: context,
+      builder: (BuildContext dialogContext) {
+        return AlertDialog(
+          title: const Text('Set up your prop'),
+          content: const Text(
+              "This prop hasn't been set up yet. Give it a name, and choose "
+              'the prop type and number of LEDs.'),
+          actions: [
+            FlatButton(
+              child: const Text('Later'),
+              onPressed: () => Navigator.of(dialogContext).pop(),
+            ),
+            RaisedButton(
+              child: const Text('Set up now'),
+              color: AppColors.orange,
+              textColor: AppColors.onAccent,
+              onPressed: () {
+                Navigator.of(dialogContext).pop();
+                Navigator.of(context).push(MaterialPageRoute(
+                    builder: (context) => HoopParameters(bleCharacteristic)));
+              },
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   void _showDisconnectedDialog() {
     if (_disconnectDialogOpen || !mounted) return;
     _disconnectDialogOpen = true;
@@ -2046,6 +2224,18 @@ dbval='5';
       messenger.hideCurrentSnackBar();
       messenger.showSnackBar(
           const SnackBar(content: Text("Prop reconnected")));
+
+      // Ask for the prop's details again (as on first connect), so a prop
+      // that was just reset, and so is back to "my Prop", gets the
+      // "Set up your prop" pop-up.
+      _needsSetup = false;
+      _defaultName = false;
+      _setupOffered = false;
+      try {
+        await bleCharacteristic?.write([0x71, 0x70]); // 'qp' = send prop details
+      } catch (e) {
+        print("Couldn't ask for prop details: $e");
+      }
     } catch (e) {
       print("Reconnect failed: $e");
       if (!mounted) return;
@@ -2514,7 +2704,7 @@ dbval='5';
                                       width: 120,
                                       height: 50,
                                       child:
-                                          Image.file(patternlist[i], width: 30)
+                                          PatternThumb(patternlist[i], width: 30)
                                       //Image.asset(entity.path,
                                       //  height: 40.0),
                                       )),
@@ -2674,7 +2864,7 @@ dbval='5';
                                 Container(
                                     width: 120,
                                     height: 50,
-                                    child: Image.file(patternlist[i], width: 30)
+                                    child: PatternThumb(patternlist[i], width: 30)
                                     //Image.asset(entity.path,
                                     //  height: 40.0),
                                     )
@@ -2867,7 +3057,7 @@ dbval='5';
                                     child: Container(
                                         width: 120,
                                         height: 50,
-                                        child: Image.file(patternlist[i],
+                                        child: PatternThumb(patternlist[i],
                                             width: 30)
                                         //Image.asset(entity.path,
                                         //  height: 40.0),
@@ -3584,7 +3774,7 @@ dbval='5';
                             height: 32,
                             child: ClipRRect(
                               borderRadius: BorderRadius.circular(4),
-                              child: Image.file(
+                              child: PatternThumb(
                                   File(myApplicationDocumentsDirectory +
                                       "/" +
                                       Constants.PATTERN_DIRECTORY +
@@ -3790,6 +3980,175 @@ dbval='5';
                                           },
                                         );
                                       };
+
+                    // Sets the speed of every pattern in the sequence, like Bright
+                    final Function speedAction = () {
+                                        showDialog<void>(
+                                          context: context,
+                                          builder: (BuildContext context) {
+                                            return AlertDialog(
+                                              title: const Text("Set All Speeds"),
+                                              content: StatefulBuilder(
+                                                builder: (BuildContext context,
+                                                    StateSetter setState) {
+                                                  return Column(
+                                                      mainAxisSize:
+                                                          MainAxisSize.min,
+                                                      children: [
+                                                        DropdownButton<String>(
+                                                          isDense: true,
+                                                          isExpanded: true,
+                                                          value: _speedAll,
+                                                          items: [
+                                                            DropdownMenuItem<String>(
+                                                              child: Text('1%'),
+                                                              value: '1%',
+                                                            ),
+                                                            DropdownMenuItem<String>(
+                                                              child: Text('5%'),
+                                                              value: '5%',
+                                                            ),
+                                                            DropdownMenuItem<String>(
+                                                              child: Text('10%'),
+                                                              value: '10%',
+                                                            ),
+                                                            DropdownMenuItem<String>(
+                                                              child: Text('15%'),
+                                                              value: '15%',
+                                                            ),
+                                                            DropdownMenuItem<String>(
+                                                              child: Text('20%'),
+                                                              value: '20%',
+                                                            ),
+                                                            DropdownMenuItem<String>(
+                                                              child: Text('25%'),
+                                                              value: '25%',
+                                                            ),
+                                                            DropdownMenuItem<String>(
+                                                              child: Text('30%'),
+                                                              value: '30%',
+                                                            ),
+                                                            DropdownMenuItem<String>(
+                                                              child: Text('35%'),
+                                                              value: '35%',
+                                                            ),
+                                                            DropdownMenuItem<String>(
+                                                              child: Text('40%'),
+                                                              value: '40%',
+                                                            ),
+                                                            DropdownMenuItem<String>(
+                                                              child: Text('45%'),
+                                                              value: '45%',
+                                                            ),
+                                                            DropdownMenuItem<String>(
+                                                              child: Text('50%'),
+                                                              value: '50%',
+                                                            ),
+                                                            DropdownMenuItem<String>(
+                                                              child: Text('55%'),
+                                                              value: '55%',
+                                                            ),
+                                                            DropdownMenuItem<String>(
+                                                              child: Text('60%'),
+                                                              value: '60%',
+                                                            ),
+                                                            DropdownMenuItem<String>(
+                                                              child: Text('65%'),
+                                                              value: '65%',
+                                                            ),
+                                                            DropdownMenuItem<String>(
+                                                              child: Text('70%'),
+                                                              value: '70%',
+                                                            ),
+                                                            DropdownMenuItem<String>(
+                                                              child: Text('75%'),
+                                                              value: '75%',
+                                                            ),
+                                                            DropdownMenuItem<String>(
+                                                              child: Text('80%'),
+                                                              value: '80%',
+                                                            ),
+                                                            DropdownMenuItem<String>(
+                                                              child: Text('85%'),
+                                                              value: '85%',
+                                                            ),
+                                                            DropdownMenuItem<String>(
+                                                              child: Text('90%'),
+                                                              value: '90%',
+                                                            ),
+                                                            DropdownMenuItem<String>(
+                                                              child: Text('95%'),
+                                                              value: '95%',
+                                                            ),
+                                                            DropdownMenuItem<String>(
+                                                              child: Text('100%'),
+                                                              value: '100%',
+                                                            ),
+                                                          ],
+                                                          onChanged:
+                                                              (String? value) {
+                                                            setState(() {
+                                                              _speedAll =
+                                                                  value ?? _speedAll;
+                                                            });
+                                                          },
+                                                        )
+                                                      ]);
+                                                },
+                                              ),
+                                              actions: <Widget>[
+                                                FlatButton(
+                                                  child: const Text("cancel"),
+                                                  onPressed: () {
+                                                    Navigator.of(context).pop();
+                                                  },
+                                                ),
+                                                FlatButton(
+                                                  child: const Text("Set all"),
+                                                  onPressed: () {
+                                                    for (int f = 0;
+                                                        f < sequence.length;
+                                                        f++) {
+                                                      sequence.elementAt(f)[4] =
+                                                          _speedAll;
+                                                    }
+                                                    Constants.sequence_changed = true;
+                                                    Navigator.of(context).pop();
+                                                    setState(() {});
+                                                    return false;
+                                                  },
+                                                ),
+                                              ],
+                                            );
+                                          },
+                                        );
+                                      };
+
+                    // Pick a pattern from any folder (with previews) and add it
+                    // to the end of the sequence
+                    final Function addPatternAction = () async {
+                      final File? f =
+                          await pickPatternFile(context, title: 'Add a pattern');
+                      if (f == null || !mounted) return;
+                      final docs = await getApplicationDocumentsDirectory();
+                      final String patternsBase =
+                          docs.path + "/" + Constants.PATTERN_DIRECTORY + "/";
+                      final String docsBase = docs.path + "/";
+                      // Same path form as adding from the Patterns tab
+                      final String rel = f.path.startsWith(patternsBase)
+                          ? f.path.substring(patternsBase.length)
+                          : (f.path.startsWith(docsBase)
+                              ? f.path.substring(docsBase.length)
+                              : p.basename(f.path));
+                      final String name = p.basenameWithoutExtension(f.path);
+                      sequence.add(
+                          [name, rel, "10", "5", Constants.defaultspeed]);
+                      Constants.sequence_changed = true;
+                      if (!mounted) return;
+                      setState(() {});
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                          content: Text('Added "$name" to the sequence')));
+                    };
 
                     final Function brightnessAction = () {
                                         showDialog<void>(
@@ -4234,11 +4593,23 @@ dbval='5';
                                         ),
                                       ]),
                                       const SizedBox(height: 14),
-                                      PrimaryButton(
-                                        icon: Icons.play_arrow_rounded,
-                                        label: 'Run on prop',
-                                        onPressed: () => runAction(),
-                                      ),
+                                      Row(children: [
+                                        Expanded(
+                                          child: PrimaryButton(
+                                            icon: Icons.play_arrow_rounded,
+                                            label: 'Run on prop',
+                                            onPressed: () => runAction(),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: SecondaryButton(
+                                            icon: Icons.playlist_add_rounded,
+                                            label: 'Add pattern',
+                                            onPressed: () => addPatternAction(),
+                                          ),
+                                        ),
+                                      ]),
                                       const SizedBox(height: 10),
                                       Row(children: [
                                         _seqAction(Icons.add_rounded, 'New',
@@ -4255,6 +4626,8 @@ dbval='5';
                                             Icons.brightness_6_outlined,
                                             'Bright',
                                             () => brightnessAction()),
+                                        _seqAction(Icons.speed_rounded,
+                                            'Speed', () => speedAction()),
                                       ]),
                                     ],
                                   ),

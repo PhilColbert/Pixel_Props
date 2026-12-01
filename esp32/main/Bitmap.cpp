@@ -205,8 +205,12 @@ void Bitmap::displayRow(File &source, uint8_t tick) {
  // Serial.println("Bitmap::displayRow:File");
   if (dragon) {                                            // 2.7
     if (!loaded) {                                         // 2.7
-      if (load(source) != BMP_OK) { return; };             // 2.7
-      dragonLoadFile(source);                              // 2.7
+      BMP_Status st = load(source);                        // 2.7 status kept for the diagnostics
+      if (st == BMP_OK) dragonLoadFile(source);            // 2.7
+#ifdef DRAGON_DIAG                                         // 2.7
+      if (!dragon_diag_said) { dragonDiag(source, st); dragon_diag_said = true; } // 2.7 once per pattern
+#endif                                                     // 2.7
+      if (st != BMP_OK) { return; };                       // 2.7
     }                                                      // 2.7
     dragonDraw(dragon_img);                                // 2.7
     return;                                                // 2.7
@@ -227,7 +231,7 @@ void Bitmap::displayRow(const uint8_t *pgm_addr, uint8_t tick) {
       if (load(pgm_addr) != BMP_OK) { return; };           // 2.7
     }                                                      // 2.7
 #ifdef DRAGON_DEBUG                                                              // 2.7
-    if (!dragon_quiet && !dragon_dbg_builtin_said) {                             // 2.7 once per pattern
+    if (!dragon_dbg_builtin_said) {                                              // 2.7 once per pattern (speed test check removed)
       Serial.printf("Dragon: built-in image %d x %d, %d-bit\n", width, height, bpp); // 2.7
       dragon_dbg_builtin_said = true;                                            // 2.7
     }                                                                            // 2.7
@@ -379,7 +383,52 @@ void Bitmap::dragonFree()                                                       
 {                                                                                // 2.7
   if (dragon_img != nullptr) { free(dragon_img); dragon_img = nullptr; }         // 2.7
   dragon_dbg_builtin_said = false;                                               // 2.7 next pattern may print again
+  dragon_diag_said = false;                                                      // 2.7 next pattern prints its diagnostics
 }                                                                                // 2.7
+#ifdef DRAGON_DIAG                                                               // 2.7
+// Printed once when an uploaded image starts in dragon mode. Ends with a        // 2.7
+// RESULT line saying whether it should show, and if not, why.                   // 2.7
+void Bitmap::dragonDiag(File &source, BMP_Status st)                             // 2.7
+{                                                                                // 2.7
+  static const char *why[] = { "OK", "not a BMP file (no 'BM' at start)",       // 2.7
+    "unusual BMP header (not v2/v3)", "32-bit colour, not supported",           // 2.7
+    "compressed (RLE) BMP, not supported", "unsupported colour format",         // 2.7
+    "crop outside image" };                                                      // 2.7
+  uint32_t len = source.size();                                                  // 2.7
+  Serial.println("Dragon diag: ------------------------------------------");     // 2.7
+  Serial.printf("Dragon diag: file %s, %u bytes\n", source.name(), (unsigned)len); // 2.7
+  Serial.printf("Dragon diag: header %s\n", (st <= 6) ? why[st] : "unknown error"); // 2.7
+  if (st != BMP_INVALID_FORMAT && st != BMP_UNSUPPORTED_HEADER) {               // 2.7 size and depth were read
+    Serial.printf("Dragon diag: %u x %u, %u-bit, compression %u%s\n", width, height, bpp, compression, // 2.7
+                  (width == height) ? ", square" : ", NOT square (only the centre square is used)"); // 2.7
+    if (height > 4000) Serial.println("Dragon diag: height looks wrong - probably a top-down BMP, not supported"); // 2.7
+  }                                                                              // 2.7
+  uint32_t need = 0;                                                             // 2.7
+  if (st == BMP_OK) {                                                            // 2.7
+    need = data_offs + (uint32_t)row_bytes * height;                             // 2.7 bytes the pixels need
+    Serial.printf("Dragon diag: pixel data starts at %u, %u bytes a row, needs %u bytes, file has %u\n", // 2.7
+                  (unsigned)data_offs, (unsigned)row_bytes, (unsigned)need, (unsigned)len); // 2.7
+  }                                                                              // 2.7
+  Serial.printf("Dragon diag: memory free %u, largest block %u, image limit %u\n", // 2.7
+                (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap(), (unsigned)DRAGON_MAX_FILE); // 2.7
+  if (st == BMP_OK)                                                              // 2.7
+    Serial.printf("Dragon diag: copy into memory %s\n", dragon_img ? "OK" : "FAILED"); // 2.7
+
+  // verdict                                                                     // 2.7
+  if (st != BMP_OK)                                                              // 2.7
+    Serial.printf("Dragon diag: RESULT NOT SHOWN - %s (spokes are not updated)\n", (st <= 6) ? why[st] : "unknown error"); // 2.7
+  else if (dragon_img == nullptr) {                                              // 2.7
+    if (len == 0)                                    Serial.println("Dragon diag: RESULT BLACK - file is empty (upload failed?)"); // 2.7
+    else if (len > DRAGON_MAX_FILE)                  Serial.printf("Dragon diag: RESULT BLACK - file is %u bytes, over the %u limit\n", (unsigned)len, (unsigned)DRAGON_MAX_FILE); // 2.7
+    else if (ESP.getMaxAllocHeap() < len)            Serial.println("Dragon diag: RESULT BLACK - not enough free memory in one block"); // 2.7
+    else                                             Serial.println("Dragon diag: RESULT BLACK - reading the file failed"); // 2.7
+  }                                                                              // 2.7
+  else if (bpp == 16)                                Serial.println("Dragon diag: RESULT BLACK - 16-bit colour is not supported in dragon mode"); // 2.7
+  else if (need > len)                               Serial.printf("Dragon diag: RESULT FAULTY - file is %u bytes short (upload incomplete?)\n", (unsigned)(need - len)); // 2.7
+  else                                               Serial.println("Dragon diag: RESULT SHOULD SHOW"); // 2.7
+  Serial.println("Dragon diag: ------------------------------------------");     // 2.7
+}                                                                                // 2.7
+#endif                                                                           // 2.7
 
 // Copies the whole uploaded image into memory, so frames never wait on the file. // 2.7
 void Bitmap::dragonLoadFile(File &source)                                        // 2.7
@@ -462,7 +511,6 @@ void Bitmap::dragonDraw(const uint8_t *img)                                     
     }                                                                            // 2.7
   }                                                                              // 2.7
 #ifdef DRAGON_DEBUG                                                              // 2.7
-  if (dragon_quiet) return;                                                      // 2.7 speed test running
   dragon_dbg_frames++;                                                           // 2.7
   dragon_dbg_draw_us += micros() - now;                                          // 2.7 time spent drawing this frame
   uint32_t ms = millis();                                                        // 2.7
@@ -485,63 +533,5 @@ void Bitmap::dragonDraw(const uint8_t *img)                                     
     dragon_dbg_frames = 0;                                                       // 2.7
   }                                                                              // 2.7
   dragon_dbg_end_us = micros();                                                  // 2.7 after printing, so printing is not counted
-#endif                                                                           // 2.7
-}                                                                                // 2.7
-
-// Speed test: builds a 71 x 71 8-bit rainbow image in memory (no file), then times  // 2.7
-// drawing + sending, drawing only, and sending only, and prints the results.         // 2.7
-static void put16(uint8_t *p, uint16_t v) { p[0] = v; p[1] = v >> 8; }          // 2.7
-static void put32(uint8_t *p, uint32_t v) { put16(p, v); put16(p + 2, v >> 16); } // 2.7
-
-void Bitmap::dragonSpeedTest()                                                   // 2.7
-{                                                                                // 2.7
-#ifdef DRAGON_SPEED_TEST                                                         // 2.7
-  if (!dragon) return;                                                           // 2.7
-  const int W = 71, H = 71, RB = 72;                                             // 2.7 rows padded to 4 bytes
-  const uint32_t off = 54 + 256 * 4, len = off + RB * H;                         // 2.7
-  uint8_t *b = (uint8_t *)calloc(len, 1);                                        // 2.7
-  if (b == nullptr) { Serial.println("Dragon speed test: no memory"); return; }  // 2.7
-  b[0] = 'B'; b[1] = 'M'; put32(b + 2, len); put32(b + 10, off);                 // 2.7 file header
-  put32(b + 14, 40); put32(b + 18, W); put32(b + 22, H); put16(b + 26, 1);       // 2.7 info header
-  put16(b + 28, 8); put32(b + 30, 0); put32(b + 34, RB * H); put32(b + 46, 256); // 2.7 8-bit, no compression
-  for (int i = 0; i < 256; i++) {                                                // 2.7 rainbow palette
-    CRGB c = CHSV(i, 255, 255);                                                  // 2.7
-    b[54 + i * 4] = c.b; b[55 + i * 4] = c.g; b[56 + i * 4] = c.r;               // 2.7
-  }                                                                              // 2.7
-  for (int y = 0; y < H; y++)                                                    // 2.7 colour by angle round the centre
-    for (int x = 0; x < W; x++)                                                  // 2.7
-      b[off + y * RB + x] = (uint8_t)((atan2f(y - 35.0f, x - 35.0f) + PI) * 128.0f / PI); // 2.7
-
-  next();                                                                        // 2.7 forget any current image
-  dragon_quiet = true;                                                           // 2.7
-  Serial.println("Dragon speed test: image built in memory, 71 x 71 8-bit");    // 2.7
-
-  uint32_t frames = 0, draw_us = 0, show_us = 0, t0 = millis();                  // 2.7 1. draw + send, 2 seconds
-  while (millis() - t0 < 2000) {                                                 // 2.7
-    uint32_t a = micros(); displayRow(b, 0);                                     // 2.7
-    uint32_t c = micros(); FastLED.show();                                       // 2.7
-    uint32_t d = micros(); draw_us += c - a; show_us += d - c; frames++;         // 2.7
-  }                                                                              // 2.7
-  Serial.printf("Dragon speed test: draw + send   %lu frames/s (draw %lu us, send %lu us per frame)\n", // 2.7
-    (unsigned long)(frames / 2), (unsigned long)(draw_us / frames), (unsigned long)(show_us / frames)); // 2.7
-
-  frames = 0; t0 = millis(); uint32_t a0 = micros();                             // 2.7 2. draw only, 1 second
-  while (millis() - t0 < 1000) { displayRow(b, 0); frames++; }                   // 2.7
-  uint32_t el = micros() - a0;                                                   // 2.7
-  Serial.printf("Dragon speed test: draw only     %lu frames/s (%lu us per frame)\n", // 2.7
-    (unsigned long)((uint64_t)frames * 1000000 / el), (unsigned long)(el / frames)); // 2.7
-
-  frames = 0; t0 = millis(); a0 = micros();                                      // 2.7 3. send only, 1 second
-  while (millis() - t0 < 1000) { FastLED.show(); frames++; }                     // 2.7
-  el = micros() - a0;                                                            // 2.7
-  Serial.printf("Dragon speed test: send only     %lu frames/s (%lu us per frame)\n", // 2.7
-    (unsigned long)((uint64_t)frames * 1000000 / el), (unsigned long)(el / frames)); // 2.7
-
-  dragon_quiet = false;                                                          // 2.7
-  next();                                                                        // 2.7 the test image is not kept
-  free(b);                                                                       // 2.7
-  for (int s = 0; s < DRAGON_SPOKES; s++)                                        // 2.7 spokes off
-    for (int i = 0; i < dragon_leds; i++) dragon_spoke[s][i] = CRGB::Black;      // 2.7
-  FastLED.show();                                                                // 2.7
 #endif                                                                           // 2.7
 }                                                                                // 2.7

@@ -28,6 +28,7 @@
 #include <string.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <stdarg.h> // 2.7
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/event_groups.h"
@@ -146,11 +147,12 @@ static uint8_t s_buf[4096];
 // Same APA102 strips and pins as the main firmware. The LED count and prop
 // type come from the saved settings (osHoop: number_leds, prop_type).
 //   blue (first LED)   updater running / checking
-//   orange (all)       changing flash - don't switch off
-//   green bar          downloading the firmware
-//   white flash        finished, starting the firmware
+//   orange (all 10)    changing flash - don't switch off // 2.7
+//   green bar (0-10)   downloading the firmware // 2.7
+//   white flash (10)   finished, starting the firmware // 2.7
 //   red (first 3)      problem, will try again
-//   red flash x3       nothing changed, going back to the old firmware
+//   red flash x3 (10)  nothing changed, going back to the old firmware // 2.7
+//   Only the first 10 LEDs of the first strip are used, at half brightness (saves power) // 2.7
 
 #define LED_DATA_1   4
 #define LED_CLOCK_1  12
@@ -158,7 +160,9 @@ static uint8_t s_buf[4096];
 #define LED_CLOCK_2  27
 #define LED_DATA_3   21
 #define LED_CLOCK_3  23
-#define LED_BRIGHT   2      // APA102 global brightness 0-31 (kept low for the battery)
+#define LED_BRIGHT   1      // APA102 global brightness 0-31 (half of the old 2, to save power) // 2.7
+#define LED_SHOW     10     // only this many LEDs, first strip only, are ever lit // 2.7
+#define LED_DIAG     1      // 1 = print on the serial monitor how many LEDs are lit and why, 0 = off // 2.7
 
 static int  s_led_n = 0;
 static int  s_led_strips = 0;
@@ -183,7 +187,7 @@ static void led_bar(int lit, uint8_t r, uint8_t g, uint8_t b)
         uint32_t dm = 1UL << LED_PINS[s][0], cm = 1UL << LED_PINS[s][1];
         for (int i = 0; i < 4; i++) led_byte(dm, cm, 0x00);
         for (int i = 0; i < s_led_n; i++) {
-            bool on = i < lit;
+            bool on = s == 0 && i < lit && i < LED_SHOW;   // 2.7
             led_byte(dm, cm, 0xE0 | LED_BRIGHT);
             led_byte(dm, cm, on ? b : 0);
             led_byte(dm, cm, on ? g : 0);
@@ -192,6 +196,26 @@ static void led_bar(int lit, uint8_t r, uint8_t g, uint8_t b)
         for (int i = 0; i < 4 + (s_led_n + 15) / 16; i++) led_byte(dm, cm, 0x00);
     }
 }
+
+// Diagnostic: say on the serial monitor what the LEDs show and why. // 2.7
+static void led_diag(int lit, uint8_t r, uint8_t g, uint8_t b, const char *fmt, ...) // 2.7
+{ // 2.7
+#if LED_DIAG // 2.7
+    int n = lit; // 2.7
+    if (n > LED_SHOW) n = LED_SHOW; // 2.7
+    if (n > s_led_n) n = s_led_n; // 2.7
+    if (n < 0 || !s_led_strips) n = 0; // 2.7
+    char what[64]; // 2.7
+    va_list ap; // 2.7
+    va_start(ap, fmt); // 2.7
+    vsnprintf(what, sizeof(what), fmt, ap); // 2.7
+    va_end(ap); // 2.7
+    ESP_LOGI(TAG, "LEDs: %d lit on strip 1 (r%u g%u b%u, brightness %d/31), other %d off - %s", // 2.7
+             n, (unsigned)r, (unsigned)g, (unsigned)b, LED_BRIGHT, s_led_n * s_led_strips - n, what); // 2.7
+#else // 2.7
+    (void)lit; (void)r; (void)g; (void)b; (void)fmt; // 2.7
+#endif // 2.7
+} // 2.7
 
 static void led_off(void) { if (s_led_strips) led_bar(0, 0, 0, 0); }
 
@@ -218,10 +242,12 @@ static void led_init(void)
     }
     ESP_LOGI(TAG, "LEDs: %d per strip, %d strip(s), prop type %s", s_led_n, s_led_strips, type);
     led_bar(1, 0, 0, 255);    // blue: updater running
+    led_diag(1, 0, 0, 255, "updater running / checking"); // 2.7
 }
 
 static void led_flash(int times, uint8_t r, uint8_t g, uint8_t b)
 {
+    led_diag(s_led_n, r, g, b, "flashing %d times, then off", times); // 2.7
     for (int i = 0; i < times; i++) {
         led_bar(s_led_n, r, g, b);
         vTaskDelay(pdMS_TO_TICKS(300));
@@ -230,8 +256,8 @@ static void led_flash(int times, uint8_t r, uint8_t g, uint8_t b)
     }
 }
 
-static void led_problem(void) { if (s_led_strips) led_bar(3, 255, 0, 0); }
-static void led_busy(void)    { if (s_led_strips) led_bar(s_led_n, 255, 80, 0); }
+static void led_problem(void) { if (s_led_strips) { led_bar(3, 255, 0, 0); led_diag(3, 255, 0, 0, "problem, will try again"); } } // 2.7
+static void led_busy(void)    { if (s_led_strips) { led_bar(s_led_n, 255, 80, 0); led_diag(s_led_n, 255, 80, 0, "changing flash, don't switch off"); } } // 2.7
 
 // ---- Small helpers -------------------------------------------------------
 
@@ -242,6 +268,7 @@ static void restart_now(const char *why)
     ESP_LOGI(TAG, "Restarting: %s", why);
     wait_ms(500);
     led_off();
+    led_diag(0, 0, 0, 0, "all off, restarting (%s)", why); // 2.7
     esp_restart();
 }
 
@@ -579,8 +606,8 @@ static bool download_pp(void)
         total += n;
         if (len > 0 && s_led_strips) {
             static int last_lit = -1;
-            int lit = (int)(total * s_led_n / len);
-            if (lit != last_lit) { led_bar(lit, 0, 255, 0); last_lit = lit; }
+            int lit = (int)(total * (s_led_n < LED_SHOW ? s_led_n : LED_SHOW) / len);   // 2.7
+            if (lit != last_lit) { led_bar(lit, 0, 255, 0); last_lit = lit; led_diag(lit, 0, 255, 0, "downloading, %ld of %ld bytes", (long)total, (long)len); } // 2.7
         }
         if (len > 0) {
             int pc = (int)(total * 100 / len);

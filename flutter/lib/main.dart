@@ -665,14 +665,34 @@ final directory = await getApplicationDocumentsDirectory();
     print("Main - Device HAS DISCONNECTED");
   }
 
+  /// One continuous scan while this screen is open: new props appear as
+  /// they're switched on, signal strength updates live, and a prop that
+  /// stops advertising drops off the list after 6 seconds. (Restarting a
+  /// short scan every few seconds would hit Android's limit of 5 scan
+  /// starts per 30 seconds.)
   Future<void> _startScan() async {
     try {
       if (!FlutterBluePlus.isScanningNow) {
-        await FlutterBluePlus.startScan(timeout: Duration(seconds: 3));
+        await FlutterBluePlus.startScan(
+          continuousUpdates: true,
+          removeIfGone: const Duration(seconds: 6),
+        );
       }
     } catch (e) {
       dontcare(e);
     }
+  }
+
+  /// Stops scanning, opens [page], and starts scanning again on return.
+  Future<void> _openPage(BuildContext context, WidgetBuilder page) async {
+    try {
+      await FlutterBluePlus.stopScan();
+    } catch (e) {
+      dontcare(e);
+    }
+    if (!context.mounted) return;
+    await Navigator.of(context).push(MaterialPageRoute(builder: page));
+    _startScan();
   }
 
   String _deviceName(BluetoothDevice d) => d.platformName.isNotEmpty
@@ -726,8 +746,7 @@ final directory = await getApplicationDocumentsDirectory();
                         ScanResultTile(
                           result: result,
                           index: scanRes.length,
-                          onTap: () => Navigator.of(context)
-                              .push(MaterialPageRoute(builder: (context) {
+                          onTap: () => _openPage(context, (context) {
                             result.device
                                 .connect(autoConnect: false)
                                 .catchError((e) {
@@ -736,7 +755,7 @@ final directory = await getApplicationDocumentsDirectory();
                             deviceconnectedname = _deviceName(result.device);
 
                             return Pages(device: result.device, connect: true);
-                          })),
+                          }),
                         ),
                       );
                     } else {
@@ -803,10 +822,10 @@ final directory = await getApplicationDocumentsDirectory();
                                     BluetoothConnectionState.connected) {
                                   return RaisedButton(
                                     child: Text('OPEN'),
-                                    onPressed: () => Navigator.of(context).push(
-                                        MaterialPageRoute(
-                                            builder: (context) => Pages(
-                                                device: d, connect: true))),
+                                    onPressed: () => _openPage(
+                                        context,
+                                        (context) =>
+                                            Pages(device: d, connect: true)),
                                   );
                                 }
 
@@ -835,34 +854,53 @@ final directory = await getApplicationDocumentsDirectory();
                   ],
                 ),
               ),
-              RaisedButton(
-                  child: Text('Run App - No Connect'),
-                  color: AppColors.surfaceRaised,
-                  textColor: AppColors.text,
-                  onPressed: () {
-                    Navigator.of(context).push(MaterialPageRoute(
-                        builder: (context) =>
-                            Pages(device: null, connect: false)));
-                  }),
+              // Room so the buttons at the bottom don't cover the icons
+              const SizedBox(height: 84),
             ],
           ),
         ),
       ),
-      floatingActionButton: StreamBuilder<bool>(
-        stream: FlutterBluePlus.isScanning,
-        initialData: false,
-        builder: (c, snapshot) {
-          if (snapshot.data ?? false) {
-            return FloatingActionButton(
-              child: Icon(Icons.stop),
-              onPressed: () => FlutterBluePlus.stopScan(),
-              backgroundColor: Colors.red,
-            );
-          } else {
-            return FloatingActionButton(
-                child: Icon(Icons.search), onPressed: () => _startScan());
-          }
-        },
+      // Bottom right: open the app without a prop, then search / stop.
+      floatingActionButton: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          FloatingActionButton.extended(
+            heroTag: 'noProp',
+            tooltip: 'Open the app without connecting to a prop',
+            backgroundColor: AppColors.surfaceRaised,
+            foregroundColor: AppColors.cyan,
+            shape: const StadiumBorder(
+                side: BorderSide(color: AppColors.cyan, width: 1.2)),
+            icon: const Icon(Icons.play_arrow_rounded),
+            label: const Text('Use without a prop',
+                style: TextStyle(fontWeight: FontWeight.w600)),
+            onPressed: () => _openPage(
+                context, (context) => Pages(device: null, connect: false)),
+          ),
+          const SizedBox(width: 12),
+          StreamBuilder<bool>(
+            stream: FlutterBluePlus.isScanning,
+            initialData: false,
+            builder: (c, snapshot) {
+              if (snapshot.data ?? false) {
+                return FloatingActionButton(
+                  heroTag: 'scan',
+                  tooltip: 'Stop searching',
+                  child: const Icon(Icons.stop_rounded),
+                  onPressed: () => FlutterBluePlus.stopScan(),
+                  backgroundColor: AppColors.cyanDim,
+                  foregroundColor: AppColors.cyan,
+                );
+              } else {
+                return FloatingActionButton(
+                    heroTag: 'scan',
+                    tooltip: 'Search for props',
+                    child: const Icon(Icons.search_rounded),
+                    onPressed: () => _startScan());
+              }
+            },
+          ),
+        ],
       ),
     );
   }

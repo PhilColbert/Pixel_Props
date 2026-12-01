@@ -124,6 +124,9 @@ command
 '{-f' - number of patterns stored // 2.7
 '{-x' - prop full: pattern not saved, followed by the limit (120) // 2.7
 '{-i' - prop id
+'{-l' - pattern list starts, followed by how many // 2.7
+'{-w' - pattern names, each starting with / // 2.7
+'{-e' - pattern list ends, followed by how many were sent // 2.7
 '{-ps' - power and space left
 '{-t' - prop type
 '{-a' - ble connect to name
@@ -277,6 +280,68 @@ uint16_t chip;
  //Images
 #include "Bitmap.h"
 Bitmap currentBitmap;
+void dragon_diag_missing(const String &name);                                       // 2.7 defined near dragon_startup_animation
+#ifdef PATTERN_DIAG                                                                 // 2.7
+// Reads a pattern file's BMP header (not the whole file) and prints one line:     // 2.7
+// name, size, width x height, colour depth and whether it should play. On the     // 2.7
+// dragon it also applies the dragon's limits. Returns true if it looks OK.        // 2.7
+static bool pattern_diag_file(File &f)                                              // 2.7
+{                                                                                   // 2.7
+  String name = String(f.name());                                                   // 2.7
+  uint32_t len = f.size();                                                          // 2.7
+  uint8_t h[54] = {0};                                                              // 2.7
+  f.seek(0);                                                                        // 2.7
+  int got = f.read(h, sizeof(h));                                                   // 2.7
+  auto u16 = [&](int o) { return (uint32_t)h[o] | ((uint32_t)h[o + 1] << 8); };     // 2.7
+  auto u32 = [&](int o) { return u16(o) | (u16(o + 2) << 16); };                    // 2.7
+  String verdict = "OK";                                                            // 2.7
+  bool ok = true;                                                                   // 2.7
+  int32_t w = 0, ht = 0; uint32_t bpp = 0, comp = 0, offs = 0, need = 0;            // 2.7
+  if (len == 0) { verdict = "EMPTY FILE (upload failed?)"; ok = false; }            // 2.7
+  else if (got < 26 || h[0] != 'B' || h[1] != 'M') { verdict = "NOT A BMP"; ok = false; } // 2.7
+  else {                                                                            // 2.7
+    offs = u32(10);                                                                 // 2.7
+    uint32_t dib = u32(14), planes;                                                 // 2.7
+    if (dib == 12) { w = u16(18); ht = u16(20); planes = u16(22); bpp = u16(24); comp = 0; } // 2.7 old v2 header
+    else { w = (int32_t)u32(18); ht = (int32_t)u32(22); planes = u16(26); bpp = u16(28); comp = u32(30); } // 2.7
+    uint32_t rows = ht < 0 ? -ht : ht;                                              // 2.7
+    need = offs + ((w * bpp + 31) / 32) * 4 * rows;                                 // 2.7 bytes the pixels need
+    if (planes != 1)                                   { verdict = "UNUSUAL HEADER, not supported"; ok = false; } // 2.7
+    else if (bpp > 24)                                 { verdict = "32-BIT COLOUR, not supported"; ok = false; } // 2.7
+    else if (bpp != 1 && bpp != 4 && bpp != 8 && bpp != 16 && bpp != 24) { verdict = "UNSUPPORTED COLOUR DEPTH"; ok = false; } // 2.7
+    else if (comp != 0 && !(comp == 3 && bpp == 16))   { verdict = "COMPRESSED BMP, not supported"; ok = false; } // 2.7
+    else if (ht < 0)                                   { verdict = "TOP-DOWN BMP, not supported"; ok = false; } // 2.7
+    else if (len < need)                               { verdict = "SHORT by " + String(need - len) + " bytes (upload incomplete?)"; ok = false; } // 2.7
+    else if (currentBitmap.dragon && len > DRAGON_MAX_FILE) { verdict = "DRAGON BLACK: over " + String(DRAGON_MAX_FILE) + " bytes"; ok = false; } // 2.7
+    else if (currentBitmap.dragon && bpp == 16)        { verdict = "DRAGON BLACK: 16-bit not supported"; ok = false; } // 2.7
+    else if (currentBitmap.dragon && w != ht)          verdict = "OK, but not square (centre square used)"; // 2.7
+    else if (currentBitmap.dragon && w == 64)          verdict = "OK (dragon size)"; // 2.7
+  }                                                                                 // 2.7
+  Serial.printf("Pattern diag: %-24s %6u B  %4dx%-4d %2u-bit  %s\n",               // 2.7
+                name.c_str(), (unsigned)len, (int)w, (int)ht, (unsigned)bpp, verdict.c_str()); // 2.7
+  return ok;                                                                        // 2.7
+}                                                                                   // 2.7
+// Checks every pattern file on the prop (not sequence files) and prints a summary. // 2.7
+static void pattern_diag_all()                                                      // 2.7
+{                                                                                   // 2.7
+  Serial.println("Pattern diag: ======== checking all pattern files ========");     // 2.7
+  Serial.printf("Pattern diag: storage used %u of %u bytes, %s rules\n",            // 2.7
+                (unsigned)SPIFFS.usedBytes(), (unsigned)SPIFFS.totalBytes(), currentBitmap.dragon ? "dragon" : "normal"); // 2.7
+  int all = 0, bad = 0;                                                             // 2.7
+  File root = SPIFFS.open("/");                                                     // 2.7
+  if (!root || !root.isDirectory()) { Serial.println("Pattern diag: could not open the file list"); return; } // 2.7
+  File f = root.openNextFile();                                                     // 2.7
+  while (f) {                                                                       // 2.7
+    if (!f.isDirectory() && !String(f.path()).startsWith("/se")) {                  // 2.7 same files as count_pattern_files
+      all++;                                                                        // 2.7
+      if (!pattern_diag_file(f)) bad++;                                             // 2.7
+    }                                                                               // 2.7
+    f = root.openNextFile();                                                        // 2.7
+  }                                                                                 // 2.7
+  Serial.printf("Pattern diag: %d files, %d OK, %d with problems\n", all, all - bad, bad); // 2.7
+  Serial.println("Pattern diag: ==========================================");       // 2.7
+}                                                                                   // 2.7
+#endif                                                                              // 2.7
 
 int imageNumber = 0;
 #include "images.h"
@@ -293,6 +358,53 @@ static BLERemoteCharacteristic pRemoteCharacteristic;
 static BLEAdvertisedDevice myDevice;
 static BLEClient pClient;  // global so the connection stays alive
 unsigned long ble_scan_start;
+// Sends the app the real list of pattern files, so it shows what is on the prop    // 2.7
+// rather than its own record. Same files as count_pattern_files() (not /se...).    // 2.7
+// "{-l<count>" first, then "{-w/name1/name2..." (several names per message),      // 2.7
+// then "{-e<count>" so the app can check nothing was lost.                         // 2.7
+#define PATTERN_LIST_CHUNK 60 // 2.7 most name characters in one message
+static void send_pattern_list() // 2.7
+{ // 2.7
+  int n = count_pattern_files(); // 2.7
+  String msg = "{-l" + String(n); // 2.7 start, with how many to expect
+  pTxCharacteristic.setValue(msg); // 2.7
+  pTxCharacteristic.notify(); // 2.7
+  delay(50); // 2.7 same gap as the other replies
+  int sent = 0; // 2.7
+  String chunk = ""; // 2.7
+  File root = SPIFFS.open("/"); // 2.7
+  if (root && root.isDirectory()) { // 2.7
+    File f = root.openNextFile(); // 2.7
+    while (f) { // 2.7
+      if (!f.isDirectory()) { // 2.7
+        String p = String(f.path()); // 2.7 starts with '/', which also separates the names
+        if (!p.startsWith("/se")) { // 2.7 same test as count_pattern_files
+          if (chunk.length() > 0 && chunk.length() + p.length() > PATTERN_LIST_CHUNK) { // 2.7 full: send it
+            pTxCharacteristic.setValue("{-w" + chunk); // 2.7
+            pTxCharacteristic.notify(); // 2.7
+            delay(50); // 2.7
+            chunk = ""; // 2.7
+          } // 2.7
+          chunk += p; // 2.7
+          sent++; // 2.7
+        } // 2.7
+      } // 2.7
+      f = root.openNextFile(); // 2.7
+    } // 2.7
+  } // 2.7
+  if (chunk.length() > 0) { // 2.7 the last part
+    pTxCharacteristic.setValue("{-w" + chunk); // 2.7
+    pTxCharacteristic.notify(); // 2.7
+    delay(50); // 2.7
+  } // 2.7
+  msg = "{-e" + String(sent); // 2.7 end, with how many were sent
+  pTxCharacteristic.setValue(msg); // 2.7
+  pTxCharacteristic.notify(); // 2.7
+  delay(50); // 2.7
+#ifdef HOOP_DEBUG // 2.7
+  Serial.printf("send_pattern_list: %d patterns sent\n", sent); // 2.7
+#endif // 2.7
+} // 2.7
 unsigned long ble_scan_next;
 unsigned long ble_readvertise_time;
 
@@ -722,6 +834,13 @@ Serial.println("<");
        incoming_pattern=false;
      //  is_malloced=false;       
        pattern_file.close();
+#ifdef PATTERN_DIAG // 2.7
+       { // 2.7 check the file just saved
+         File chk = SPIFFS.open(pattern_name, "r"); // 2.7
+         if (chk) { Serial.print("Pattern diag: uploaded -> "); pattern_diag_file(chk); chk.close(); } // 2.7
+         else Serial.println("Pattern diag: uploaded file could not be opened: " + pattern_name); // 2.7
+       } // 2.7
+#endif // 2.7
 
       #ifdef HOOP_DEBUG
 
@@ -964,6 +1083,10 @@ Serial.println(display_image_parameters);
               #ifdef HOOP_DEBUG  
               Serial.println(number_bytes);
               #endif  
+#ifdef PATTERN_DIAG // 2.7
+              Serial.printf("Pattern diag: upload starting, %d bytes, buffer holds %d%s\n", number_bytes, PATTERN_BUFFER_SIZE, // 2.7
+                            number_bytes > PATTERN_BUFFER_SIZE ? " - TOO BIG: memory past the buffer will be overwritten" : ""); // 2.7
+#endif // 2.7
               incoming_pattern=true;
               pattern_data_lost=false;
               current_byte=0;
@@ -1069,6 +1192,15 @@ Serial.println(display_image_parameters);
               #endif
               command = 'z';
               delay(250);
+              // Reset all saved settings back to their defaults, except the Wi-Fi details // 2.7
+              // and the prop's ID.                                                  // 2.7
+              osHoop_preferences.remove("hoopname");         // back to "my Prop" // 2.7
+              osHoop_preferences.remove("prop_type");        // back to "h" (Hoop) // 2.7
+              osHoop_preferences.remove("number_leds");      // back to 288 // 2.7
+              osHoop_preferences.remove("brightness");       // back to 5 // 2.7
+              osHoop_preferences.remove("power_at_start");   // back to "y" // 2.7
+              osHoop_preferences.remove("c_prop_name");      // no linked multi-prop // 2.7
+              osHoop_preferences.remove("connect_to_prop");  // back to "n" // 2.7
               SPIFFS.format();
               delay(250);
            //   command = 's';
@@ -1392,6 +1524,7 @@ hard_restart();
             pTxCharacteristic.setValue(String(send.c_str()));
             pTxCharacteristic.notify();
             delay(50);  
+            send_pattern_list(); // 2.7 the real list, after the prop id so the app knows which prop it is
             
             sendparam = "{-t";
             senddata = String(prop_type).c_str();
@@ -5250,6 +5383,9 @@ String sFiletoPlay;
                     if (!SPIFFS.exists(sFiletoPlay))
                     {
                       nopattern=true;
+                      #ifdef DRAGON_DIAG                                                // 2.7
+                      if (currentBitmap.dragon) dragon_diag_missing(sFiletoPlay);       // 2.7 why the no-pattern logo shows
+                      #endif                                                            // 2.7
                       #ifdef HOOP_DEBUG
                           Serial.println("Pattern file does not exist - could be running a special");
                           Serial.println(sFiletoPlay);
@@ -6020,6 +6156,9 @@ Serial.print("sfile ");
                     if (!SPIFFS.exists(sFiletoPlay))
                     {
                       nopattern=true;
+                      #ifdef DRAGON_DIAG                                                // 2.7
+                      if (currentBitmap.dragon) dragon_diag_missing(sFiletoPlay);       // 2.7 why the no-pattern logo shows
+                      #endif                                                            // 2.7
                       #ifdef HOOP_DEBUG
                           Serial.print("Pattern file does not exist : ");
                           Serial.println(sFiletoPlay);
@@ -6564,6 +6703,34 @@ public:                                                                         
     for (int i = 0; i < 4 + (n + 15) / 16; i++) sendByte(0x00);                         // 2.7 end frame: extra clocks so the last LEDs update
   }                                                                                     // 2.7
 };                                                                                      // 2.7
+#ifdef DRAGON_DIAG                                                                      // 2.7
+// Dragon mode, pattern file not found: prints the name asked for and every file on     // 2.7
+// the prop, marking any that only differ in letter case or a .bmp ending.              // 2.7
+void dragon_diag_missing(const String &name)                                            // 2.7
+{                                                                                       // 2.7
+  Serial.println("Dragon diag: ------------------------------------------");            // 2.7
+  Serial.printf("Dragon diag: RESULT NO-PATTERN LOGO - file not on the prop: \"%s\" (%u characters)\n", name.c_str(), (unsigned)name.length()); // 2.7
+  Serial.printf("Dragon diag: storage used %u of %u bytes\n", (unsigned)SPIFFS.usedBytes(), (unsigned)SPIFFS.totalBytes()); // 2.7
+  String want = name; want.toLowerCase();                                               // 2.7
+  if (want.endsWith(".bmp")) want = want.substring(0, want.length() - 4);               // 2.7
+  int count = 0;                                                                        // 2.7
+  File root = SPIFFS.open("/");                                                         // 2.7
+  if (!root || !root.isDirectory()) { Serial.println("Dragon diag: could not open the file list"); return; } // 2.7
+  Serial.println("Dragon diag: files on the prop:");                                    // 2.7
+  File f = root.openNextFile();                                                         // 2.7
+  while (f) {                                                                           // 2.7
+    String p = String(f.path());                                                        // 2.7
+    String low = p; low.toLowerCase();                                                  // 2.7
+    if (low.endsWith(".bmp")) low = low.substring(0, low.length() - 4);                 // 2.7
+    Serial.printf("Dragon diag:   %-40s %6u bytes%s\n", p.c_str(), (unsigned)f.size(), // 2.7
+                  (low == want) ? "   <-- close match (case or .bmp differs)" : "");    // 2.7
+    count++;                                                                            // 2.7
+    f = root.openNextFile();                                                            // 2.7
+  }                                                                                     // 2.7
+  Serial.printf("Dragon diag: %d files\n", count);                                      // 2.7
+  Serial.println("Dragon diag: ------------------------------------------");            // 2.7
+}                                                                                       // 2.7
+#endif                                                                                  // 2.7
 
 // Dragon staff start-up: a short rainbow line runs along the spokes for 3 seconds,      // 2.7
 // up spoke 1, down spoke 2, up spoke 3, down spoke 1 and so on, 0.25 s per spoke.     // 2.7
@@ -7002,7 +7169,9 @@ void setup()
       break; 
   }
   if (currentBitmap.dragon) dragon_startup_animation(); // 2.7 dragon staff start-up rainbow
-  if (currentBitmap.dragon) currentBitmap.dragonSpeedTest(); // 2.7 speed test, only if DRAGON_SPEED_TEST is on
+#ifdef PATTERN_DIAG // 2.7
+  pattern_diag_all(); // 2.7 one line per pattern file, after the prop type is known
+#endif // 2.7
 
  // blackit();
 

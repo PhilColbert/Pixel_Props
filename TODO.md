@@ -69,3 +69,42 @@ More flash storage doesn't give more RAM. Only about 34K is spare in normal use 
 - [ ] Bigger job: switch from Bluedroid to NimBLE Bluetooth. Saves about 50K or more, but all the prop's Bluetooth code changes.
 - [ ] Don't enlarge `pattern_to_save` (30K) on the current ESP32. It would leave almost no RAM free. For big files, write uploads straight to flash instead (section 7).
 
+## 9. New hardware (ESP32-S3)
+Moving from the ESP32 to the ESP32-S3: built-in USB, 8MB PSRAM, more flash. The firmware needs porting (S3 build, new pin numbers, PSRAM on, check the bit-bang LED driver on the S3).
+- [ ] **Buy to test:** M5Stack AtomS3R Proto Kit without Screen (AtomS3R Ext, C126-EXT), about £15.80 at The Pi Hut. ESP32-S3-PICO-1-N8R8 (8MB flash + 8MB PSRAM), BMI270 + BMM150 motion sensor built in, 14 usable pins (G3/G4/G9/G10/G11/G12/G13/G14/G17/G21/G40/G42/G46/G48), USB-C straight to the S3. Get 2-3: one per dragon end plus one for the bench. Top pick for electronics in the hub.
+- [ ] Other options: Seeed XIAO ESP32-S3 Plus (16MB/8MB, 21x17.8mm, fits inside the 20mm tube, but only 100mA charging, U.FL antenna); Unexpected Maker OMGS3 (25x10mm, charger and fuel gauge, 8MB/2MB, no IMU).
+- [ ] Power for the AtomS3R: no battery charger and it runs from 5V, so add a lithium charger + 5V boost board for the 16650 (Wi-Fi peaks at 350mA, plus the LEDs).
+- [ ] Pins the current firmware uses (for the port): LEDs 4/12, 25/27, 21/23; IMU SDA 5 / SCL 18; battery 34 and 35 (reads both, uses the higher); random seed reads 14 (use esp_random() on the S3).
+- [ ] On the S3: LED pins numbered under 32 (the bit-bang driver uses one 32-bit register); battery on ADC1 (GPIO1-10), as ADC2 doesn't work while Wi-Fi is on; keep GPIO19/20 for USB; avoid the strapping pins 0, 3, 45, 46; GPIO26 and 33-37 are used by the PSRAM.
+- [ ] Battery divider: the S3 reads up to about 3.1V, but the current 183/150 divider gives about 3.4V at 4.2V. Change it (for example two equal resistors) and the number in getBattery().
+- [ ] Antenna must be outside the carbon tube (carbon blocks radio): put it in the hub or end cap.
+- [ ] Replaces the ESP32-PICO-V3-02 / ItsyBitsy idea (the S3 has built-in USB and more PSRAM).
+
+## 10. USB on the props (no more taking them apart)
+- [ ] Future props: wire the USB socket's data lines to the board, not just charging. On the S3, D- goes to GPIO19 and D+ to GPIO20 (no extra chip). On a classic ESP32 you need a USB-serial chip plus the auto-reset transistors.
+- [ ] USB-C socket with 5.1k resistors on CC1/CC2; keep a known data cable with the props.
+- [ ] Make BOOT (GPIO0) reachable (a tiny button or a pad) to recover a prop if the firmware stops USB working.
+
+## 11. Big storage for animations: SD NAND
+An "SD NAND" chip is a soldered-on chip that works exactly like an SD card: no socket to shake loose, built-in wear levelling and ECC.
+- [ ] **Buy to test:** Adafruit SPI Flash SD Card - XTSD (ADA4899), £9.20 for 512MB at The Pi Hut (also 2GB and 4GB). Wire 3V, GND, SCK, MOSI, MISO, CS to the AtomS3R and use the normal ESP32 Arduino SD library. 1-bit SPI only, a few MB/s, enough for dragon frames.
+- [ ] Measure read speed and the time to load one dragon frame (71x71, about 5KB).
+- [ ] For our own board later: bare chips such as CS Semiconductor CSNP4GCR01 (4Gb, about 480MB usable, under £3 at LCSC, 6x8mm LGA-8), wired in 4-bit SD mode for about 15MB/s reads.
+- [ ] 480MB holds about 95,000 dragon frames (about an hour at 30 frames a second).
+
+## 12. Our own circuit board (later)
+- [ ] Based on the ESP32-S3-PICO-1-N8R8 (7x7mm; 8MB flash and 8MB PSRAM inside; no flash chip or crystal needed). It's the same chip as the AtomS3R, so the firmware carries over.
+- [ ] On the board: USB-C straight to GPIO19/20; a BOOT pad or button; a lithium charger chip (about 1A for the 16650) with protection; a 3.3V regulator good for 500mA+; a battery divider on an ADC1 pin; a BMI270 IMU close to the spin axis; 6 LED pins under 32; SD NAND for patterns and animations.
+- [ ] Follow Espressif's hardware design guidelines for the antenna. Keep the antenna area clear and away from carbon, or use a U.FL socket and an external antenna.
+- [ ] If they are ever sold: a board using the bare chip needs its own radio certification. A pre-certified module (for example ESP32-S3-WROOM-1-N16R8) avoids most of that.
+- [ ] 8MB of flash is enough for the 120-pattern limit (about 5.7MB of storage after the 576K updater and the 1792K firmware). Use SD NAND for long animations rather than a bigger flash chip.
+
+## 13. Image editor: "Start from" ideas
+- [ ] **Search the web for pictures (option 1):** type keywords, see a grid of pictures, tap one and it goes through the Photo size page (frame or dragon circle, then "How it will look").
+  - Use **Pixabay** with the illustration and vector filters, as bold, simple pictures look far better on LEDs than photos. (Unsplash and Pexels are mostly photos.)
+  - Pixabay pictures are free to use. Searching needs a key: don't put it in the app, but route searches through the website (ledhoop.co.uk), which also allows changing providers without an app update.
+  - Only works when the phone is online.
+- [ ] **AI-made pictures (option 3):** type what you want and an AI image service draws it in an LED-friendly style (bold, simple, bright colours on black), then it goes through the Photo size page.
+  - Gives any subject and the best-looking results, but **costs money for every picture**.
+  - Needs an account with an AI image service, and the key kept on the website (ledhoop.co.uk), not in the app.
+  - Only works when the phone is online. Decide on a limit per user to control the cost.

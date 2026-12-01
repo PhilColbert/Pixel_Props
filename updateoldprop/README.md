@@ -18,7 +18,7 @@ The layout is chosen from the real flash size and the size in the bootloader hea
 | File | What it is | Who fetches it |
 |---|---|---|
 | `/downloads/pixel_props.bin` | main firmware | the updater |
-| `/downloads/hoopfx.bin` | this updater (`build\updateoldprop.bin`) | props that haven't been converted (old hoopfx firmware, or the two-slot layout) |
+| `/downloads/hoopfx.bin` | this updater (`build\hoopfx.bin`, made by every build) | props that haven't been converted (old hoopfx firmware, or the two-slot layout) | <!-- // 2.7 -->
 
 ## Build
 
@@ -29,6 +29,8 @@ idf.py build
 ```
 
 `del sdkconfig` is only needed after `sdkconfig.defaults` changes.
+
+Every build also saves a copy of the updater as `build\hoopfx.bin`. Upload that file to the server as `/downloads/hoopfx.bin`, no renaming needed. (`build\updateoldprop.bin` is the same file.) <!-- // 2.7 -->
 
 ## Flash a prop by USB
 
@@ -76,14 +78,16 @@ If you skip step 2, the updater downloads the firmware itself, if the prop has s
 
 ## LEDs (same pins as the main firmware)
 
+Only the first 10 LEDs of the first strip are used, at half brightness, to save power. On fans and the dragon, spokes 2 and 3 stay off. <!-- // 2.7 -->
+
 | LEDs | Meaning |
 |---|---|
 | first LED blue | updater running |
-| all orange | changing flash, don't switch off |
-| green bar | downloading |
-| white flash x2 | done, starting the firmware |
+| first 10 orange | changing flash, don't switch off | <!-- // 2.7 -->
+| green bar, fills 10 LEDs | downloading | <!-- // 2.7 -->
+| first 10 white, flash x2 | done, starting the firmware | <!-- // 2.7 -->
 | first 3 red | problem, will try again |
-| red flash x3 | going back to the old firmware |
+| first 10 red, flash x3 | going back to the old firmware | <!-- // 2.7 -->
 
 ## Tests (on a PC)
 

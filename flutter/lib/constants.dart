@@ -14,6 +14,13 @@ final StreamController<String> propMessages =
 const int VERSIONMAJOR=2;
 const int VERSIONMINOR=7; // 2.7 was 6
 
+/// Settings the firmware gives a prop that has never been set up. A prop
+/// whose name, LED count and type are ALL still these gets the
+/// "Set up your prop" pop-up when it connects.
+const String DEFAULT_PROP_NAME = "my Prop";
+const String DEFAULT_NUMBER_LEDS = "288";
+const String DEFAULT_PROP_TYPE = "h";
+
 String? propvMa;
 String? propvMi;
 
