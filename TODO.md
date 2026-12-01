@@ -111,7 +111,9 @@ my stuff
 - be abble to run different patterns on connnected props - 2 seqs or something
 - look at tx ble poower
 - when prop is not moving switch all leds off apart a seq saving power playing
-- add fitness, how much you have run the prop, tracker
+- add fitness, how much you have run the prop, tracker, tasining time, turns stalls, throws, drops, ccals
+- find other pixel prop users locally , show gps if anyone is about - ask to join
+- think about more people joining and user groupos and community etc
 - 
 - 
   
