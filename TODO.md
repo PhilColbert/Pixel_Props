@@ -2,29 +2,8 @@
 
 Last updated: 30 November 2026. Tick a box by changing `[ ]` to `[x]`.
 
-## 1. Get a prop to test with
-- [ ] Get a real prop with LEDs.
 
-## 2. Can try now with just the ESP32 board and the app
-These don't need LEDs. Tick any you've already checked.
-- [ ] Build and flash the latest code (`idf.py build flash monitor` in `esp32`).
-- [ ] Set the prop type to Pixel dragon, let it restart, and check the app's first screen shows "Pixel dragon" with the three-blade icon.
-- [ ] Upload the latest `esp32\build\pixel_props.bin` to the update server.
-- [ ] Run a Wi-Fi update from the app. Look in the log for `Update: image buffer released` and `Update: server replied`. (You reported "yeah works" on 27 Nov. Repeat with the latest code.)
-- [ ] Check the app shows the update percentage, speed and time left.
-- [ ] Check the app shows "Update finished", and the prop restarts without the 30 second wait (the app replies `^ok`).
-- [ ] Check what the app shows if an update fails (for example, a wrong Wi-Fi password). Some failures may show "No reply from the prop" instead of "Update failed".
-- [ ] After an update, check the prop is running the new software and Bluetooth reconnects.
-- [ ] Check the update form accepts a Wi-Fi name with spaces or symbols, if you have a network to try (31 characters maximum).
 
-## 3. Needs the real prop
-- [ ] Check patterns and sequences display correctly.
-- [ ] Send a new image from the app, then check it displays.
-- [ ] Run a Wi-Fi update with no USB cable connected. Keep a way to flash by USB in case it fails.
-- [ ] If it has 512 LEDs: check the startup log says `number_leds=512`.
-- [ ] If it has 512 LEDs: try a 512-wide 8-bit BMP. Check the picture, speed and Wi-Fi updating.
-- [ ] If it is a three-spoke prop (dragon or fans): check what all three spokes show. A limited code search found nothing writing image data to spokes 2 and 3.
-- [ ] Check the flash size of any older props (4MB or 16MB).
 
 ## 4. Housekeeping
 - [ ] Commit and push the latest app changes (`flutter/lib/pages.dart` differed from GitHub on 28 Nov). Run `git status` first.
