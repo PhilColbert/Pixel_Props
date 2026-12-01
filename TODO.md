@@ -84,5 +84,6 @@ my stuff
 - start up for dragon remove flashing bit
 - dragon image upload needs to stay at specified pixel rate in preview
 - work out why some images arent being displayed or no pattern appears
+- Two pieces of pla printed lengthwise and then push together, space inside for lead, so can just undo tubes pull out and then change lead position? Make spacers perhaps ? To adjust where to go? 
   
   
