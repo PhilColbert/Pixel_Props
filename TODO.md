@@ -124,6 +124,18 @@ my stuff
 - start up for dragon remove flashing bit
 - dragon image upload needs to stay at specified pixel rate in preview
 - work out why some images arent being displayed or no pattern appears
-- Two pieces of pla printed lengthwise and then push together, space inside for lead, so can just undo tubes pull out and then change lead position? Make spacers perhaps ? To adjust where to go? 
+- Two pieces of pla printed lengthwise and then push together, space inside for lead, so can just undo tubes pull out and then change lead position? Make spacers perhaps ? To adjust where to go?
+- Look into latch circuit - order parts
+- create wiring diagram for all props and build instructions
+- add acceleromoter code into poi and hoop
+- side by side apa102 2020s to give super high res.
+- multiple prop upload
+- add pattern delay for master when slaves are connted to they match
+- be abble to run different patterns on connnected props - 2 seqs or something
+- look at tx ble poower
+- when prop is not moving switch all leds off apart a seq saving power playing
+- add fitness, how much you have run the prop, tracker
+- 
+- 
   
   
