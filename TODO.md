@@ -1,18 +1,15 @@
 # Pixel Props: to-do list
 
-Last updated: 30 November 2026. Tick a box by changing `[ ]` to `[x]`.
+Last updated: 1 December 2026. Tick a box by changing `[ ]` to `[x]`.
 
-
-
-
-## 4. Housekeeping
+## 1. Housekeeping
 - [ ] Commit and push the latest app changes (`flutter/lib/pages.dart` differed from GitHub on 28 Nov). Run `git status` first.
 - [ ] Work only in `pixelprops-repo`. Treat the older project folders as backups, and delete them only when you're sure.
 - [ ] Keep any flash backups private, as they may contain passwords.
 - [ ] Check the public repo for anything private. `flutter_native_integration.env` is on GitHub; it is a generated file that held local folder paths when last checked.
 - [ ] Check whether the old public repo `PhilColbert/pixelprops` should stay public (its contents haven't been checked).
 
-## 5. To decide (don't change without a clear yes)
+## 2. To decide (don't change without a clear yes)
 - [ ] Reduce the colour table: `CRGB palette[3000]` to `[256]` in `Bitmap.h`. Saves 8,232 bytes of RAM.
 - [ ] After an update the app shows "Done" and says to restart the app. Decide whether you still want a "Restart app" pop-up.
 - [ ] Speed up Wi-Fi updates (Bluetooth stays on).
@@ -21,36 +18,42 @@ Last updated: 30 November 2026. Tick a box by changing `[ ]` to `[x]`.
 - [ ] More image space: line compression for BMPs.
 - [ ] Smaller update-only program: build a test one and measure it.
 
-## 6. Known code issues (not fixed)
+## 3. Known code issues (not fixed)
 - [ ] Line counter `tick` stops at 255: lines after 256 aren't reached in continuous playback, and some shorter images can jump when it wraps.
 - [ ] Number of LEDs: the text from the app has no end marker before it is converted to a number.
 - [ ] Wi-Fi name and password buffers on the prop are 32 characters. The update form limits entry to 31, but the prop itself doesn't check.
 - [ ] If an update stops early, the prop can keep retrying.
 - [ ] A changed Wi-Fi name is only loaded when the prop starts.
 
-## 7. Dragon staff: animated GIFs
+## 4. Dragon staff: animated GIFs
+
 The app turns the GIF into frames and the prop plays one frame at a time, so the animation runs while the IMU keeps the picture still.
-- [ ] **Try first (quick):** the app turns the GIF into one tall 8-bit BMP, with 71x71 frames stacked top to bottom. The prop sees a dragon image that is a whole number of 71-pixel frames tall and draws one frame at a time on a timer. Uses the existing upload, storage and BMP reader. Limited by the 30K upload buffer: about 5 frames at 8-bit, or 11 at 4-bit.
-- [ ] **Then (longer animations):** use a proper animation file: a small header (size, frame count, one shared palette, the delay for each frame), then the frames. The prop writes it to flash as it arrives instead of collecting it in RAM, so it is only limited by storage: about 300 8-bit frames on a 4MB prop. Play by reading one frame (about 5K, about 1.3 ms) into a second buffer while the current frame is drawn.
+
+- [ ] Try first (quick): the app turns the GIF into one tall 8-bit BMP, with 71x71 frames stacked top to bottom. The prop sees a dragon image that is a whole number of 71-pixel frames tall and draws one frame at a time on a timer. Uses the existing upload, storage and BMP reader. Limited by the 30K upload buffer: about 5 frames at 8-bit, or 11 at 4-bit.
+- [ ] Then (longer animations): use a proper animation file: a small header (size, frame count, one shared palette, the delay for each frame), then the frames. The prop writes it to flash as it arrives instead of collecting it in RAM, so it is only limited by storage: about 300 8-bit frames on a 4MB prop. Play by reading one frame (about 5K, about 1.3 ms) into a second buffer while the current frame is drawn.
 - [ ] In the app, convert GIF to frames with the Dart `image` package: read the frames and delays, resize to 71x71, crop to the circle, and make one palette for all frames so colours don't flicker.
 - [ ] Only change frame at the top of a turn, so you never see half of one frame and half of the next.
 - [ ] Keep both ends of the staff on the same frame: share the start time over Bluetooth and work out the frame from the clock.
 - [ ] On the ESP32-PICO-V3-02 (2MB PSRAM), a whole animation could be kept in memory.
 
-## 8. Free up RAM (measure first, don't change without a clear yes)
+## 5. Free up RAM (measure first, don't change without a clear yes)
+
 More flash storage doesn't give more RAM. Only about 34K is spare in normal use (64K free during an update, after the 30K pattern buffer is released).
-- [ ] **Measure first:** at start-up, print the free heap, the largest single free block, and each task's unused stack, so the real numbers are known.
+
+- [ ] Measure first: at start-up, print the free heap, the largest single free block, and each task's unused stack, so the real numbers are known.
 - [ ] Bluetooth task stacks: `CONFIG_BT_BTC_TASK_STACK_SIZE` and `CONFIG_BT_BTU_TASK_STACK_SIZE` are 16384 each. Try 6-8K each. Saves about 16-20K. Check the stacks don't overflow.
 - [ ] Fewer Bluetooth connections: `CONFIG_BTDM_CTRL_BLE_MAX_CONN=9` and `CONFIG_BT_ACL_CONNECTIONS=7`. Try 3-4 (phone, the other end of the staff, multi-prop). Saves about 5-10K. Check multi-prop still connects.
-- [ ] Colour table `CRGB palette[3000]` to `[256]` in `Bitmap.h`. Saves 8.2K. (Same as the item in section 5.)
+- [ ] Colour table CRGB palette[3000] to [256] in Bitmap.h. Saves 8.2K. (Same as the item in section 2.)
 - [ ] `sequence_to_save[7000]` is always in RAM. Borrow it only while a sequence is being received. Saves 7K. Careful: it also holds the default sequence.
 - [ ] `CONFIG_BTDM_SCAN_DUPL_CACHE_SIZE=200`: reduce. Saves about 1-2K.
 - [ ] Bigger job: switch from Bluedroid to NimBLE Bluetooth. Saves about 50K or more, but all the prop's Bluetooth code changes.
-- [ ] Don't enlarge `pattern_to_save` (30K) on the current ESP32. It would leave almost no RAM free. For big files, write uploads straight to flash instead (section 7).
+- [ ] Don't enlarge pattern_to_save (30K) on the current ESP32. It would leave almost no RAM free. For big files, write uploads straight to flash instead (section 4).
 
-## 9. New hardware (ESP32-S3)
+## 6. New hardware (ESP32-S3)
+
 Moving from the ESP32 to the ESP32-S3: built-in USB, 8MB PSRAM, more flash. The firmware needs porting (S3 build, new pin numbers, PSRAM on, check the bit-bang LED driver on the S3).
-- [ ] **Buy to test:** M5Stack AtomS3R Proto Kit without Screen (AtomS3R Ext, C126-EXT), about £15.80 at The Pi Hut. ESP32-S3-PICO-1-N8R8 (8MB flash + 8MB PSRAM), BMI270 + BMM150 motion sensor built in, 14 usable pins (G3/G4/G9/G10/G11/G12/G13/G14/G17/G21/G40/G42/G46/G48), USB-C straight to the S3. Get 2-3: one per dragon end plus one for the bench. Top pick for electronics in the hub.
+
+- [ ] Buy to test: M5Stack AtomS3R Proto Kit without Screen (AtomS3R Ext, C126-EXT), about £15.80 at The Pi Hut. ESP32-S3-PICO-1-N8R8 (8MB flash + 8MB PSRAM), BMI270 + BMM150 motion sensor built in, 14 usable pins (G3/G4/G9/G10/G11/G12/G13/G14/G17/G21/G40/G42/G46/G48), USB-C straight to the S3. Get 2-3: one per dragon end plus one for the bench. Top pick for electronics in the hub.
 - [ ] Other options: Seeed XIAO ESP32-S3 Plus (16MB/8MB, 21x17.8mm, fits inside the 20mm tube, but only 100mA charging, U.FL antenna); Unexpected Maker OMGS3 (25x10mm, charger and fuel gauge, 8MB/2MB, no IMU).
 - [ ] Power for the AtomS3R: no battery charger and it runs from 5V, so add a lithium charger + 5V boost board for the 16650 (Wi-Fi peaks at 350mA, plus the LEDs).
 - [ ] Pins the current firmware uses (for the port): LEDs 4/12, 25/27, 21/23; IMU SDA 5 / SCL 18; battery 34 and 35 (reads both, uses the higher); random seed reads 14 (use esp_random() on the S3).
@@ -59,48 +62,109 @@ Moving from the ESP32 to the ESP32-S3: built-in USB, 8MB PSRAM, more flash. The 
 - [ ] Antenna must be outside the carbon tube (carbon blocks radio): put it in the hub or end cap.
 - [ ] Replaces the ESP32-PICO-V3-02 / ItsyBitsy idea (the S3 has built-in USB and more PSRAM).
 
-## 10. USB on the props (no more taking them apart)
+## 7. USB on the props (no more taking them apart)
 - [ ] Future props: wire the USB socket's data lines to the board, not just charging. On the S3, D- goes to GPIO19 and D+ to GPIO20 (no extra chip). On a classic ESP32 you need a USB-serial chip plus the auto-reset transistors.
 - [ ] USB-C socket with 5.1k resistors on CC1/CC2; keep a known data cable with the props.
 - [ ] Make BOOT (GPIO0) reachable (a tiny button or a pad) to recover a prop if the firmware stops USB working.
 
-## 11. Big storage for animations: SD NAND
+## 8. Big storage for animations: SD NAND
+
 An "SD NAND" chip is a soldered-on chip that works exactly like an SD card: no socket to shake loose, built-in wear levelling and ECC.
-- [ ] **Buy to test:** Adafruit SPI Flash SD Card - XTSD (ADA4899), £9.20 for 512MB at The Pi Hut (also 2GB and 4GB). Wire 3V, GND, SCK, MOSI, MISO, CS to the AtomS3R and use the normal ESP32 Arduino SD library. 1-bit SPI only, a few MB/s, enough for dragon frames.
+
+- [ ] Buy to test: Adafruit SPI Flash SD Card - XTSD (ADA4899), £9.20 for 512MB at The Pi Hut (also 2GB and 4GB). Wire 3V, GND, SCK, MOSI, MISO, CS to the AtomS3R and use the normal ESP32 Arduino SD library. 1-bit SPI only, a few MB/s, enough for dragon frames.
 - [ ] Measure read speed and the time to load one dragon frame (71x71, about 5KB).
 - [ ] For our own board later: bare chips such as CS Semiconductor CSNP4GCR01 (4Gb, about 480MB usable, under £3 at LCSC, 6x8mm LGA-8), wired in 4-bit SD mode for about 15MB/s reads.
 - [ ] 480MB holds about 95,000 dragon frames (about an hour at 30 frames a second).
 
-## 12. Our own circuit board (later)
+## 9. Our own circuit board (later)
 - [ ] Based on the ESP32-S3-PICO-1-N8R8 (7x7mm; 8MB flash and 8MB PSRAM inside; no flash chip or crystal needed). It's the same chip as the AtomS3R, so the firmware carries over.
 - [ ] On the board: USB-C straight to GPIO19/20; a BOOT pad or button; a lithium charger chip (about 1A for the 16650) with protection; a 3.3V regulator good for 500mA+; a battery divider on an ADC1 pin; a BMI270 IMU close to the spin axis; 6 LED pins under 32; SD NAND for patterns and animations.
 - [ ] Follow Espressif's hardware design guidelines for the antenna. Keep the antenna area clear and away from carbon, or use a U.FL socket and an external antenna.
 - [ ] If they are ever sold: a board using the bare chip needs its own radio certification. A pre-certified module (for example ESP32-S3-WROOM-1-N16R8) avoids most of that.
 - [ ] 8MB of flash is enough for the 120-pattern limit (about 5.7MB of storage after the 576K updater and the 1792K firmware). Use SD NAND for long animations rather than a bigger flash chip.
 
-## 13. Image editor: "Start from" ideas
-- [ ] **Search the web for pictures (option 1):** type keywords, see a grid of pictures, tap one and it goes through the Photo size page (frame or dragon circle, then "How it will look").
-  - Use **Pixabay** with the illustration and vector filters, as bold, simple pictures look far better on LEDs than photos. (Unsplash and Pexels are mostly photos.)
+## 10. Image editor: "Start from" ideas
+- [ ] Search the web for pictures (option 1): type keywords, see a grid of pictures, tap one and it goes through the Photo size page (frame or dragon circle, then "How it will look").
+  - Use Pixabay with the illustration and vector filters, as bold, simple pictures look far better on LEDs than photos. (Unsplash and Pexels are mostly photos.)
   - Pixabay pictures are free to use. Searching needs a key: don't put it in the app, but route searches through the website (ledhoop.co.uk), which also allows changing providers without an app update.
   - Only works when the phone is online.
-- [ ] **AI-made pictures (option 3):** type what you want and an AI image service draws it in an LED-friendly style (bold, simple, bright colours on black), then it goes through the Photo size page.
-  - Gives any subject and the best-looking results, but **costs money for every picture**.
+- [ ] AI-made pictures (option 3): type what you want and an AI image service draws it in an LED-friendly style (bold, simple, bright colours on black), then it goes through the Photo size page.
+  - Gives any subject and the best-looking results, but costs money for every picture.
   - Needs an account with an AI image service, and the key kept on the website (ledhoop.co.uk), not in the app.
   - Only works when the phone is online. Decide on a limit per user to control the cost.
 
+## 11. New feature ideas (1 December 2026, not started)
 
-my stuff
+Keep RAM in mind (about 34K spare), and every feature must keep Wi-Fi updates working.
+
+### Community and location
+
+- [ ] Spinners nearby on a map: opt-in "I'm out spinning" check-in sent to a small server (for example on ledhoop.co.uk). Show only a rough area, expire check-ins after about an hour, one tap to hide. Tap a dot to ask to join.
+- [ ] Community pattern gallery: share and download patterns through the same website.
+- [ ] Find my prop: the app saves where the phone was when it last saw each prop, and shows Bluetooth signal strength to help find it.
+
+### Fitness
+
+- [ ] Use the motion sensor (MPU9250 code already reads it, but only prints to serial) to count spins, spin speed, active time, drops (jolt then still) and throws (free fall). The app collects them after each session and shows charts and streaks. Calories only as a rough estimate.
+- [ ] Heart rate colours: props change colour with heart rate from a smartwatch or chest strap (read by the phone, sent over Bluetooth).
+
+### Sound and lighting
+
+- [ ] Sound reactive: start with the phone's microphone (the app finds the beat and sends pulse / change-pattern commands). Later, a small I2S microphone on the ESP32-S3 board.
+- [ ] DMX: Art-Net/sACN on the prop itself is tight for RAM with Bluetooth on. Instead, the phone or a small ESP32 bridge box receives DMX and passes it on to the props.
+- [ ] Choreography timeline: line patterns up against a music track in the app; all props play the show in time.
+
+### Multi-prop and games
+
+- [ ] ESP-NOW sync: direct ESP32-to-ESP32 radio (no router), lower delay than the Bluetooth master/slave link. Also helps keep both dragon ends on the same frame.
+- [ ] Colour jump game: point or flick your prop at another spinner's prop and your colour jumps across to theirs. Ways to do it:
+  - Simple: a "throw" flick (from the motion sensor) sends the colour to the nearest prop (strongest radio signal over ESP-NOW or Bluetooth).
+  - Compass: use the magnetometer heading to pick which prop you're pointing at (needs to know where each prop is; rough).
+  - Real pointing: an infrared LED in the tip and an IR receiver on each prop, like laser tag. Most accurate, needs new hardware.
+  - Game modes: tag (whoever has the colour is "it"), pass the colour round a circle, team colours.
+- [ ] Flow battle: two spinners' props score each other's tricks from the motion data.
+- [ ] Crowd mode: the audience picks the pattern from their phones (a vote sent to the performer's app).
+- [ ] Tutorial mode: the prop lights up to show the next move or where to catch.
+
+### Prop behaviour
+
+- [ ] Gesture control: shake to change pattern, hold still to dim (ties in with "switch LEDs off when not moving").
+- [ ] POV that keeps its shape: use the gyro to match line timing to spin speed, so images don't stretch or squash.
+- [ ] Long-exposure camera mode in the app for light-trail photos.
+
+### More ideas (added later on 1 December 2026)
+
+- [ ] Throw sync: the motion sensor spots when a prop is in the air (free fall) and tells the other props, so they all switch pattern together at the moment of the throw. ESP-NOW would be quicker than Bluetooth.
+- [ ] Move shortcuts: set moves (quick flick, double tap on the handle, full stop) each switch to a chosen pattern. Later, a "record a move" button in the app so you teach the prop your own move and pick its pattern.
+- [ ] Gravity patterns: colours act like liquid or sand, pooling at the bottom when you slow down and flung to the ends when you spin fast. Or long trails at speed that break into sparkles as you slow.
+- [ ] Still hoop pattern: the pattern stays fixed in the air while the hoop turns, so it looks like it isn't moving. The prop tracks its own rotation (gyro) and shifts the pattern the other way; use the magnetometer to stop it drifting.
+- [ ] Blend when close: props that are near each other (radio signal strength) blend colours as they pass. (Fairly easy.)
+- [ ] Breathing mode: a slow glow that follows slow, gentle flow, for meditative spinning. (Fairly easy.)
+- [ ] Trick counter: the prop flashes gold when you land a move cleanly. (Medium: needs move recognition.)
+- [ ] Paint mode: wave the prop and it leaves a pattern hanging in the air. (Hard: needs precise position tracking, which cheap sensors struggle with.)
+- [ ] Selfie sync: the phone camera triggers a strobe pattern so photos come out sharp.
+- [ ] Kids' mode: big, gentle, slower patterns.
+- [ ] Busking mode: a tap on the prop plays a rainbow "thank you" burst when someone tips.
+- [ ] Crowd noise: the phone's microphone hears applause or cheering and makes the props flare up.
+- [ ] Voice control: say "fire" or "rainbow" and the phone tells the prop to switch; it could also spell your words across the prop as text. A Bluetooth earbud mic hears you better than a phone in your pocket. Phones can use an earbud and the props (Bluetooth Low Energy) at the same time, but test the delay with several props connected.
+- [ ] Low battery warning: a gentle flash before the battery runs out mid-show.
+- [ ] Follow the leader: everyone's props copy the spinner in the middle.
+- [ ] Time and weather patterns: warm colours at sunset, cool at night, or patterns that follow the weather (from the phone).
+- [ ] Left-behind alarm: the prop notices it has lost the phone's Bluetooth signal and starts flashing, so the phone doesn't need to do anything. Bluetooth Low Energy can stay connected all day with little battery use.
+- [ ] Poi plane colours: the head changes colour with spin direction (forwards or backwards), so the trails show your planes.
+- [ ] Poi pairs: two poi sync so colours mirror, clash or swap when they cross.
+- [ ] Hoop speed colours: colour shifts with spin speed, or one bright spot stays facing the audience as the hoop turns.
+- [ ] Fire mode: copies real fire poi: flickering orange that dims as you slow down. Good for practising safely before going onto real fire.
+- [ ] Duet mode: two spinners' props take turns leading, swapping who sets the pattern.
+- [ ] Practice timer: the prop changes colour every few minutes to remind you to switch hands or try a new move.
+- [ ] Colour tag by getting close: pass the colour by bringing your prop close to someone else's (radio signal strength, no extra hardware). Or a jam mode where a whole group passes one colour round the circle like a ball of light.
+
+## My stuff
 
 - Look into animating vids
-
 - video into gif
-
 - sharpening doesnt work at all
-
 - run another thread that if it deosnt get to a certain point by a certain time, it reflashes the updaterprop
-
-
-
 - Two pieces of pla printed lengthwise and then push together, space inside for lead, so can just undo tubes pull out and then change lead position? Make spacers perhaps ? To adjust where to go?
 - Look into latch circuit - order parts
 - create wiring diagram for all props and build instructions
@@ -114,8 +178,5 @@ my stuff
 - add fitness, how much you have run the prop, tracker, tasining time, turns stalls, throws, drops, ccals
 - find other pixel prop users locally , show gps if anyone is about - ask to join
 - think about more people joining and user groupos and community etc
-
 - different colour themes
 - test for smaller phones and for landcape mode
-  
-  
