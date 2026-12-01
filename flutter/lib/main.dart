@@ -22,6 +22,7 @@ import 'package:PixelProps/appbar.dart';
 import 'package:PixelProps/app_theme.dart';
 import 'package:PixelProps/splash.dart';
 import 'package:PixelProps/compat.dart';
+import 'package:PixelProps/ui_kit.dart';  // 2.7
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:PixelProps/widgets.dart';
 import 'package:PixelProps/prop_finder.dart';
@@ -137,28 +138,54 @@ class BluetoothOffScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Icon(
-              Icons.bluetooth_disabled,
-              size: 200.0,
-              color: AppColors.orange,
-            ),
-            Text(
-              'Bluetooth Adapter is ${state.name}.',
-              style: Theme.of(context)
-                  .primaryTextTheme
-                  .titleMedium
-                  ?.copyWith(color: AppColors.text),
-            ),
-          ],
-        ),
-      ),
-    );
+    return Scaffold(  // 2.7
+      backgroundColor: AppColors.background,  // 2.7
+      body: SafeArea(  // 2.7
+        child: Center(  // 2.7
+          child: Padding(  // 2.7
+            padding: const EdgeInsets.all(28),  // 2.7
+            child: Column(  // 2.7
+              mainAxisSize: MainAxisSize.min,  // 2.7
+              children: <Widget>[  // 2.7
+                const PPLogo(size: 96),  // 2.7
+                const SizedBox(height: 24),  // 2.7
+                Row(  // 2.7
+                  mainAxisSize: MainAxisSize.min,  // 2.7
+                  children: [  // 2.7
+                    const Icon(Icons.bluetooth_disabled_rounded,  // 2.7
+                        color: AppColors.orange, size: 28),  // 2.7
+                    const SizedBox(width: 8),  // 2.7
+                    Text(  // 2.7
+                        state == BluetoothAdapterState.off  // 2.7
+                            ? 'Bluetooth is off'  // 2.7
+                            : 'Bluetooth isn\'t ready',  // 2.7
+                        style: heading(size: 22, colour: AppColors.text)),  // 2.7
+                  ],  // 2.7
+                ),  // 2.7
+                const SizedBox(height: 10),  // 2.7
+                const Text(  // 2.7
+                  'Pixel Props uses Bluetooth to find and control your props. Turn it on to carry on.',  // 2.7
+                  textAlign: TextAlign.center,  // 2.7
+                  style: TextStyle(color: AppColors.subtitleText, fontSize: 14.5),  // 2.7
+                ),  // 2.7
+                if (Platform.isAndroid && state == BluetoothAdapterState.off) ...[  // 2.7
+                  const SizedBox(height: 22),  // 2.7
+                  PrimaryButton(  // 2.7
+                    icon: Icons.bluetooth_rounded,  // 2.7
+                    label: 'Turn on Bluetooth',  // 2.7
+                    onPressed: () async {  // 2.7
+                      try {  // 2.7
+                        await FlutterBluePlus.turnOn();  // 2.7
+                      } catch (_) {}  // 2.7
+                    },  // 2.7
+                  ),  // 2.7
+                ],  // 2.7
+              ],  // 2.7
+            ),  // 2.7
+          ),  // 2.7
+        ),  // 2.7
+      ),  // 2.7
+    );  // 2.7
   }
 }
 
@@ -524,11 +551,11 @@ class FindDevicesScreen extends StatelessWidget {
             return AlertDialog(
               title: new Text("Warning"),
               content: new Text(
-                  "Failed to download patterns, please make sure your connected to the internet, restart app and try again."),
+                  "Couldn't download the patterns. Check you're connected to the internet, then restart the app and try again."),  // 2.7
               actions: <Widget>[
                 // usually buttons at the bottom of the dialog
                 new FlatButton(
-                  child: new Text("ok"),
+                  child: new Text("OK"),  // 2.7
                   onPressed: () {
                     print("Pressed ok");
                     Navigator.of(context).pop();
@@ -607,7 +634,7 @@ final directory = await getApplicationDocumentsDirectory();
                       child: Row(
                     children: [
                       FlatButton(
-                        child: new Text("ok"),
+                        child: new Text("OK"),  // 2.7
                         onPressed: () {
                           print("Pressed ok");
 
@@ -619,7 +646,7 @@ final directory = await getApplicationDocumentsDirectory();
                         },
                       ),
                       FlatButton(
-                        child: new Text("cancel"),
+                        child: new Text("Cancel"),  // 2.7
                         onPressed: () {
                           print("Pressed caNCEL");
                           Navigator.of(context).pop();
@@ -642,11 +669,11 @@ final directory = await getApplicationDocumentsDirectory();
             return AlertDialog(
               title: new Text("Info"),
               content: new Text(
-                  "No internet connection to check and download new patterns."),
+                  "No internet connection, so new patterns can't be checked or downloaded."),  // 2.7
               actions: <Widget>[
                 // usually buttons at the bottom of the dialog
                 new FlatButton(
-                  child: new Text("ok"),
+                  child: new Text("OK"),  // 2.7
                   onPressed: () {
                     print("Pressed ok");
                     Navigator.of(context).pop();

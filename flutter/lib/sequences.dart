@@ -200,13 +200,13 @@ class LoadSaveSequenceState extends State<LoadSaveSequence> {
           ),
           actions: <Widget>[
             FlatButton(
-              child: const Text("cancel"),
+              child: const Text("Cancel"),  // 2.7
               onPressed: () {
                 Navigator.of(context).pop();
               },
             ),
             FlatButton(
-              child: const Text("ok"),
+              child: const Text("OK"),  // 2.7
               onPressed: () {
                 if (this._formKey.currentState!.validate()) {
                   _formKey.currentState!.save(); // Save our form now.

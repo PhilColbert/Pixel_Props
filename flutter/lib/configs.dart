@@ -783,7 +783,7 @@ class HoopParametersState extends State<HoopParameters> {
   Widget build(BuildContext context) {
     if (_result == false) {
       return Scaffold(
-        appBar: AppBar(title: const LogoTitle("Prop settings")),
+        appBar: PagesAppBar(doleading: true, ptitle: "Prop settings"), // was: AppBar(title: const LogoTitle("Prop settings"))  // 2.7
         body: const Center(child: CircularProgressIndicator()),
       );
     }
@@ -1292,14 +1292,14 @@ class aboutHoopState extends State<aboutHoop> {
         return AlertDialog(
           title: new Text("Pixel Props"),
           content: new Text(
-              "Press OK to reset your prop and all patterns on the app - App and prop will restart."),
+              "Reset your prop and remove all patterns from the app? The app and prop will both restart."),  // 2.7
           actions: <Widget>[
             // usually buttons at the bottom of the dialog
             new Container(
                 child: Row(
               children: [
                 FlatButton(
-                  child: new Text("ok"),
+                  child: new Text("OK"),  // 2.7
                   onPressed: () {
                     print("Pressed ok");
 
@@ -1311,7 +1311,7 @@ class aboutHoopState extends State<aboutHoop> {
                   },
                 ),
                 FlatButton(
-                  child: new Text("cancel"),
+                  child: new Text("Cancel"),  // 2.7
                   onPressed: () {
                     print("Pressed caNCEL");
                     Navigator.of(context).pop();
@@ -1338,14 +1338,14 @@ class aboutHoopState extends State<aboutHoop> {
         // return object of type Dialog
         return AlertDialog(
           title: new Text("Pixel Props"),
-          content: new Text("Press OK to reset your prop"),
+          content: new Text("Reset your prop?"),  // 2.7
           actions: <Widget>[
             // usually buttons at the bottom of the dialog
             new Container(
                 child: Row(
               children: [
                 FlatButton(
-                  child: new Text("ok"),
+                  child: new Text("OK"),  // 2.7
                   onPressed: () {
                     print("Pressed ok");
 
@@ -1357,7 +1357,7 @@ class aboutHoopState extends State<aboutHoop> {
                   },
                 ),
                 FlatButton(
-                  child: new Text("cancel"),
+                  child: new Text("Cancel"),  // 2.7
                   onPressed: () {
                     print("Pressed caNCEL");
                     Navigator.of(context).pop();
@@ -1384,14 +1384,14 @@ class aboutHoopState extends State<aboutHoop> {
         // return object of type Dialog
         return AlertDialog(
           title: new Text("Pixel Props"),
-          content: new Text("Press OK to remove patterns off your prop"),
+          content: new Text("Remove all patterns from your prop?"),  // 2.7
           actions: <Widget>[
             // usually buttons at the bottom of the dialog
             new Container(
                 child: Row(
               children: [
                 FlatButton(
-                  child: new Text("ok"),
+                  child: new Text("OK"),  // 2.7
                   onPressed: () {
                     print("Pressed ok");
 
@@ -1403,7 +1403,7 @@ class aboutHoopState extends State<aboutHoop> {
                   },
                 ),
                 FlatButton(
-                  child: new Text("cancel"),
+                  child: new Text("Cancel"),  // 2.7
                   onPressed: () {
                     print("Pressed caNCEL");
                     Navigator.of(context).pop();
@@ -1581,7 +1581,7 @@ class UploadSequenceState extends State<UploadSequence> {
                                       actions: <Widget>[
                                         // usually buttons at the bottom of the dialog
                                         new FlatButton(
-                                          child: new Text("ok"),
+                                          child: new Text("OK"),  // 2.7
                                           onPressed: () {
                                             print("Pressed ok");
                                             Navigator.of(context).pop();
@@ -1609,11 +1609,11 @@ class UploadSequenceState extends State<UploadSequence> {
           return AlertDialog(
             title: new Text("Warning"),
             content: new Text(
-                "Pattern is over 30Kb - please upload a smaller one ( convert to 8bit? )"),
+                "This pattern is over 30 KB, too big for the prop. Try a smaller one, or save it as an 8-bit BMP."),  // 2.7
             actions: <Widget>[
               // usually buttons at the bottom of the dialog
               new FlatButton(
-                child: new Text("ok"),
+                child: new Text("OK"),  // 2.7
                 onPressed: () {
                   print("Pressed ok");
                   Navigator.of(context).pop();
@@ -1712,7 +1712,7 @@ showDialog(
                                       actions: <Widget>[
                                         // usually buttons at the bottom of the dialog
                                         new FlatButton(
-                                          child: new Text("ok"),
+                                          child: new Text("OK"),  // 2.7
                                           onPressed: () {
                                             print("Pressed ok");
                                             Navigator.of(context).pop();
@@ -1742,11 +1742,11 @@ showDialog(
                     // return object of type Dialog
                     return AlertDialog(
                       title: new Text("Info"),
-                      content: new Text("Pattern received and copied to My Patterns folder."),
+                      content: new Text("Pattern added to My Patterns."),  // 2.7
                       actions: <Widget>[
                         // usually buttons at the bottom of the dialog
                         new FlatButton(
-                          child: new Text("ok"),
+                          child: new Text("OK"),  // 2.7
                           onPressed: () {
                             print("Pressed ok");
                              Navigator.of(context).pop();
@@ -1768,11 +1768,11 @@ showDialog(
           return AlertDialog(
             title: new Text("Warning"),
             content: new Text(
-                "Your pattern name is not unique - please use a different name."),
+                "There's already a pattern with that name. Please choose a different name."),  // 2.7
             actions: <Widget>[
               // usually buttons at the bottom of the dialog
               new FlatButton(
-                child: new Text("ok"),
+                child: new Text("OK"),  // 2.7
                 onPressed: () {
                   print("Pressed ok");
                   Navigator.of(context).pop();
@@ -2001,7 +2001,7 @@ class UploadPatternState extends State<UploadPattern> {
                                       actions: <Widget>[
                                         // usually buttons at the bottom of the dialog
                                         new FlatButton(
-                                          child: new Text("ok"),
+                                          child: new Text("OK"),  // 2.7
                                           onPressed: () {
                                             print("Pressed ok");
                                             Navigator.of(context).pop();
@@ -2029,11 +2029,11 @@ class UploadPatternState extends State<UploadPattern> {
           return AlertDialog(
             title: new Text("Warning"),
             content: new Text(
-                "Pattern is over 30Kb - please upload a smaller one ( convert to 8bit? )"),
+                "This pattern is over 30 KB, too big for the prop. Try a smaller one, or save it as an 8-bit BMP."),  // 2.7
             actions: <Widget>[
               // usually buttons at the bottom of the dialog
               new FlatButton(
-                child: new Text("ok"),
+                child: new Text("OK"),  // 2.7
                 onPressed: () {
                   print("Pressed ok");
                   Navigator.of(context).pop();
@@ -2135,7 +2135,7 @@ showDialog(
                                       actions: <Widget>[
                                         // usually buttons at the bottom of the dialog
                                         new FlatButton(
-                                          child: new Text("ok"),
+                                          child: new Text("OK"),  // 2.7
                                           onPressed: () {
                                             print("Pressed ok");
                                             Navigator.of(context).pop();
@@ -2165,11 +2165,11 @@ showDialog(
                     // return object of type Dialog
                     return AlertDialog(
                       title: new Text("Info"),
-                      content: new Text("Pattern received and copied to My Patterns folder."),
+                      content: new Text("Pattern added to My Patterns."),  // 2.7
                       actions: <Widget>[
                         // usually buttons at the bottom of the dialog
                         new FlatButton(
-                          child: new Text("ok"),
+                          child: new Text("OK"),  // 2.7
                           onPressed: () {
                             print("Pressed ok");
                              Navigator.of(context).pop();
@@ -2191,11 +2191,11 @@ showDialog(
           return AlertDialog(
             title: new Text("Warning"),
             content: new Text(
-                "Your pattern name is not unique - please use a different name."),
+                "There's already a pattern with that name. Please choose a different name."),  // 2.7
             actions: <Widget>[
               // usually buttons at the bottom of the dialog
               new FlatButton(
-                child: new Text("ok"),
+                child: new Text("OK"),  // 2.7
                 onPressed: () {
                   print("Pressed ok");
                   Navigator.of(context).pop();

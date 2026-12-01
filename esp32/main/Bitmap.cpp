@@ -206,12 +206,16 @@ void Bitmap::displayRow(File &source, uint8_t tick) {
   if (dragon) {                                            // 2.7
     if (!loaded) {                                         // 2.7
       BMP_Status st = load(source);                        // 2.7 status kept for the diagnostics
-      if (st == BMP_OK) dragonLoadFile(source);            // 2.7
+      if (st == BMP_OK && !dragonAnimStart(source)) dragonLoadFile(source); // 2.7 animation, else the whole image into memory
 #ifdef DRAGON_DIAG                                         // 2.7
       if (!dragon_diag_said) { dragonDiag(source, st); dragon_diag_said = true; } // 2.7 once per pattern
 #endif                                                     // 2.7
       if (st != BMP_OK) { return; };                       // 2.7
     }                                                      // 2.7
+    if (dragon_anim) {                                     // 2.7 animation: load the next frame a piece at a time
+      dragonAnimStep(source);                              // 2.7
+      dragonDraw(dragon_anim_buf[0]);                      // 2.7
+    } else                                                 // 2.7
     dragonDraw(dragon_img);                                // 2.7
     return;                                                // 2.7
   }                                                        // 2.7
@@ -236,6 +240,8 @@ void Bitmap::displayRow(const uint8_t *pgm_addr, uint8_t tick) {
       dragon_dbg_builtin_said = true;                                            // 2.7
     }                                                                            // 2.7
 #endif                                                                           // 2.7
+    dragon_pix_offs = data_offs;                           // 2.7 whole image in memory
+    dragon_h = height;                                     // 2.7
     dragonDraw(pgm_addr);                                  // 2.7 built-in images are already in memory
     return;                                                // 2.7
   }                                                        // 2.7
@@ -382,6 +388,9 @@ void Bitmap::setDragon(CRGB *spoke1, CRGB *spoke2, CRGB *spoke3, int leds_per_sp
 void Bitmap::dragonFree()                                                        // 2.7
 {                                                                                // 2.7
   if (dragon_img != nullptr) { free(dragon_img); dragon_img = nullptr; }         // 2.7
+  for (int k = 0; k < 2; k++)                                                    // 2.7 animation buffers
+    if (dragon_anim_buf[k] != nullptr) { free(dragon_anim_buf[k]); dragon_anim_buf[k] = nullptr; } // 2.7
+  dragon_anim = false;                                                           // 2.7
   dragon_dbg_builtin_said = false;                                               // 2.7 next pattern may print again
   dragon_diag_said = false;                                                      // 2.7 next pattern prints its diagnostics
 }                                                                                // 2.7
@@ -411,12 +420,16 @@ void Bitmap::dragonDiag(File &source, BMP_Status st)                            
   }                                                                              // 2.7
   Serial.printf("Dragon diag: memory free %u, largest block %u, image limit %u\n", // 2.7
                 (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap(), (unsigned)DRAGON_MAX_FILE); // 2.7
-  if (st == BMP_OK)                                                              // 2.7
+  if (st == BMP_OK && dragon_anim)                                               // 2.7
+    Serial.printf("Dragon diag: animation, %u frames, %u ms each, 2 frame buffers of %u bytes\n", // 2.7
+                  dragon_anim_frames, dragon_anim_ms, (unsigned)dragon_anim_frame_bytes); // 2.7
+  else if (st == BMP_OK)                                                         // 2.7 was: if (st == BMP_OK)
     Serial.printf("Dragon diag: copy into memory %s\n", dragon_img ? "OK" : "FAILED"); // 2.7
 
   // verdict                                                                     // 2.7
   if (st != BMP_OK)                                                              // 2.7
     Serial.printf("Dragon diag: RESULT NOT SHOWN - %s (spokes are not updated)\n", (st <= 6) ? why[st] : "unknown error"); // 2.7
+  else if (dragon_anim)                              Serial.println("Dragon diag: RESULT SHOULD SHOW (animation)"); // 2.7
   else if (dragon_img == nullptr) {                                              // 2.7
     if (len == 0)                                    Serial.println("Dragon diag: RESULT BLACK - file is empty (upload failed?)"); // 2.7
     else if (len > DRAGON_MAX_FILE)                  Serial.printf("Dragon diag: RESULT BLACK - file is %u bytes, over the %u limit\n", (unsigned)len, (unsigned)DRAGON_MAX_FILE); // 2.7
@@ -442,6 +455,8 @@ void Bitmap::dragonLoadFile(File &source)                                       
     Serial.printf("Dragon: image is %u bytes, too big to load\n", (unsigned)len); // 2.7
     return;                                                                      // 2.7
   }                                                                              // 2.7
+  dragon_pix_offs = data_offs;                                                   // 2.7 whole file in memory: pixels start at data_offs
+  dragon_h = height;                                                             // 2.7
   dragon_img = (uint8_t *)malloc(len);                                           // 2.7
   if (dragon_img == nullptr) { Serial.println("Dragon: no memory for image"); return; } // 2.7
   source.seek(0);                                                                // 2.7
@@ -457,11 +472,87 @@ void Bitmap::dragonLoadFile(File &source)                                       
 #endif                                                                           // 2.7
 }                                                                                // 2.7
 
+// Animation check, once when the pattern starts. A dragon image is played as an   // 2.7
+// animation when its height is N whole frames (N >= 2) of width x width and the   // 2.7
+// file header's bytes 8-9 say N. Bytes 6-7 are the frame time in ms. Reads        // 2.7
+// frame 0 straight away; the rest are read a piece at a time while playing.      // 2.7
+bool Bitmap::dragonAnimStart(File &source)                                       // 2.7
+{                                                                                // 2.7
+  dragonFree();                                                                  // 2.7
+  if (width == 0 || height < 2 * width || height % width != 0) return false;     // 2.7 not N whole square frames
+  uint8_t hb[4];                                                                 // 2.7
+  source.seek(6);                                                                // 2.7
+  if (source.read(hb, 4) != 4) return false;                                     // 2.7
+  uint16_t ms = hb[0] | (hb[1] << 8), count = hb[2] | (hb[3] << 8);              // 2.7
+  uint16_t n = height / width;                                                   // 2.7
+  if (count != n) return false;                                                  // 2.7 not marked as an animation: a normal image
+  uint32_t fb = (uint32_t)row_bytes * width;                                     // 2.7 bytes in one frame
+  uint32_t len = source.size();                                                  // 2.7
+  if (len < data_offs + fb) return false;                                        // 2.7 not even one whole frame
+  uint16_t whole = (len - data_offs) / fb;                                       // 2.7 frames actually in the file
+  if (whole < n) {                                                               // 2.7
+    Serial.printf("Dragon: animation file is short, playing %u of %u frames\n", whole, n); // 2.7
+    n = whole;                                                                   // 2.7
+  }                                                                              // 2.7
+  dragon_anim_buf[0] = (uint8_t *)malloc(fb);                                    // 2.7
+  dragon_anim_buf[1] = (uint8_t *)malloc(fb);                                    // 2.7
+  if (!dragon_anim_buf[0] || !dragon_anim_buf[1]) {                              // 2.7
+    Serial.println("Dragon: no memory for animation frames");                    // 2.7
+    dragonFree();                                                                // 2.7 spokes go black
+    return true;                                                                 // 2.7 still an animation: don't load it whole
+  }                                                                              // 2.7
+  source.seek(data_offs);                                                        // 2.7 frame 0
+  if (source.read(dragon_anim_buf[0], fb) != fb) {                               // 2.7
+    Serial.println("Dragon: animation read failed");                             // 2.7
+    dragonFree();                                                                // 2.7
+    return true;                                                                 // 2.7
+  }                                                                              // 2.7
+  dragon_anim = true;                                                            // 2.7
+  dragon_anim_frames = n;                                                        // 2.7
+  dragon_anim_ms = (ms >= 20) ? ms : DRAGON_ANIM_MS_DEFAULT;                     // 2.7
+  dragon_anim_frame_bytes = fb;                                                  // 2.7
+  dragon_pix_offs = 0;                                                           // 2.7 a frame buffer holds pixels only
+  dragon_h = width;                                                              // 2.7 one square frame
+  dragon_anim_next = (n > 1) ? 1 : 0;                                            // 2.7
+  dragon_anim_got = 0;                                                           // 2.7
+  dragon_anim_due_ms = millis() + dragon_anim_ms;                                // 2.7
+#ifdef DRAGON_DEBUG                                                              // 2.7
+  Serial.printf("Dragon: animation, %u frames of %dx%d, %u ms each, %u bytes a frame\n", // 2.7
+                n, width, width, dragon_anim_ms, (unsigned)fb);                  // 2.7
+#endif                                                                           // 2.7
+  return true;                                                                   // 2.7
+}                                                                                // 2.7
+// Each redraw: read one piece of the next frame; once it is all loaded and its   // 2.7
+// time has come, swap the buffers so it is shown.                                // 2.7
+void Bitmap::dragonAnimStep(File &source)                                        // 2.7
+{                                                                                // 2.7
+  if (!dragon_anim || dragon_anim_frames < 2) return;                            // 2.7
+  if (dragon_anim_got < dragon_anim_frame_bytes) {                               // 2.7 still loading
+    if (dragon_anim_got == 0)                                                    // 2.7 start of the frame
+      source.seek(data_offs + (uint32_t)dragon_anim_next * dragon_anim_frame_bytes); // 2.7
+    uint32_t want = dragon_anim_frame_bytes - dragon_anim_got;                   // 2.7
+    if (want > DRAGON_ANIM_PIECE) want = DRAGON_ANIM_PIECE;                      // 2.7
+    int got = source.read(dragon_anim_buf[1] + dragon_anim_got, want);           // 2.7
+    if (got <= 0) { dragon_anim_got = 0; return; }                               // 2.7 read failed: try this frame again
+    dragon_anim_got += got;                                                      // 2.7
+    return;                                                                      // 2.7 one piece per redraw
+  }                                                                              // 2.7
+  uint32_t now = millis();                                                       // 2.7
+  if ((int32_t)(now - dragon_anim_due_ms) < 0) return;                           // 2.7 not time yet
+  uint8_t *t = dragon_anim_buf[0];                                               // 2.7 swap: show the loaded frame
+  dragon_anim_buf[0] = dragon_anim_buf[1];                                       // 2.7
+  dragon_anim_buf[1] = t;                                                        // 2.7
+  dragon_anim_next = (dragon_anim_next + 1) % dragon_anim_frames;                // 2.7
+  dragon_anim_got = 0;                                                           // 2.7
+  dragon_anim_due_ms += dragon_anim_ms;                                          // 2.7 steady timing
+  if ((int32_t)(now - dragon_anim_due_ms) > (int32_t)dragon_anim_ms)             // 2.7 far behind (e.g. after a pause)
+    dragon_anim_due_ms = now + dragon_anim_ms;                                   // 2.7
+}                                                                                // 2.7
 // Colour of one image pixel. x left to right, y bottom to top (BMP row order).  // 2.7
 CRGB Bitmap::dragonPixel(const uint8_t *img, int x, int y)                       // 2.7
 {                                                                                // 2.7
-  if (x < 0 || y < 0 || x >= width || y >= height) return CRGB::Black;          // 2.7
-  const uint8_t *row = img + data_offs + (uint32_t)y * row_bytes;                // 2.7
+  if (x < 0 || y < 0 || x >= width || y >= dragon_h) return CRGB::Black;        // 2.7 was height
+  const uint8_t *row = img + dragon_pix_offs + (uint32_t)y * row_bytes;          // 2.7 was data_offs
   switch (bpp) {                                                                 // 2.7
     case 8:  return palette[row[x]];                                             // 2.7
     case 4:  return palette[(x & 1) ? (row[x >> 1] & 0x0F) : (row[x >> 1] >> 4)]; // 2.7
@@ -495,8 +586,8 @@ void Bitmap::dragonDraw(const uint8_t *img)                                     
 
   // centre of the image, and image pixels per LED spacing                       // 2.7
   float cx = (width - 1) * 0.5f;                                                 // 2.7
-  float cy = (height - 1) * 0.5f;                                                // 2.7
-  float half = (width < height ? width : height) * 0.5f;                         // 2.7
+  float cy = (dragon_h - 1) * 0.5f;                                              // 2.7 was height
+  float half = (width < dragon_h ? width : dragon_h) * 0.5f;                     // 2.7 was height
   float scale = half / (DRAGON_HUB_GAP + dragon_leds);                           // 2.7
 
   for (int s = 0; s < DRAGON_SPOKES; s++) {                                      // 2.7

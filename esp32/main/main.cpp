@@ -127,6 +127,7 @@ command
 '{-l' - pattern list starts, followed by how many // 2.7
 '{-w' - pattern names, each starting with / // 2.7
 '{-e' - pattern list ends, followed by how many were sent // 2.7
+'{-u' - largest upload the prop can take now, in bytes // 2.7
 '{-ps' - power and space left
 '{-t' - prop type
 '{-a' - ble connect to name
@@ -236,6 +237,17 @@ bool new_colour=false;
 #define PATTERN_BUFFER_SIZE 30000
 unsigned char *pattern_to_save = nullptr;
 bool pattern_data_lost = false;   // true if image data arrived while there was no buffer
+// 2.7 Uploads bigger than PATTERN_BUFFER_SIZE (e.g. dragon animations) are written
+// 2.7 straight to flash as they arrive, into UPLOAD_TMP, then renamed when complete.
+#define UPLOAD_TMP "/upload.tmp" // 2.7
+bool stream_upload = false;       // 2.7 this upload goes straight to flash
+File stream_file;                 // 2.7 the temporary file it is written to
+static void stream_upload_abort() // 2.7 close and delete the temporary file
+{ // 2.7
+  if (stream_file) stream_file.close(); // 2.7
+  if (SPIFFS.exists(UPLOAD_TMP)) SPIFFS.remove(UPLOAD_TMP); // 2.7
+  stream_upload = false; // 2.7
+} // 2.7
 unsigned char sequence_to_save[7000]="[[\"!Rainbow\",\"Specials/Rainbow.bmp\",\"3\",\"5\",\"100%\"],\
 [\"!00fabricbl\",\"Rainbows/fabricbl.bmp\",\"10\",\"5\",\"100%\"],\
 [\"!Fade Out\",\"Specials/Fade Out.bmp\",\"5\",\"5\",\"100%\"],\
@@ -312,6 +324,8 @@ static bool pattern_diag_file(File &f)                                          
     else if (comp != 0 && !(comp == 3 && bpp == 16))   { verdict = "COMPRESSED BMP, not supported"; ok = false; } // 2.7
     else if (ht < 0)                                   { verdict = "TOP-DOWN BMP, not supported"; ok = false; } // 2.7
     else if (len < need)                               { verdict = "SHORT by " + String(need - len) + " bytes (upload incomplete?)"; ok = false; } // 2.7
+    else if (currentBitmap.dragon && w > 0 && ht >= 2 * w && ht % w == 0 && u16(8) == (uint32_t)(ht / w)) // 2.7 dragon animation
+      verdict = "OK (animation, " + String(ht / w) + " frames, " + String(u16(6) >= 20 ? u16(6) : DRAGON_ANIM_MS_DEFAULT) + " ms each)"; // 2.7
     else if (currentBitmap.dragon && len > DRAGON_MAX_FILE) { verdict = "DRAGON BLACK: over " + String(DRAGON_MAX_FILE) + " bytes"; ok = false; } // 2.7
     else if (currentBitmap.dragon && bpp == 16)        { verdict = "DRAGON BLACK: 16-bit not supported"; ok = false; } // 2.7
     else if (currentBitmap.dragon && w != ht)          verdict = "OK, but not square (centre square used)"; // 2.7
@@ -765,6 +779,15 @@ Serial.println("<");
     #endif
 
 
+     if (stream_upload) // 2.7 big upload: write this piece straight to flash
+     { // 2.7
+       int len = rxValue.length(); // 2.7
+       if (current_byte + len > number_bytes) len = number_bytes - current_byte; // 2.7 never more than the size given
+       if (pattern_to_save == nullptr || !stream_file) pattern_data_lost = true; // 2.7 update running, or no file
+       else if (len > 0 && stream_file.write((const uint8_t *)chr, len) != (size_t)len) pattern_data_lost = true; // 2.7 write failed (storage full?)
+       current_byte += rxValue.length(); // 2.7
+     } // 2.7
+     else // 2.7 small upload: into the RAM buffer as before
      for (int f =0;f<rxValue.length();f++)
      {
        //pattern_to_save[current_byte]=chr[f];
@@ -791,6 +814,7 @@ Serial.println("<");
      {
        // part of this image arrived during an update: throw it away, save nothing
        Serial.println("Update: image ignored, it was sent during an update. Send it again.");
+       if (stream_upload) { Serial.println("Upload: big upload failed (update running, or storage full?) - nothing saved"); stream_upload_abort(); } // 2.7
        current_byte=0;
        incoming_pattern=false;
        pattern_data_lost=false;
@@ -802,8 +826,9 @@ Serial.println("<");
  #endif
        // 2.7 Prop full: don't save a new pattern once MAX_PATTERNS are stored
        // (replacing one that is already there is fine). Tell the app.
-       if (!SPIFFS.exists("/"+pattern_name) && count_pattern_files() >= MAX_PATTERNS) // 2.7
+       if (!SPIFFS.exists("/"+pattern_name) && count_pattern_files() - (stream_upload ? 1 : 0) >= MAX_PATTERNS) // 2.7 the temporary file isn't a pattern
        { // 2.7
+         if (stream_upload) stream_upload_abort(); // 2.7
          Serial.println("Pattern not saved: prop is full (" + String(MAX_PATTERNS) + " patterns)"); // 2.7
          std::string full = "{-x" + std::string(String(MAX_PATTERNS).c_str()); // 2.7
          pTxCharacteristic.setValue(String(full.c_str())); // 2.7
@@ -815,6 +840,15 @@ Serial.println("<");
        display_image=pattern_name;
        pattern_name="/"+pattern_name;
 
+       if (stream_upload) // 2.7 already in flash: replace any old pattern with it
+       { // 2.7
+         stream_file.close(); // 2.7
+         if (SPIFFS.exists(pattern_name)) SPIFFS.remove(pattern_name); // 2.7
+         if (SPIFFS.rename(UPLOAD_TMP, pattern_name)) Serial.println("Upload: big upload saved, " + String(number_bytes) + " bytes"); // 2.7
+         else { Serial.println("Upload: could not rename the big upload"); SPIFFS.remove(UPLOAD_TMP); } // 2.7
+         stream_upload = false; // 2.7
+       } // 2.7
+       else { // 2.7 small upload: written from the RAM buffer as before
        pattern_file=SPIFFS.open(pattern_name, "w");
       
 
@@ -830,10 +864,11 @@ Serial.println("<");
     Serial.println("File write failed");
     #endif
   }
+       pattern_file.close(); // 2.7 moved up from below (inside the small-upload part)
+       } // 2.7
        current_byte=0;
        incoming_pattern=false;
      //  is_malloced=false;       
-       pattern_file.close();
 #ifdef PATTERN_DIAG // 2.7
        { // 2.7 check the file just saved
          File chk = SPIFFS.open(pattern_name, "r"); // 2.7
@@ -1083,9 +1118,15 @@ Serial.println(display_image_parameters);
               #ifdef HOOP_DEBUG  
               Serial.println(number_bytes);
               #endif  
+              if (stream_upload) stream_upload_abort(); // 2.7 an earlier big upload never finished
+              if (number_bytes > PATTERN_BUFFER_SIZE) { // 2.7 too big for the RAM buffer: write it straight to flash
+                if (SPIFFS.exists(UPLOAD_TMP)) SPIFFS.remove(UPLOAD_TMP); // 2.7
+                stream_file = SPIFFS.open(UPLOAD_TMP, "w"); // 2.7
+                stream_upload = true; // 2.7 if the file didn't open, the data is marked lost as it arrives
+              } // 2.7
 #ifdef PATTERN_DIAG // 2.7
-              Serial.printf("Pattern diag: upload starting, %d bytes, buffer holds %d%s\n", number_bytes, PATTERN_BUFFER_SIZE, // 2.7
-                            number_bytes > PATTERN_BUFFER_SIZE ? " - TOO BIG: memory past the buffer will be overwritten" : ""); // 2.7
+              Serial.printf("Pattern diag: upload starting, %d bytes, %s\n", number_bytes, // 2.7
+                            stream_upload ? (stream_file ? "streamed straight to flash" : "streamed, but the temporary file could not be created") : "into the RAM buffer"); // 2.7
 #endif // 2.7
               incoming_pattern=true;
               pattern_data_lost=false;
@@ -1525,6 +1566,12 @@ hard_restart();
             pTxCharacteristic.notify();
             delay(50);  
             send_pattern_list(); // 2.7 the real list, after the prop id so the app knows which prop it is
+            { // 2.7 largest upload this prop can take now (uploads stream to flash, so free storage less a margin)
+              int32_t fr = (int32_t)SPIFFS.totalBytes() - (int32_t)SPIFFS.usedBytes() - 8192; // 2.7
+              pTxCharacteristic.setValue("{-u" + String(fr > 0 ? fr : 0)); // 2.7
+              pTxCharacteristic.notify(); // 2.7
+              delay(50); // 2.7
+            } // 2.7
             
             sendparam = "{-t";
             senddata = String(prop_type).c_str();
@@ -2263,6 +2310,7 @@ void onServerConnect()
 
 void onServerDisconnect()
 {
+    if (stream_upload) { Serial.println("Upload: disconnected during a big upload - nothing saved"); stream_upload_abort(); incoming_pattern=false; current_byte=0; } // 2.7
     deviceConnected = false;
     number_devices_connected--;
     ble_restart_required=true;
@@ -5060,25 +5108,25 @@ Serial.println(display_image_parameters);
       current_display_image_parameters=display_image_parameters;
       bool fadeout=false;
       bool nolight=false;
-      bool huechange=false;
+      [[maybe_unused]] bool huechange=false; // 2.7 marked unused (compiler warning), no change
       bool fadein=false;
       bool randompat=false;
       bool randomseq=false;
       double fadestart=0;
       double fade_start_bright=0;
       double fade_end_bright=0;
-      int next_file=0;
+      [[maybe_unused]] int next_file=0; // 2.7 marked unused (compiler warning), no change
       int previous_file=0;
       int current_file=0;
       bool mempattern=false;
       char mempatternno[2];
       int pattno=0;
-      bool not_sent_seq_stop_pause=true;
+      [[maybe_unused]] bool not_sent_seq_stop_pause=true; // 2.7 marked unused (compiler warning), no change
 
         #ifdef HOOP_DEBUG
         Serial.println("\033[1;32mRunning Pattern>>>>>>>>>>>>>>>>\033[0m");
         #endif
-        int sDelay=1;
+        [[maybe_unused]] int sDelay=1; // 2.7 marked unused (compiler warning), no change
         
 
      //   char* sfile;
@@ -5287,7 +5335,7 @@ String sFiletoPlay;
        //   const char* rndFile=jsonDoc[random(0,sequence_array_size)][0];
 
             Serial.println("Continue");
-            if (prop_type=="f" || prop_type=="d")do_accel();
+            //if (prop_type=="f" || prop_type=="d")do_accel(); // 2.7 motion sensor reads off for now (no sensor fitted)
            tick=0;
            
            
@@ -5470,7 +5518,7 @@ String sFiletoPlay;
                   
                 
                 
-                    int endtime=millis()+(stime*1000);
+                    [[maybe_unused]] int endtime=millis()+(stime*1000); // 2.7 marked unused (compiler warning), no change
 
 
               /*      Serial.print("Current millis is ");
@@ -5682,7 +5730,7 @@ void runsesh()
 */
       bool fadeout=false;
       bool nolight=false;
-      bool huechange=false;
+      [[maybe_unused]] bool huechange=false; // 2.7 marked unused (compiler warning), no change
       bool fadein=false;
       bool randompat=false;
       bool randomseq=false;
@@ -5700,10 +5748,10 @@ void runsesh()
         #ifdef HOOP_DEBUG
         Serial.println("\033[1;32mRunning Sequence>>>>>>>>>>>>>>>>\033[0m");
         #endif
-        int sDelay=1;
+        [[maybe_unused]] int sDelay=1; // 2.7 marked unused (compiler warning), no change
         
 
-        char* sfile="fire_purple_comet_r";
+        [[maybe_unused]] const char* sfile="fire_purple_comet_r"; // 2.7 was char* (compiler warnings), not used
         long sbrightness=0;
         long stime=0;
         // loop will restart to 0
@@ -5869,9 +5917,9 @@ void runsesh()
 
           send_power_space();
 
-          const char* sfilePreviousFile= jsonDoc[previous_file][0];
-          const char* sfile= jsonDoc[cs][0];
-          const char* sfileNextFile= jsonDoc[next_file][0];
+          [[maybe_unused]] const char* sfilePreviousFile= jsonDoc[previous_file][0]; // 2.7 marked unused (compiler warning), no change
+          [[maybe_unused]] const char* sfile= jsonDoc[cs][0]; // 2.7 marked unused (compiler warning), no change
+          [[maybe_unused]] const char* sfileNextFile= jsonDoc[next_file][0]; // 2.7 marked unused (compiler warning), no change
 
           if ( command=='s')
           {
@@ -6032,7 +6080,7 @@ Serial.print("sfile ");
           const char* rndFile=jsonDoc[random(0,sequence_array_size)][0];
 
             Serial.println("Continue");
-            if (prop_type=="f"|| prop_type=="d")do_accel();
+            //if (prop_type=="f"|| prop_type=="d")do_accel(); // 2.7 motion sensor reads off for now (no sensor fitted)
            tick=0;
            
            
@@ -6355,7 +6403,7 @@ Serial.print("sfile ");
                                     Serial.println("\033[1;32mClosing File\033[0m");
                                     #endif
                           sf.close();
-                          if (prop_type=="f" || prop_type=="d")do_accel();
+                          //if (prop_type=="f" || prop_type=="d")do_accel(); // 2.7 motion sensor reads off for now (no sensor fitted)
                         }
                       }
                     }
@@ -6634,6 +6682,7 @@ void run_command()
       Serial.print("- - playing pattern number ");
       Serial.println(stored_pattern);
       #endif 
+      [[fallthrough]]; // 2.7 '-' carries on into 'z' as before; this just tells the compiler it's meant
     case 'z':
       #ifdef HOOP_DEBUG
       Serial.println("z - run nothing");
@@ -7168,6 +7217,7 @@ void setup()
       FastLED.setBrightness(BRIGHTNESS5);
       break; 
   }
+  if (SPIFFS.exists(UPLOAD_TMP)) SPIFFS.remove(UPLOAD_TMP); // 2.7 left from a big upload that never finished
   if (currentBitmap.dragon) dragon_startup_animation(); // 2.7 dragon staff start-up rainbow
 #ifdef PATTERN_DIAG // 2.7
   pattern_diag_all(); // 2.7 one line per pattern file, after the prop type is known
@@ -7186,27 +7236,28 @@ void setup()
 
   WiFi.mode(WIFI_OFF);
   // btStop();
-if (sensor_type=='m')
-{
-    Serial.println(F("MPU9250 Sensor coming online")); Serial.println("");
-  Wire.begin(MPU9250_SDA_PIN, MPU9250_SCL_PIN);
-  mySensor.setWire(&Wire);
-//#endif
-
-  mySensor.beginAccel();
-  mySensor.beginGyro();
-  mySensor.beginMag();
-}
-else
-{
-  Serial.println(F("Adafruit 9 DOF Pitch/Roll/Heading Sensor coming online")); Serial.println("");
-  
-  /* Initialise the sensors */
-  initSensors();
-
-  three_spoke_test();
-
-}
+// 2.7 motion sensor start-up commented out for now: no sensor fitted, and the failed I2C reads stalled the dragon
+//if (sensor_type=='m') // 2.7
+//{ // 2.7
+//    Serial.println(F("MPU9250 Sensor coming online")); Serial.println(""); // 2.7
+//  Wire.begin(MPU9250_SDA_PIN, MPU9250_SCL_PIN); // 2.7
+//  mySensor.setWire(&Wire); // 2.7
+////#endif // 2.7
+// // 2.7
+//  mySensor.beginAccel(); // 2.7
+//  mySensor.beginGyro(); // 2.7
+//  mySensor.beginMag(); // 2.7
+//} // 2.7
+//else // 2.7
+//{ // 2.7
+//  Serial.println(F("Adafruit 9 DOF Pitch/Roll/Heading Sensor coming online")); Serial.println(""); // 2.7
+// // 2.7
+//  /* Initialise the sensors */ // 2.7
+//  initSensors(); // 2.7
+// // 2.7
+//  three_spoke_test(); // 2.7
+// // 2.7
+//} // 2.7
   delay(50);
 
   //show_leds();
@@ -7241,7 +7292,7 @@ void loop()
  
   do_ble();
 
-  if (prop_type=="f" || prop_type=="d")do_accel();
+  //if (prop_type=="f" || prop_type=="d")do_accel(); // 2.7 motion sensor reads off for now (no sensor fitted)
    
   run_command();
 

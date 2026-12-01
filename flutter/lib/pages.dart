@@ -242,6 +242,7 @@ class _PagesState extends State<Pages> {
 
       if (vString.startsWith("{-h")) {
         saveDataString("hoop_name", vString.substring(3));
+        Constants.propUploadLimit = null; // a new prop-info reply: forget the last prop's limit  // 2.7
         _defaultName =
             vString.substring(3).trim() == Constants.DEFAULT_PROP_NAME;
       }
@@ -256,6 +257,9 @@ class _PagesState extends State<Pages> {
         Constants.brightness = double.parse(vString.substring(3));
       }
 
+      if (vString.startsWith("{-u")) { // the prop's biggest upload in bytes  // 2.7
+        Constants.propUploadLimit = int.tryParse(vString.substring(3).trim());  // 2.7
+      }  // 2.7
       if (vString.startsWith("{-n")) {
         saveDataString("number_leds", vString.substring(3));
         _needsSetup = _defaultName &&
@@ -274,11 +278,11 @@ class _PagesState extends State<Pages> {
                                     // return object of type Dialog
                                     return AlertDialog(
                                       title: new Text("Warning"),
-                                      content: new Text("App and Hoop software versions different - please update to match."),
+                                      content: new Text("The app and the prop are on different software versions. Update the prop so they match."),  // 2.7
                                       actions: <Widget>[
                                         // usually buttons at the bottom of the dialog
                                         new FlatButton(
-                                          child: new Text("ok"),
+                                          child: new Text("OK"),  // 2.7
                                           onPressed: () {
                                             print("Pressed ok");
                                             Navigator.of(context).pop();
@@ -304,14 +308,14 @@ class _PagesState extends State<Pages> {
               // return object of type Dialog
               return AlertDialog(
                 title: new Text("Warning"),
-                //        content: new Text("App and Hoop software versions different - please update to match."), // \nApp version:" + Constants.VERSIONMAJOR.toString()+
+                //        content: new Text("The app and the prop are on different software versions. Update the prop so they match."), // \nApp version:" + Constants.VERSIONMAJOR.toString()+  // 2.7
                 //        "." + Constants.VERSIONMINOR.toString() + "\nHoop Version:" + vMa + "." + vMi),
                 content: Text(
                     'App and Prop software versions different - please update .\n\nApp version: ${Constants.VERSIONMAJOR.toString()}.${Constants.VERSIONMINOR.toString()}\n\nProp Version ${Constants.propvMa}.${Constants.propvMi}'),
                 actions: <Widget>[
                   // usually buttons at the bottom of the dialog
                   new FlatButton(
-                    child: new Text("ok"),
+                    child: new Text("OK"),  // 2.7
                     onPressed: () {
                       print("Pressed ok");
                       Navigator.of(context).pop();
@@ -1275,7 +1279,7 @@ dbval='5';
               actions: <Widget>[
                 // usually buttons at the bottom of the dialog
                 new FlatButton(
-                  child: new Text("ok"),
+                  child: new Text("OK"),  // 2.7
                   onPressed: () {
                     print("Pressed ok");
                     Navigator.of(context).pop();
@@ -1298,11 +1302,11 @@ dbval='5';
             return AlertDialog(
               title: new Text("Warning"),
               content: new Text(
-                  "Pattern name failed - bluetooth out of range - please restart app and reconnect."),
+                  "Couldn't send the pattern: the prop stopped answering over Bluetooth. Move closer, restart the app and reconnect."),  // 2.7
               actions: <Widget>[
                 // usually buttons at the bottom of the dialog
                 new FlatButton(
-                  child: new Text("ok"),
+                  child: new Text("OK"),  // 2.7
                   onPressed: () {
                     print("Pressed ok");
                     Navigator.of(context).pop();
@@ -1367,11 +1371,11 @@ dbval='5';
             return AlertDialog(
               title: new Text("Warning"),
               content: new Text(
-                  "Pattern size timeout - bluetooth out of range - please restart app and reconnect."),
+                  "Couldn't send the pattern: the prop stopped answering over Bluetooth. Move closer, restart the app and reconnect."),  // 2.7
               actions: <Widget>[
                 // usually buttons at the bottom of the dialog
                 new FlatButton(
-                  child: new Text("ok"),
+                  child: new Text("OK"),  // 2.7
                   onPressed: () {
                     print("Pressed ok");
                     Navigator.of(context).pop();
@@ -1394,11 +1398,11 @@ dbval='5';
             return AlertDialog(
               title: new Text("Warning"),
               content: new Text(
-                  "Pattern size failed - bluetooth out of range - please restart app and reconnect."),
+                  "Couldn't send the pattern: the prop stopped answering over Bluetooth. Move closer, restart the app and reconnect."),  // 2.7
               actions: <Widget>[
                 // usually buttons at the bottom of the dialog
                 new FlatButton(
-                  child: new Text("ok"),
+                  child: new Text("OK"),  // 2.7
                   onPressed: () {
                     print("Pressed ok");
                     Navigator.of(context).pop();
@@ -1490,7 +1494,7 @@ dbval='5';
               actions: <Widget>[
                 // usually buttons at the bottom of the dialog
                 new FlatButton(
-                  child: new Text("ok"),
+                  child: new Text("OK"),  // 2.7
                   onPressed: () {
                     print("Pressed ok");
                     Navigator.of(context).pop();
@@ -1547,11 +1551,11 @@ dbval='5';
             title: new Text("Warning"),
             content: new Text(propFull // 2.7
                 ? "The prop is full (${Constants.MAX_PROP_PATTERNS} patterns). Delete some patterns and try again." // 2.7
-                : "No space on prop, remove some patterns and try again."),
+                : "There's no space left on the prop. Remove some patterns and try again."),  // 2.7
             actions: <Widget>[
               // usually buttons at the bottom of the dialog
               new FlatButton(
-                child: new Text("ok"),
+                child: new Text("OK"),  // 2.7
                 onPressed: () {
                   print("Pressed ok");
                   Navigator.of(context).pop();
@@ -1697,7 +1701,7 @@ dbval='5';
                   notFound.join("\n")),
           actions: <Widget>[
             FlatButton(
-              child: const Text("ok"),
+              child: const Text("OK"),  // 2.7
               onPressed: () => Navigator.of(context).pop(),
             ),
           ],
@@ -1751,11 +1755,11 @@ dbval='5';
         return AlertDialog(
           title: new Text("Thanks"),
           content: new Text(
-              "Your pattern has been uploaded - it will be checked and uploaded to the main pattern store soon."),
+              "Your pattern has been sent. It will be checked and added to the pattern store soon."),  // 2.7
           actions: <Widget>[
             // usually buttons at the bottom of the dialog
             new FlatButton(
-              child: new Text("ok"),
+              child: new Text("OK"),  // 2.7
               onPressed: () {
                 print("Pressed ok");
                 Navigator.of(context).pop();
@@ -1847,11 +1851,11 @@ dbval='5';
           return AlertDialog(
             title: new Text("Warning"),
             content: new Text(
-                "Sequence timed out - bluetooth out of range - please restart app and reconnect."),
+                "Couldn't send the sequence: the prop stopped answering over Bluetooth. Move closer, restart the app and reconnect."),  // 2.7
             actions: <Widget>[
               // usually buttons at the bottom of the dialog
               new FlatButton(
-                child: new Text("ok"),
+                child: new Text("OK"),  // 2.7
                 onPressed: () {
                   print("Pressed ok");
                   Navigator.of(context).pop();
@@ -1875,11 +1879,11 @@ dbval='5';
           return AlertDialog(
             title: new Text("Warning"),
             content: new Text(
-                "Sequence failed to update - bluetooth out of range - please restart app and reconnect."),
+                "Couldn't send the sequence: the prop stopped answering over Bluetooth. Move closer, restart the app and reconnect."),  // 2.7
             actions: <Widget>[
               // usually buttons at the bottom of the dialog
               new FlatButton(
-                child: new Text("ok"),
+                child: new Text("OK"),  // 2.7
                 onPressed: () {
                   print("Pressed ok");
                   Navigator.of(context).pop();
@@ -1942,11 +1946,11 @@ dbval='5';
               return AlertDialog(
                 title: new Text("Warning"),
                 content: new Text(
-                    "Sequence bytes timeout - bluetooth out of range - please restart app and reconnect."),
+                    "Couldn't send the sequence: the prop stopped answering over Bluetooth. Move closer, restart the app and reconnect."),  // 2.7
                 actions: <Widget>[
                   // usually buttons at the bottom of the dialog
                   new FlatButton(
-                    child: new Text("ok"),
+                    child: new Text("OK"),  // 2.7
                     onPressed: () {
                       print("Pressed ok");
                       Navigator.of(context).pop();
@@ -1970,11 +1974,11 @@ dbval='5';
               return AlertDialog(
                 title: new Text("Warning"),
                 content: new Text(
-                    "Sequence failed to update - error - bluetooth out of range - please restart app and reconnect."),
+                    "Couldn't send the sequence: the prop stopped answering over Bluetooth. Move closer, restart the app and reconnect."),  // 2.7
                 actions: <Widget>[
                   // usually buttons at the bottom of the dialog
                   new FlatButton(
-                    child: new Text("ok"),
+                    child: new Text("OK"),  // 2.7
                     onPressed: () {
                       print("Pressed ok");
                       Navigator.of(context).pop();
@@ -2247,6 +2251,28 @@ dbval='5';
       _reconnecting = false;
     }
   }
+
+  /// A pattern row inside a folder, as a card: the name (first item) takes  // 2.7
+  /// the spare width and wraps to two lines; the other items keep their size.  // 2.7
+  Widget _tidyPatternRow(Widget w) {  // 2.7
+    if (w is! Row || w.children.length < 2) return w;  // 2.7
+    final kids = List<Widget>.from(w.children);  // 2.7
+    kids[0] = Expanded(  // 2.7
+      child: DefaultTextStyle.merge(  // 2.7
+        style: heading(size: 14.5, colour: AppColors.text),  // 2.7
+        maxLines: 2,  // 2.7
+        overflow: TextOverflow.ellipsis,  // 2.7
+        child: kids[0],  // 2.7
+      ),  // 2.7
+    );  // 2.7
+    return Card(  // 2.7
+      margin: const EdgeInsets.fromLTRB(10, 4, 10, 4),  // 2.7
+      child: Padding(  // 2.7
+        padding: const EdgeInsets.fromLTRB(14, 6, 4, 6),  // 2.7
+        child: Row(children: kids),  // 2.7
+      ),  // 2.7
+    );  // 2.7
+  }  // 2.7
 
   /// Small icon-over-label button used on the sequences page.
   Widget _seqAction(IconData icon, String label, VoidCallback onTap) {
@@ -2582,7 +2608,7 @@ dbval='5';
                     },
                     child:
                   Container(
-                          width: 150,
+                          width: 64,  // 2.7
                           child: Image.asset('assets/images/return.gif',
                               height: 40.0),
                         )
@@ -2633,11 +2659,11 @@ dbval='5';
                                           return AlertDialog(
                                             title: new Text("Warning"),
                                             content: new Text(
-                                                "Pattern is not on prop - please upload before playing."),
+                                                "This pattern isn't on the prop yet. Upload it first, then play it."),  // 2.7
                                             actions: <Widget>[
                                               // usually buttons at the bottom of the dialog
                                               new FlatButton(
-                                                child: new Text("ok"),
+                                                child: new Text("OK"),  // 2.7
                                                 onPressed: () {
                                                   print("Pressed ok");
                                                   Navigator.of(context).pop();
@@ -2682,11 +2708,11 @@ dbval='5';
                                             return AlertDialog(
                                               title: new Text("Warning"),
                                               content: new Text(
-                                                  "Pattern is not on prop - please upload before playing."),
+                                                  "This pattern isn't on the prop yet. Upload it first, then play it."),  // 2.7
                                               actions: <Widget>[
                                                 // usually buttons at the bottom of the dialog
                                                 new FlatButton(
-                                                  child: new Text("ok"),
+                                                  child: new Text("OK"),  // 2.7
                                                   onPressed: () {
                                                     print("Pressed ok");
                                                     Navigator.of(context).pop();
@@ -2701,10 +2727,10 @@ dbval='5';
                                     }
                                   },
                                   child: Container(
-                                      width: 120,
+                                      width: 64,  // 2.7
                                       height: 50,
                                       child:
-                                          PatternThumb(patternlist[i], width: 30)
+                                          PatternThumb(patternlist[i], width: 48)  // 2.7
                                       //Image.asset(entity.path,
                                       //  height: 40.0),
                                       )),
@@ -2767,7 +2793,7 @@ dbval='5';
                                         //  height: 40.0),
                                         //Image.asset('assets/images/gif/upload.gif'),
                                         Icon(
-                                      Icons.delete, color: AppColors.orange,
+                                      Icons.delete_outline_rounded, color: Color(0xFFFF6B6B),  // 2.7
                                       //              color: Colors.white54,
                                     ),
                                   )),
@@ -2798,14 +2824,14 @@ dbval='5';
                                         return AlertDialog(
                                           title: new Text("Pixel Props"),
                                           content: new Text(
-                                              "Pattern $filename has been added to sequence - Pattern speed - ${Constants.defaultspeed}"),
+                                              "Added \"$filename\" to the sequence (speed ${Constants.defaultspeed})."),  // 2.7
                                           actions: <Widget>[
                                             // usually buttons at the bottom of the dialog
                                             new Container(
                                                 child: Row(
                                               children: [
                                                 FlatButton(
-                                                  child: new Text("ok"),
+                                                  child: new Text("OK"),  // 2.7
                                                   onPressed: () {
                                                     print("Pressed ok");
 
@@ -2829,7 +2855,7 @@ dbval='5';
                                         //  height: 40.0),
                                         //Image.asset('assets/images/gif/upload.gif'),
                                         Icon(
-                                      Icons.playlist_play, color: AppColors.orange,
+                                      Icons.playlist_add_rounded, color: AppColors.cyan,  // 2.7
                                       size: 30.0,
                                       //              color: Colors.white54,
                                     ),
@@ -2847,7 +2873,7 @@ dbval='5';
                                         //  height: 40.0),
                                         //Image.asset('assets/images/gif/upload.gif'),
                                         Icon(
-                                      Icons.cloud_upload, color: AppColors.orange,
+                                      Icons.cloud_upload_outlined, color: AppColors.orange,  // 2.7
                                       //              color: Colors.white54,
                                     ),
                                   )),
@@ -2862,9 +2888,9 @@ dbval='5';
                                   child: Text(filename),
                                 ),
                                 Container(
-                                    width: 120,
+                                    width: 64,  // 2.7
                                     height: 50,
-                                    child: PatternThumb(patternlist[i], width: 30)
+                                    child: PatternThumb(patternlist[i], width: 48)  // 2.7
                                     //Image.asset(entity.path,
                                     //  height: 40.0),
                                     )
@@ -2901,14 +2927,14 @@ dbval='5';
                                           return AlertDialog(
                                             title: new Text("Pixel Props"),
                                             content: new Text(
-                                                "Pattern $filename has been added to sequence  - Pattern speed - ${Constants.defaultspeed}"),
+                                                "Added \"$filename\" to the sequence (speed ${Constants.defaultspeed})."),  // 2.7
                                             actions: <Widget>[
                                               // usually buttons at the bottom of the dialog
                                               new Container(
                                                   child: Row(
                                                 children: [
                                                   FlatButton(
-                                                    child: new Text("ok"),
+                                                    child: new Text("OK"),  // 2.7
                                                     onPressed: () {
                                                       print("Pressed ok");
 
@@ -2933,7 +2959,7 @@ dbval='5';
                                           //  height: 40.0),
                                           //Image.asset('assets/images/gif/upload.gif'),
                                           Icon(
-                                        Icons.playlist_play, color: AppColors.orange,
+                                        Icons.playlist_add_rounded, color: AppColors.cyan,  // 2.7
                                         size: 30.0,
                                         //              color: Colors.white54,
                                       ),
@@ -2985,11 +3011,11 @@ dbval='5';
                                             return AlertDialog(
                                               title: new Text("Warning"),
                                               content: new Text(
-                                                  "Pattern is not on props - please upload before playing."),
+                                                  "This pattern isn't on the prop yet. Upload it first, then play it."),  // 2.7
                                               actions: <Widget>[
                                                 // usually buttons at the bottom of the dialog
                                                 new FlatButton(
-                                                  child: new Text("ok"),
+                                                  child: new Text("OK"),  // 2.7
                                                   onPressed: () {
                                                     print("Pressed ok");
                                                     Navigator.of(context).pop();
@@ -3035,11 +3061,11 @@ dbval='5';
                                               return AlertDialog(
                                                 title: new Text("Warning"),
                                                 content: new Text(
-                                                    "Pattern is not on prop - please upload before playing."),
+                                                    "This pattern isn't on the prop yet. Upload it first, then play it."),  // 2.7
                                                 actions: <Widget>[
                                                   // usually buttons at the bottom of the dialog
                                                   new FlatButton(
-                                                    child: new Text("ok"),
+                                                    child: new Text("OK"),  // 2.7
                                                     onPressed: () {
                                                       print("Pressed ok");
                                                       Navigator.of(context)
@@ -3055,10 +3081,10 @@ dbval='5';
                                       }
                                     },
                                     child: Container(
-                                        width: 120,
+                                        width: 64,  // 2.7
                                         height: 50,
-                                        child: PatternThumb(patternlist[i],
-                                            width: 30)
+                                        child: PatternThumb(patternlist[i],  // 2.7
+                                            width: 48)  // 2.7
                                         //Image.asset(entity.path,
                                         //  height: 40.0),
                                         )),
@@ -3119,7 +3145,7 @@ dbval='5';
                                           //  height: 40.0),
                                           //Image.asset('assets/images/gif/upload.gif'),
                                           Icon(
-                                        Icons.delete, color: AppColors.orange,
+                                        Icons.delete_outline_rounded, color: Color(0xFFFF6B6B),  // 2.7
                                         //              color: Colors.white54,
                                       ),
                                     )),
@@ -3158,14 +3184,14 @@ dbval='5';
                                           return AlertDialog(
                                             title: new Text("Pixel Props"),
                                             content: new Text(
-                                                "Pattern $filename has been added to sequence  - Pattern speed - ${Constants.defaultspeed}"),
+                                                "Added \"$filename\" to the sequence (speed ${Constants.defaultspeed})."),  // 2.7
                                             actions: <Widget>[
                                               // usually buttons at the bottom of the dialog
                                               new Container(
                                                   child: Row(
                                                 children: [
                                                   FlatButton(
-                                                    child: new Text("ok"),
+                                                    child: new Text("OK"),  // 2.7
                                                     onPressed: () {
                                                       print("Pressed ok");
 
@@ -3190,7 +3216,7 @@ dbval='5';
                                           //  height: 40.0),
                                           //Image.asset('assets/images/gif/upload.gif'),
                                           Icon(
-                                        Icons.playlist_play, color: AppColors.orange,
+                                        Icons.playlist_add_rounded, color: AppColors.cyan,  // 2.7
                                         size: 30.0,
                                         //              color: Colors.white54,
                                       ),
@@ -3241,7 +3267,7 @@ dbval='5';
                                     leds_on = true;
                                   },
                                   child: Container(
-                                    width: 150,
+                                    width: 64,  // 2.7
                                     child: Image.asset(
                                         'assets/images/bmp/${imageslist[i]}.bmp',
                                         height: 40.0),
@@ -3279,14 +3305,14 @@ dbval='5';
                                         return AlertDialog(
                                           title: new Text("Pixel Props"),
                                           content: new Text(
-                                              "Pattern ${imageslist[i]} has been added to sequence  - Pattern speed - ${Constants.defaultspeed}"),
+                                              "Added \"${imageslist[i]}\" to the sequence (speed ${Constants.defaultspeed})."),  // 2.7
                                           actions: <Widget>[
                                             // usually buttons at the bottom of the dialog
                                             new Container(
                                                 child: Row(
                                               children: [
                                                 FlatButton(
-                                                  child: new Text("ok"),
+                                                  child: new Text("OK"),  // 2.7
                                                   onPressed: () {
                                                     print("Pressed ok");
 
@@ -3310,7 +3336,7 @@ dbval='5';
                                         //  height: 40.0),
                                         //Image.asset('assets/images/gif/upload.gif'),
                                         Icon(
-                                      Icons.playlist_play, color: AppColors.orange,
+                                      Icons.playlist_add_rounded, color: AppColors.cyan,  // 2.7
                                       size: 30.0,
                                       //              color: Colors.white54,
                                     ),
@@ -3352,7 +3378,7 @@ dbval='5';
                             controller: _controller,
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                              children: rowlist,
+                              children: rowlist.map(_tidyPatternRow).toList(), // was: rowlist  // 2.7
                             )))
                   ]));
 
@@ -3853,7 +3879,7 @@ dbval='5';
                                             int selectedRadio =
                                                 0; // Declare your variable outside the builder
                                             return AlertDialog(
-                                              title: new Text("set all Times"),
+                                              title: new Text("Change all times"),  // 2.7
                                               content: StatefulBuilder(
                                                 // You need this, notice the parameters below:
                                                 builder: (BuildContext context,
@@ -3862,96 +3888,24 @@ dbval='5';
                                                       mainAxisSize:
                                                           MainAxisSize.min,
                                                       children: [
-                                                        DropdownButton<String>(
-                                                          isDense: true,
-                                                          isExpanded: true,
-
-                                                          //     value: brightnessvalues[currentVal[i]],
-                                                          value: _timev,
-                                                          items: [
-                                                            DropdownMenuItem<
-                                                                String>(
-                                                              child: Text('1'),
-                                                              value: '1',
-                                                            ),
-                                                            DropdownMenuItem<
-                                                                String>(
-                                                              child: Text('2'),
-                                                              value: '2',
-                                                            ),
-                                                            DropdownMenuItem<
-                                                                String>(
-                                                              child: Text('3'),
-                                                              value: '3',
-                                                            ),
-                                                            DropdownMenuItem<
-                                                                String>(
-                                                              child: Text('4'),
-                                                              value: '4',
-                                                            ),
-                                                            DropdownMenuItem<
-                                                                String>(
-                                                              child: Text('5'),
-                                                              value: '5',
-                                                            ),
-                                                            DropdownMenuItem<
-                                                                String>(
-                                                              child: Text('6'),
-                                                              value: '6',
-                                                            ),
-                                                            DropdownMenuItem<
-                                                                String>(
-                                                              child: Text('7'),
-                                                              value: '7',
-                                                            ),
-                                                            DropdownMenuItem<
-                                                                String>(
-                                                              child: Text('8'),
-                                                              value: '8',
-                                                            ),
-                                                            DropdownMenuItem<
-                                                                String>(
-                                                              child: Text('9'),
-                                                              value: '9',
-                                                            ),
-                                                            DropdownMenuItem<
-                                                                String>(
-                                                              child: Text('10'),
-                                                              value: '10',
-                                                            ),
-                                                            DropdownMenuItem<
-                                                                String>(
-                                                              child: Text('15'),
-                                                              value: '15',
-                                                            ),
-                                                            DropdownMenuItem<
-                                                                String>(
-                                                              child: Text('20'),
-                                                              value: '20',
-                                                            ),
-                                                            DropdownMenuItem<
-                                                                String>(
-                                                              child: Text('30'),
-                                                              value: '30',
-                                                            ),
-                                                          ],
-                                                          onChanged:
-                                                              (String? value) {
-                                                            setState(() {
-                                                              _timev =
-                                                                  value ?? _timev;
-                                                              print(value);
-                                                            });
-                                                          },
-                                                          //       hint: Text('Select Item'),
-                                                          //   value: _value,
-                                                        )
+                                                        Wrap(  // 2.7
+                                                          spacing: 6,  // 2.7
+                                                          runSpacing: 6,  // 2.7
+                                                          children: [  // 2.7
+                                                            for (final v in const ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '15', '20', '30'])  // 2.7
+                                                              choiceChip(  // 2.7
+                                                                label: '${v}s',  // 2.7
+                                                                selected: _timev == v,  // 2.7
+                                                                onTap: () => setState(() => _timev = v),  // 2.7
+                                                              ),  // 2.7
+                                                          ],  // 2.7
+                                                        )  // 2.7
                                                       ]);
                                                 },
                                               ),
                                               actions: <Widget>[
                                                 FlatButton(
-                                                  child: new Text("cancel"),
+                                                  child: new Text("Cancel"),  // 2.7
                                                   onPressed: () {
                                                     print("Pressed ok");
                                                     //load_sequence();
@@ -3961,7 +3915,7 @@ dbval='5';
 
                                                 // usually buttons at the bottom of the dialog
                                                 FlatButton(
-                                                  child: new Text("Set all"),
+                                                  child: new Text("Change all"),  // 2.7
                                                   onPressed: () {
                                                     print("Pressed ok");
                                                     for (int f = 0;
@@ -3987,7 +3941,7 @@ dbval='5';
                                           context: context,
                                           builder: (BuildContext context) {
                                             return AlertDialog(
-                                              title: const Text("Set All Speeds"),
+                                              title: const Text("Change all speeds"),  // 2.7
                                               content: StatefulBuilder(
                                                 builder: (BuildContext context,
                                                     StateSetter setState) {
@@ -3995,116 +3949,30 @@ dbval='5';
                                                       mainAxisSize:
                                                           MainAxisSize.min,
                                                       children: [
-                                                        DropdownButton<String>(
-                                                          isDense: true,
-                                                          isExpanded: true,
-                                                          value: _speedAll,
-                                                          items: [
-                                                            DropdownMenuItem<String>(
-                                                              child: Text('1%'),
-                                                              value: '1%',
-                                                            ),
-                                                            DropdownMenuItem<String>(
-                                                              child: Text('5%'),
-                                                              value: '5%',
-                                                            ),
-                                                            DropdownMenuItem<String>(
-                                                              child: Text('10%'),
-                                                              value: '10%',
-                                                            ),
-                                                            DropdownMenuItem<String>(
-                                                              child: Text('15%'),
-                                                              value: '15%',
-                                                            ),
-                                                            DropdownMenuItem<String>(
-                                                              child: Text('20%'),
-                                                              value: '20%',
-                                                            ),
-                                                            DropdownMenuItem<String>(
-                                                              child: Text('25%'),
-                                                              value: '25%',
-                                                            ),
-                                                            DropdownMenuItem<String>(
-                                                              child: Text('30%'),
-                                                              value: '30%',
-                                                            ),
-                                                            DropdownMenuItem<String>(
-                                                              child: Text('35%'),
-                                                              value: '35%',
-                                                            ),
-                                                            DropdownMenuItem<String>(
-                                                              child: Text('40%'),
-                                                              value: '40%',
-                                                            ),
-                                                            DropdownMenuItem<String>(
-                                                              child: Text('45%'),
-                                                              value: '45%',
-                                                            ),
-                                                            DropdownMenuItem<String>(
-                                                              child: Text('50%'),
-                                                              value: '50%',
-                                                            ),
-                                                            DropdownMenuItem<String>(
-                                                              child: Text('55%'),
-                                                              value: '55%',
-                                                            ),
-                                                            DropdownMenuItem<String>(
-                                                              child: Text('60%'),
-                                                              value: '60%',
-                                                            ),
-                                                            DropdownMenuItem<String>(
-                                                              child: Text('65%'),
-                                                              value: '65%',
-                                                            ),
-                                                            DropdownMenuItem<String>(
-                                                              child: Text('70%'),
-                                                              value: '70%',
-                                                            ),
-                                                            DropdownMenuItem<String>(
-                                                              child: Text('75%'),
-                                                              value: '75%',
-                                                            ),
-                                                            DropdownMenuItem<String>(
-                                                              child: Text('80%'),
-                                                              value: '80%',
-                                                            ),
-                                                            DropdownMenuItem<String>(
-                                                              child: Text('85%'),
-                                                              value: '85%',
-                                                            ),
-                                                            DropdownMenuItem<String>(
-                                                              child: Text('90%'),
-                                                              value: '90%',
-                                                            ),
-                                                            DropdownMenuItem<String>(
-                                                              child: Text('95%'),
-                                                              value: '95%',
-                                                            ),
-                                                            DropdownMenuItem<String>(
-                                                              child: Text('100%'),
-                                                              value: '100%',
-                                                            ),
-                                                          ],
-                                                          onChanged:
-                                                              (String? value) {
-                                                            setState(() {
-                                                              _speedAll =
-                                                                  value ?? _speedAll;
-                                                            });
-                                                          },
-                                                        )
+                                                        Wrap(  // 2.7
+                                                          spacing: 6,  // 2.7
+                                                          runSpacing: 6,  // 2.7
+                                                          children: [  // 2.7
+                                                            for (final v in const ['1%', '5%', '10%', '15%', '20%', '25%', '30%', '35%', '40%', '45%', '50%', '55%', '60%', '65%', '70%', '75%', '80%', '85%', '90%', '95%', '100%'])  // 2.7
+                                                              choiceChip(  // 2.7
+                                                                label: v,  // 2.7
+                                                                selected: _speedAll == v,  // 2.7
+                                                                onTap: () => setState(() => _speedAll = v),  // 2.7
+                                                              ),  // 2.7
+                                                          ],  // 2.7
+                                                        )  // 2.7
                                                       ]);
                                                 },
                                               ),
                                               actions: <Widget>[
                                                 FlatButton(
-                                                  child: const Text("cancel"),
+                                                  child: const Text("Cancel"),  // 2.7
                                                   onPressed: () {
                                                     Navigator.of(context).pop();
                                                   },
                                                 ),
                                                 FlatButton(
-                                                  child: const Text("Set all"),
+                                                  child: const Text("Change all"),  // 2.7
                                                   onPressed: () {
                                                     for (int f = 0;
                                                         f < sequence.length;
@@ -4158,7 +4026,7 @@ dbval='5';
                                                 0; // Declare your variable outside the builder
                                             return AlertDialog(
                                               title: new Text(
-                                                  "Set All Brightnesses"),
+                                                  "Change all brightnesses"),  // 2.7
                                               content: StatefulBuilder(
                                                 // You need this, notice the parameters below:
                                                 builder: (BuildContext context,
@@ -4167,56 +4035,24 @@ dbval='5';
                                                       mainAxisSize:
                                                           MainAxisSize.min,
                                                       children: [
-                                                        DropdownButton<String>(
-                                                          isDense: true,
-                                                          isExpanded: true,
-
-                                                          //     value: brightnessvalues[currentVal[i]],
-                                                          value: _bright,
-                                                          items: [
-                                                            DropdownMenuItem<
-                                                                String>(
-                                                              child: Text('1'),
-                                                              value: '1',
-                                                            ),
-                                                            DropdownMenuItem<
-                                                                String>(
-                                                              child: Text('2'),
-                                                              value: '2',
-                                                            ),
-                                                            DropdownMenuItem<
-                                                                String>(
-                                                              child: Text('3'),
-                                                              value: '3',
-                                                            ),
-                                                            DropdownMenuItem<
-                                                                String>(
-                                                              child: Text('4'),
-                                                              value: '4',
-                                                            ),
-                                                            DropdownMenuItem<
-                                                                String>(
-                                                              child: Text('5'),
-                                                              value: '5',
-                                                            ),
-                                                          ],
-                                                          onChanged:
-                                                              (String? value) {
-                                                            setState(() {
-                                                              _bright =
-                                                                  value ?? _bright;
-                                                              print(value);
-                                                            });
-                                                          },
-                                                          //       hint: Text('Select Item'),
-                                                          //   value: _value,
-                                                        )
+                                                        Wrap(  // 2.7
+                                                          spacing: 6,  // 2.7
+                                                          runSpacing: 6,  // 2.7
+                                                          children: [  // 2.7
+                                                            for (final v in const ['1', '2', '3', '4', '5'])  // 2.7
+                                                              choiceChip(  // 2.7
+                                                                label: v,  // 2.7
+                                                                selected: _bright == v,  // 2.7
+                                                                onTap: () => setState(() => _bright = v),  // 2.7
+                                                              ),  // 2.7
+                                                          ],  // 2.7
+                                                        )  // 2.7
                                                       ]);
                                                 },
                                               ),
                                               actions: <Widget>[
                                                 FlatButton(
-                                                  child: new Text("cancel"),
+                                                  child: new Text("Cancel"),  // 2.7
                                                   onPressed: () {
                                                     print("Pressed ok");
                                                     //load_sequence();
@@ -4226,7 +4062,7 @@ dbval='5';
 
                                                 // usually buttons at the bottom of the dialog
                                                 FlatButton(
-                                                  child: new Text("Set all"),
+                                                  child: new Text("Change all"),  // 2.7
                                                   onPressed: () {
                                                     print("Pressed ok");
                                                     for (int f = 0;
@@ -4255,11 +4091,11 @@ dbval='5';
                                               return AlertDialog(
                                                 title: new Text("Warning"),
                                                 content: new Text(
-                                                    "Please Run changed sequence before using player."),
+                                                    "You've changed the sequence. Press Run on prop first, then open the player."),  // 2.7
                                                 actions: <Widget>[
                                                   // usually buttons at the bottom of the dialog
                                                   new FlatButton(
-                                                    child: new Text("ok"),
+                                                    child: new Text("OK"),  // 2.7
                                                     onPressed: () {
                                                       print("Pressed ok");
                                                       Navigator.of(context)
@@ -4303,11 +4139,11 @@ dbval='5';
                                                 return AlertDialog(
                                                   title: new Text("Warning"),
                                                   content: new Text(
-                                                      "Sequence is too large - please remove some patterns."),
+                                                      "This sequence is too long for the prop. Remove some patterns and try again."),  // 2.7
                                                   actions: <Widget>[
                                                     // usually buttons at the bottom of the dialog
                                                     new FlatButton(
-                                                      child: new Text("ok"),
+                                                      child: new Text("OK"),  // 2.7
                                                       onPressed: () {
                                                         print("Pressed ok");
                                                         Navigator.of(context)
@@ -4361,11 +4197,11 @@ dbval='5';
                                                   return AlertDialog(
                                                     title: new Text("Warning"),
                                                     content: new Text(
-                                                        "Sequence is empty - please add some patterns."),
+                                                        "This sequence is empty. Add some patterns first."),  // 2.7
                                                     actions: <Widget>[
                                                       // usually buttons at the bottom of the dialog
                                                       new FlatButton(
-                                                        child: new Text("ok"),
+                                                        child: new Text("OK"),  // 2.7
                                                         onPressed: () {
                                                           print("Pressed ok");
                                                           Navigator.of(context)
@@ -4412,12 +4248,12 @@ dbval='5';
                                                     return AlertDialog(
                                                       title: new Text("Info"),
                                                       content: new Text(
-                                                          "Some patterns in sequence are not on prop, would you like to upload them?"),
+                                                          "Some patterns in this sequence aren't on the prop yet. Upload them now?"),  // 2.7
                                                       actions: <Widget>[
                                                         // usually buttons at the bottom of the dialog
                                                         new FlatButton(
                                                             child:
-                                                                new Text("ok"),
+                                                                new Text("OK"),  // 2.7
                                                             onPressed: () {
                                                               print(
                                                                   "Pressed ok");
@@ -4463,11 +4299,11 @@ dbval='5';
                                             return AlertDialog(
                                               title: new Text("Warning"),
                                               content: new Text(
-                                                  "Are you sure you want to create a new empty sequence?"),
+                                                  "Start a new, empty sequence? Unsaved changes to this one will be lost."),  // 2.7
                                               actions: <Widget>[
                                                 // usually buttons at the bottom of the dialog
                                                 new FlatButton(
-                                                  child: new Text("ok"),
+                                                  child: new Text("OK"),  // 2.7
                                                   onPressed: () {
                                                     sequence = [];
                                                     print("Pressed ok");
@@ -4493,7 +4329,7 @@ dbval='5';
                                                   },
                                                 ),
                                                 new FlatButton(
-                                                  child: new Text("cancel"),
+                                                  child: new Text("Cancel"),  // 2.7
                                                   onPressed: () {
                                                     print("Pressed ok");
                                                     Navigator.of(context).pop();
@@ -4591,6 +4427,23 @@ dbval='5';
                                                   fontSize: 12,
                                                   fontWeight: FontWeight.w600)),
                                         ),
+                                        // "..." menu: change every pattern at once // 2.7
+                                        PopupMenuButton<String>( // 2.7
+                                          tooltip: 'Change all patterns', // 2.7
+                                          icon: const Icon(Icons.more_vert_rounded, // 2.7
+                                              color: AppColors.text), // 2.7
+                                          color: AppColors.surfaceRaised, // 2.7
+                                          onSelected: (v) { // 2.7
+                                            if (v == 'times') timesAction(); // 2.7
+                                            if (v == 'bright') brightnessAction(); // 2.7
+                                            if (v == 'speed') speedAction(); // 2.7
+                                          }, // 2.7
+                                          itemBuilder: (context) => const [ // 2.7
+                                            PopupMenuItem(value: 'times', child: ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: Icon(Icons.timer_outlined, color: AppColors.orange), title: Text('Change all times'))), // 2.7
+                                            PopupMenuItem(value: 'bright', child: ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: Icon(Icons.brightness_6_outlined, color: AppColors.orange), title: Text('Change all brightnesses'))), // 2.7
+                                            PopupMenuItem(value: 'speed', child: ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: Icon(Icons.speed_rounded, color: AppColors.orange), title: Text('Change all speeds'))), // 2.7
+                                          ], // 2.7
+                                        ), // 2.7
                                       ]),
                                       const SizedBox(height: 14),
                                       Row(children: [
@@ -4620,14 +4473,7 @@ dbval='5';
                                             Icons.smart_display_outlined,
                                             'Player',
                                             () => playerAction()),
-                                        _seqAction(Icons.timer_outlined,
-                                            'Times', () => timesAction()),
-                                        _seqAction(
-                                            Icons.brightness_6_outlined,
-                                            'Bright',
-                                            () => brightnessAction()),
-                                        _seqAction(Icons.speed_rounded,
-                                            'Speed', () => speedAction()),
+                                        // Times, Bright and Speed moved to the "..." menu above // 2.7
                                       ]),
                                     ],
                                   ),
@@ -4721,29 +4567,23 @@ dbval='5';
                             showDialog(
                               context: context,
                               builder: (BuildContext context) {
-                                return AlertDialog(
-                                  titlePadding: const EdgeInsets.all(0.0),
-                                  contentPadding: const EdgeInsets.all(0.0),
-                                  content: SingleChildScrollView(
-                                    child: Column(
-                                      children: <Widget>[
-                                        MaterialPicker(
-                                          pickerColor: currentColor,
-                                          onColorChanged: changeColor,
-                                          enableLabel: true,
-                                        ),
-                                        new FlatButton(
-                                          child: new Text("ok"),
-                                          onPressed: () {
-                                            print("Pressed ok");
-                                            Navigator.of(context).pop();
-                                            return false;
-                                          },
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                );
+                                return AlertDialog(  // 2.7
+                                  title: const Text('Pick a colour'),  // 2.7
+                                  contentPadding: const EdgeInsets.fromLTRB(8, 12, 8, 0),  // 2.7
+                                  content: SingleChildScrollView(  // 2.7
+                                    child: MaterialPicker(  // 2.7
+                                      pickerColor: currentColor,  // 2.7
+                                      onColorChanged: changeColor,  // 2.7
+                                      enableLabel: true,  // 2.7
+                                    ),  // 2.7
+                                  ),  // 2.7
+                                  actions: [  // 2.7
+                                    TextButton(  // 2.7
+                                      onPressed: () => Navigator.of(context).pop(),  // 2.7
+                                      child: const Text('Done'),  // 2.7
+                                    ),  // 2.7
+                                  ],  // 2.7
+                                );  // 2.7
                               },
                             );
                             setState(() {});
@@ -4934,7 +4774,7 @@ dbval='5';
                                       actions: <Widget>[
                                         // usually buttons at the bottom of the dialog
                                         new FlatButton(
-                                          child: new Text("ok"),
+                                          child: new Text("OK"),  // 2.7
                                           onPressed: () {
                                             print("Pressed ok");
                                             Navigator.of(context).pop();
@@ -4969,7 +4809,7 @@ dbval='5';
                                     actions: <Widget>[
                                       // usually buttons at the bottom of the dialog
                                       new FlatButton(
-                                        child: new Text("ok"),
+                                        child: new Text("OK"),  // 2.7
                                         onPressed: () {
                                           print("Pressed ok");
                                           Navigator.of(context).pop();

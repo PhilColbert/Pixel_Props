@@ -13,8 +13,10 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' as ui;  // 2.7
 
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';  // 2.7
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
@@ -131,6 +133,12 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
   bool saved = false, sent = false, edited = false;
   String? _ownFile; // the My Patterns file this image was saved as
   final List<PixelGrid> _undo = [], _redo = [];
+  // Dragon animation: every frame (g is the one being edited); null = one image  // 2.7
+  List<PixelGrid>? _frames;  // 2.7
+  int _frameIdx = 0;  // 2.7
+  int _frameMs = 100;  // 2.7
+  Timer? _frameTimer;  // 2.7
+  bool _framesPlaying = false;  // 2.7
   (int, int)? lineStart; // (led, column)
 
   bool playing = false;
@@ -185,6 +193,7 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
   @override
   void dispose() {
     _playTimer?.cancel();
+    _frameTimer?.cancel();  // 2.7
     _scroll.dispose();
     super.dispose();
   }
@@ -194,6 +203,105 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
   int get viewCols => math.min(g.cols, _viewColumns);
   int get centre => viewCols ~/ 2;
   int viewToCol(int i) => (off + i) % g.cols;
+
+  // ---------------------------------------------------- dragon animation frames  // 2.7
+
+  bool get _animating => _isDragon && _frames != null && _frames!.length >= 2;  // 2.7
+
+  /// Keeps the frame being edited in the list.  // 2.7
+  void _storeFrame() {  // 2.7
+    if (_frames != null) _frames![_frameIdx] = g;  // 2.7
+  }  // 2.7
+
+  /// Shows frame [i] for editing (call inside setState).  // 2.7
+  void _showFrame(int i) {  // 2.7
+    if (_frames == null) return;  // 2.7
+    _storeFrame();  // 2.7
+    final int n = _frames!.length;  // 2.7
+    _frameIdx = ((i % n) + n) % n;  // 2.7
+    g = _frames![_frameIdx];  // 2.7
+    _undo.clear(); // undo is for the frame being edited  // 2.7
+    _redo.clear();  // 2.7
+    lineStart = null;  // 2.7
+  }  // 2.7
+
+  void _selectFrame(int i) {  // 2.7
+    _stopFrames();  // 2.7
+    setState(() => _showFrame(i));  // 2.7
+  }  // 2.7
+
+  void _stopFrames() {  // 2.7
+    _frameTimer?.cancel();  // 2.7
+    _frameTimer = null;  // 2.7
+    _framesPlaying = false;  // 2.7
+  }  // 2.7
+
+  /// Play / pause: steps through the frames at the frame time, looping.  // 2.7
+  void _toggleFrames() {  // 2.7
+    if (_framesPlaying) {  // 2.7
+      setState(_stopFrames);  // 2.7
+      return;  // 2.7
+    }  // 2.7
+    if (!_animating) return;  // 2.7
+    _framesPlaying = true;  // 2.7
+    _frameTimer = Timer.periodic(Duration(milliseconds: _frameMs), (_) {  // 2.7
+      if (mounted) setState(() => _showFrame(_frameIdx + 1));  // 2.7
+    });  // 2.7
+    setState(() {});  // 2.7
+  }  // 2.7
+
+  /// Adds a frame after this one: a copy of it, or blank.  // 2.7
+  void _addFrame({required bool blank}) {  // 2.7
+    _stopFrames();  // 2.7
+    setState(() {  // 2.7
+      _frames ??= [g];  // 2.7
+      _storeFrame();  // 2.7
+      _frames!.insert(_frameIdx + 1, blank ? PixelGrid(g.leds, g.cols) : g.copy());  // 2.7
+      _showFrame(_frameIdx + 1);  // 2.7
+      _changed();  // 2.7
+    });  // 2.7
+  }  // 2.7
+
+  /// Deletes this frame. Down to one frame: a normal image again.  // 2.7
+  void _deleteFrame() {  // 2.7
+    if (_frames == null) return;  // 2.7
+    _stopFrames();  // 2.7
+    setState(() {  // 2.7
+      _frames!.removeAt(_frameIdx);  // 2.7
+      if (_frames!.length <= 1) {  // 2.7
+        g = _frames!.first;  // 2.7
+        _frames = null;  // 2.7
+        _frameIdx = 0;  // 2.7
+      } else {  // 2.7
+        if (_frameIdx >= _frames!.length) _frameIdx = _frames!.length - 1;  // 2.7
+        g = _frames![_frameIdx];  // 2.7
+      }  // 2.7
+      _undo.clear();  // 2.7
+      _redo.clear();  // 2.7
+      lineStart = null;  // 2.7
+      _changed();  // 2.7
+    });  // 2.7
+  }  // 2.7
+
+  void _setFrameMs(int ms) {  // 2.7
+    final bool wasPlaying = _framesPlaying;  // 2.7
+    _stopFrames();  // 2.7
+    setState(() {  // 2.7
+      _frameMs = ms.clamp(20, 1000);  // 2.7
+      _changed();  // 2.7
+    });  // 2.7
+    if (wasPlaying) _toggleFrames();  // 2.7
+  }  // 2.7
+
+  /// The file to save or send: a dragon animation if there are frames,  // 2.7
+  /// otherwise the normal pattern BMP.  // 2.7
+  Uint8List _imageBytes() {  // 2.7
+    if (_animating) {  // 2.7
+      _storeFrame();  // 2.7
+      return dragonAnimBmp8(_frames!, _frameMs);  // 2.7
+    }  // 2.7
+    return encodePatternBmp(g);  // 2.7
+  }  // 2.7
 
   void _record() {
     _undo.add(g.copy());
@@ -626,7 +734,7 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
       return false;
     }
     try {
-      await (await _fileFor(n)).writeAsBytes(encodePatternBmp(g), flush: true);
+      await (await _fileFor(n)).writeAsBytes(_imageBytes(), flush: true); // was: encodePatternBmp(g)  // 2.7
     } catch (e) {
       _snack('Could not save: $e');
       return false;
@@ -700,7 +808,7 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
     }
     final tmp = await getTemporaryDirectory();
     final f = File('${tmp.path}/$n.bmp');
-    await f.writeAsBytes(encodePatternBmp(g), flush: true);
+    await f.writeAsBytes(_imageBytes(), flush: true); // was: encodePatternBmp(g)  // 2.7
     final ok = await widget.onSend!(f);
     if (!mounted) return;
     setState(() => sent = ok);
@@ -739,9 +847,34 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
           builder: (_) => NewImagePage(leds: g.leds, propLabel: propLabel, dragon: _isDragon)), // 2.7 dragon flag
     );
     if (result == null || !mounted) return;
+    _stopFrames();  // 2.7
+    if (result.anim != null) { // dragon animation: opened here, one frame at a time  // 2.7
+      _playTimer?.cancel();  // 2.7
+      setState(() {  // 2.7
+        _frames = List.of(result.anim!.frames);  // 2.7
+        _frameIdx = 0;  // 2.7
+        _frameMs = result.anim!.frameMs;  // 2.7
+        g = _frames![0];  // 2.7
+        playing = false;  // 2.7
+        off = 0;  // 2.7
+        col = 0;  // 2.7
+        _undo.clear();  // 2.7
+        _redo.clear();  // 2.7
+        name = _untitled;  // 2.7
+        _ownFile = null;  // 2.7
+        saved = false;  // 2.7
+        sent = false;  // 2.7
+        edited = true;  // 2.7
+        lineStart = null;  // 2.7
+        textReady = false;  // 2.7
+      });  // 2.7
+      return;  // 2.7
+    }  // 2.7
     _playTimer?.cancel();
     setState(() {
       g = result.grid;
+      _frames = null; // a single image  // 2.7
+      _frameIdx = 0;  // 2.7
       playing = false;
       off = 0;
       col = 0;
@@ -844,10 +977,11 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
     if (picked != null) _pickColour(picked);
   }
 
-  /// Sharpen: every pixel becomes one of the picture's own main colours,
-  /// brightened a little for LEDs. You choose how many colours.
+  /// Sharpen: colours brighter than the cut-off become solid, full-brightness  // 2.7
+  /// colours; the rest become black (off). You choose the cut-off.  // 2.7
+  /// (Was: reduce to the picture's own 8, 12 or 16 main colours.)  // 2.7
   Future<void> _sharpen() async {
-    int k = 12;
+    int cut = 50;  // 2.7 percent of full brightness
     final go = await showDialog<bool>(
       context: context,
       builder: (context) => StatefulBuilder(
@@ -857,24 +991,25 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
-                  'Finds the main colours in the image and makes every pixel one of them, '
-                  'brightened a little for LEDs. LEDs that are off stay off. Undo puts it back.'),
+              const Text(  // 2.7
+                  'Colours brighter than the cut-off become solid, bright colours '  // 2.7
+                  '(a dim yellow becomes bright yellow). Darker ones become black (off). '  // 2.7
+                  'Undo puts it back.'),  // 2.7
               const SizedBox(height: 14),
-              const FieldLabel('How many colours'),
+              const FieldLabel('Cut-off'),  // 2.7
               Wrap(
                 spacing: 6,
                 children: [
-                  for (final n in [8, 12, 16])
+                  for (final n in [30, 40, 50, 60, 70])  // 2.7
                     choiceChip(
-                      label: '$n',
-                      selected: k == n,
-                      onTap: () => setLocal(() => k = n),
+                      label: '$n%',  // 2.7
+                      selected: cut == n,  // 2.7
+                      onTap: () => setLocal(() => cut = n),  // 2.7
                     ),
                 ],
               ),
               const SizedBox(height: 6),
-              const HintText('Fewer colours look bolder; more look closer to the original.'),
+              const HintText('Lower keeps more of the picture; higher keeps only the brightest parts.'),  // 2.7
             ],
           ),
           actions: [
@@ -889,7 +1024,7 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
       ),
     );
     if (go != true || !mounted) return;
-    final out = sharpenToOwnColours(g, k);
+    final out = sharpenSolid(g, cut / 100);  // 2.7 was: sharpenToOwnColours(g, k)
     int changed = 0;
     for (int i = 0; i < out.px.length; i++) {
       if (out.px[i] != g.px[i]) changed++;
@@ -903,7 +1038,7 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
       g = out;
       _changed();
     });
-    _snack('Sharpened to $k colours. Undo puts the original back.');
+    _snack('Sharpened: solid colours above $cut%. Undo puts the original back.');  // 2.7
   }
 
   /// Clear dark pixels: pixels close to black become black (LED off), for a  // 2.7
@@ -999,6 +1134,168 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
     }
     return _drawsOnDrag ? 'LED 1 at the top · two fingers to scroll' : 'LED 1 at the top';
   }
+
+  /// Dragon only: the frames, play/pause, frame time, add and delete.  // 2.7
+  Widget _framesCard() {  // 2.7
+    final int n = _frames?.length ?? 1;  // 2.7
+    final int maxF = maxDragonAnimFrames();  // 2.7
+    final int bytes = 1078 + 4096 * n;  // 2.7
+    return Card(  // 2.7
+      margin: EdgeInsets.zero,  // 2.7
+      child: Padding(  // 2.7
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),  // 2.7
+        child: Column(  // 2.7
+          crossAxisAlignment: CrossAxisAlignment.stretch,  // 2.7
+          children: [  // 2.7
+            Row(  // 2.7
+              children: [  // 2.7
+                const Icon(Icons.animation_rounded, color: AppColors.orange, size: 20),  // 2.7
+                const SizedBox(width: 8),  // 2.7
+                Expanded(  // 2.7
+                  child: Text(  // 2.7
+                      _animating ? 'Animation · frame ${_frameIdx + 1} of $n' : 'Frames',  // 2.7
+                      style: heading(size: 15, colour: AppColors.text)),  // 2.7
+                ),  // 2.7
+                if (_animating) ...[  // 2.7
+                  IconButton(  // 2.7
+                    tooltip: 'Previous frame',  // 2.7
+                    color: AppColors.cyan,  // 2.7
+                    onPressed: () => _selectFrame(_frameIdx - 1),  // 2.7
+                    icon: const Icon(Icons.skip_previous_rounded),  // 2.7
+                  ),  // 2.7
+                  SizedBox(  // 2.7
+                    width: 40,  // 2.7
+                    height: 40,  // 2.7
+                    child: IconButton.filled(  // 2.7
+                      tooltip: _framesPlaying ? 'Pause' : 'Play the frames',  // 2.7
+                      onPressed: _toggleFrames,  // 2.7
+                      style: IconButton.styleFrom(  // 2.7
+                        minimumSize: const Size(40, 40),  // 2.7
+                        padding: EdgeInsets.zero,  // 2.7
+                        backgroundColor: AppColors.orange,  // 2.7
+                        foregroundColor: AppColors.onAccent,  // 2.7
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),  // 2.7
+                      ),  // 2.7
+                      icon: Icon(_framesPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded),  // 2.7
+                    ),  // 2.7
+                  ),  // 2.7
+                  IconButton(  // 2.7
+                    tooltip: 'Next frame',  // 2.7
+                    color: AppColors.cyan,  // 2.7
+                    onPressed: () => _selectFrame(_frameIdx + 1),  // 2.7
+                    icon: const Icon(Icons.skip_next_rounded),  // 2.7
+                  ),  // 2.7
+                ],  // 2.7
+              ],  // 2.7
+            ),  // 2.7
+            if (!_animating)  // 2.7
+              const Text('One frame. Add a frame to make an animation for the dragon.',  // 2.7
+                  style: TextStyle(color: AppColors.mutedText, fontSize: 12.5)),  // 2.7
+            if (_animating) ...[  // 2.7
+              const SizedBox(height: 4),  // 2.7
+              SizedBox(  // 2.7
+                height: 56,  // 2.7
+                child: ListView.separated(  // 2.7
+                  scrollDirection: Axis.horizontal,  // 2.7
+                  itemCount: n,  // 2.7
+                  separatorBuilder: (_, __) => const SizedBox(width: 6),  // 2.7
+                  itemBuilder: (context, i) => GestureDetector(  // 2.7
+                    onTap: () => _selectFrame(i),  // 2.7
+                    child: Column(  // 2.7
+                      children: [  // 2.7
+                        Container(  // 2.7
+                          width: 40,  // 2.7
+                          height: 40,  // 2.7
+                          decoration: BoxDecoration(  // 2.7
+                            shape: BoxShape.circle,  // 2.7
+                            border: Border.all(  // 2.7
+                                color: i == _frameIdx ? AppColors.orange : AppColors.border,  // 2.7
+                                width: 2),  // 2.7
+                          ),  // 2.7
+                          child: ClipOval(  // 2.7
+                            child: CustomPaint(  // 2.7
+                              size: const Size(36, 36),  // 2.7
+                              painter: _PreviewPainter(i == _frameIdx ? g : _frames![i]),  // 2.7
+                            ),  // 2.7
+                          ),  // 2.7
+                        ),  // 2.7
+                        Text('${i + 1}',  // 2.7
+                            style: TextStyle(  // 2.7
+                                fontSize: 10.5,  // 2.7
+                                color: i == _frameIdx ? AppColors.orange : AppColors.mutedText)),  // 2.7
+                      ],  // 2.7
+                    ),  // 2.7
+                  ),  // 2.7
+                ),  // 2.7
+              ),  // 2.7
+              Row(  // 2.7
+                children: [  // 2.7
+                  const Expanded(child: FieldLabel('Frame time')),  // 2.7
+                  IconButton(  // 2.7
+                    tooltip: '10 ms shorter',  // 2.7
+                    color: AppColors.orange,  // 2.7
+                    onPressed: _frameMs <= 20 ? null : () => _setFrameMs(_frameMs - 10),  // 2.7
+                    icon: const Icon(Icons.remove_rounded),  // 2.7
+                  ),  // 2.7
+                  SizedBox(  // 2.7
+                    width: 70,  // 2.7
+                    child: Text('$_frameMs ms',  // 2.7
+                        textAlign: TextAlign.center,  // 2.7
+                        style: heading(size: 15, colour: AppColors.text)),  // 2.7
+                  ),  // 2.7
+                  IconButton(  // 2.7
+                    tooltip: '10 ms longer',  // 2.7
+                    color: AppColors.orange,  // 2.7
+                    onPressed: _frameMs >= 1000 ? null : () => _setFrameMs(_frameMs + 10),  // 2.7
+                    icon: const Icon(Icons.add_rounded),  // 2.7
+                  ),  // 2.7
+                ],  // 2.7
+              ),  // 2.7
+              Text(  // 2.7
+                n <= maxF  // 2.7
+                    ? '$n frames · $bytes bytes · fits'  // 2.7
+                    : '$n frames · $bytes bytes · too big for this prop - will keep $maxF frames when sent',  // 2.7
+                style: TextStyle(  // 2.7
+                    color: n <= maxF ? AppColors.subtitleText : AppColors.orange,  // 2.7
+                    fontSize: 12.5),  // 2.7
+              ),  // 2.7
+            ],  // 2.7
+            const SizedBox(height: 8),  // 2.7
+            Row(  // 2.7
+              children: [  // 2.7
+                Expanded(  // 2.7
+                  child: SecondaryButton(  // 2.7
+                    label: 'Copy frame',  // 2.7
+                    icon: Icons.copy_all_rounded,  // 2.7
+                    onPressed: () => _addFrame(blank: false),  // 2.7
+                  ),  // 2.7
+                ),  // 2.7
+                const SizedBox(width: 8),  // 2.7
+                Expanded(  // 2.7
+                  child: SecondaryButton(  // 2.7
+                    label: 'Blank frame',  // 2.7
+                    icon: Icons.add_box_outlined,  // 2.7
+                    onPressed: () => _addFrame(blank: true),  // 2.7
+                  ),  // 2.7
+                ),  // 2.7
+                if (_animating) ...[  // 2.7
+                  const SizedBox(width: 8),  // 2.7
+                  Expanded(  // 2.7
+                    child: SecondaryButton(  // 2.7
+                      label: 'Delete',  // 2.7
+                      icon: Icons.delete_outline_rounded,  // 2.7
+                      danger: true,  // 2.7
+                      onPressed: _deleteFrame,  // 2.7
+                    ),  // 2.7
+                  ),  // 2.7
+                ],  // 2.7
+              ],  // 2.7
+            ),  // 2.7
+          ],  // 2.7
+        ),  // 2.7
+      ),  // 2.7
+    );  // 2.7
+  }  // 2.7
 
   String get _status {
     if (sent && saved) return 'Sent to the prop and saved in My Patterns';
@@ -1194,6 +1491,10 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
               ),
             ),
             const SizedBox(height: 10),
+            if (_isDragon) ...[ // dragon: frames for an animation  // 2.7
+              _framesCard(),  // 2.7
+              const SizedBox(height: 10),  // 2.7
+            ],  // 2.7
 
             // The LED strip at the selected column, and Play
             Card(
@@ -1941,6 +2242,45 @@ Future<bool?> askDragonFit(BuildContext context, String name, int w, int h) {  /
 /// cancelled or the file could not be read.                                    // 2.7
 Future<Uint8List?> dragonPatternBytes(BuildContext context, File pattern) async { // 2.7
   final bytes = await pattern.readAsBytes();                                    // 2.7
+  final int? animN = dragonAnimFrameCount(bytes); // animation: sent unchanged  // 2.7
+  if (animN != null) {  // 2.7
+    final int maxFrames = maxDragonAnimFrames();  // 2.7
+    if (animN <= maxFrames) return bytes;  // 2.7
+    if (!context.mounted) return null;  // 2.7
+    if (maxFrames < 2) {  // 2.7
+      await showDialog<void>(  // 2.7
+        context: context,  // 2.7
+        builder: (context) => AlertDialog(  // 2.7
+          title: const Text('No room for the animation'),  // 2.7
+          content: const Text('This prop has no room for an animation right now. Delete some patterns and try again.'),  // 2.7
+          actions: [  // 2.7
+            TextButton(  // 2.7
+                onPressed: () => Navigator.of(context).pop(),  // 2.7
+                child: const Text('OK')),  // 2.7
+          ],  // 2.7
+        ),  // 2.7
+      );  // 2.7
+      return null;  // 2.7
+    }  // 2.7
+    final keep = await showDialog<bool>(  // 2.7
+      context: context,  // 2.7
+      builder: (context) => AlertDialog(  // 2.7
+        title: const Text('Too many frames'),  // 2.7
+        content: Text('This animation has $animN frames, but this prop takes up to $maxFrames. '  // 2.7
+            'Keep $maxFrames evenly spread frames? Each frame is shown longer, so it runs for about the same time.'),  // 2.7
+        actions: [  // 2.7
+          TextButton(  // 2.7
+              onPressed: () => Navigator.of(context).pop(false),  // 2.7
+              child: const Text('Cancel')),  // 2.7
+          TextButton(  // 2.7
+              onPressed: () => Navigator.of(context).pop(true),  // 2.7
+              child: Text('Keep $maxFrames frames')),  // 2.7
+        ],  // 2.7
+      ),  // 2.7
+    );  // 2.7
+    if (keep != true) return null;  // 2.7
+    return dragonAnimKeepFrames(bytes, maxFrames);  // 2.7
+  }  // 2.7
   final dims = await pictureSize(bytes);                                        // 2.7
   if (dims == null) return bytes;                                               // 2.7 not a picture: send as it is
   if (dims.$1 == _dragonSize && dims.$2 == _dragonSize) return dragonBmp8(bytes); // 2.7 already dragon size: 8-bit, pixels as they are (was: return bytes)
@@ -1951,10 +2291,127 @@ Future<Uint8List?> dragonPatternBytes(BuildContext context, File pattern) async 
   if (g == null) return null;                                                   // 2.7
   return dragonBmp8(encodePatternBmp(g));                                       // 2.7 8-bit (was: return encodePatternBmp(g))
 }                                                                               // 2.7
+// ---- Dragon animation from a GIF (prop type 'd' only) ----  // 2.7
+
+const int _defaultUploadLimit = 30000; // bytes per upload for a prop that hasn't sent {-u (old firmware): 7 frames  // 2.7
+const int _animHeaderBytes = 1078; // file and info headers + 256-entry colour table  // 2.7
+const int _animFrameBytes = 4096; // one 64 x 64 frame at 8 bits  // 2.7
+
+/// Most animation frames this prop takes: (limit - 1078) / 4096, from the  // 2.7
+/// {-u reply this connection, or 30,000 bytes (7 frames) if it hasn't sent one.  // 2.7
+int maxDragonAnimFrames() {  // 2.7
+  final int limit = Constants.propUploadLimit ?? _defaultUploadLimit;  // 2.7
+  return math.max(0, (limit - _animHeaderBytes) ~/ _animFrameBytes);  // 2.7
+}  // 2.7
+
+/// A GIF turned into dragon frames (each 64 x 64).  // 2.7
+class _DragonAnim {  // 2.7
+  _DragonAnim(this.frames, this.frameMs);  // 2.7
+  final List<PixelGrid> frames;  // 2.7
+  int frameMs;  // 2.7
+}  // 2.7
+
+/// What the "Animated GIF" start gives back: an animation, or (a GIF with  // 2.7
+/// one frame) a still dragon image.  // 2.7
+class _GifResult {  // 2.7
+  _GifResult({this.anim, this.still});  // 2.7
+  final _DragonAnim? anim;  // 2.7
+  final PixelGrid? still;  // 2.7
+}  // 2.7
+
+/// Picks a GIF, has the user place the dragon circle once on frame 1 (the  // 2.7
+/// dragon photo page), then decodes every frame with Flutter's own codec and  // 2.7
+/// fits each to 64 x 64 with that same circle. One frame: a still image.  // 2.7
+/// null: cancelled or unreadable.  // 2.7
+Future<_GifResult?> _loadGifAnimation(BuildContext context) async {  // 2.7
+  void say(String text) {  // 2.7
+    if (context.mounted) {  // 2.7
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));  // 2.7
+    }  // 2.7
+  }  // 2.7
+  final picked = await FilePicker.platform.pickFiles(  // 2.7
+      type: FileType.custom, allowedExtensions: ['gif'], withData: true);  // 2.7
+  if (picked == null || picked.files.isEmpty) return null;  // 2.7
+  Uint8List? bytes = picked.files.first.bytes;  // 2.7
+  final String? path = picked.files.first.path;  // 2.7
+  if (bytes == null && path != null) bytes = await File(path).readAsBytes();  // 2.7
+  if (bytes == null) {  // 2.7
+    say('Could not read that GIF.');  // 2.7
+    return null;  // 2.7
+  }  // 2.7
+  final Uint8List gif = bytes;  // 2.7
+  // Decode no bigger than needed for 64 x 64 (saves memory on big GIFs)  // 2.7
+  final dims = await pictureSize(gif);  // 2.7
+  int? tw, th;  // 2.7
+  if (dims != null && math.max(dims.$1, dims.$2) > 480) {  // 2.7
+    final double s = 480 / math.max(dims.$1, dims.$2);  // 2.7
+    tw = math.max(1, (dims.$1 * s).round());  // 2.7
+    th = math.max(1, (dims.$2 * s).round());  // 2.7
+  }  // 2.7
+  ui.Codec codec;  // 2.7
+  try {  // 2.7
+    codec = await ui.instantiateImageCodec(gif, targetWidth: tw, targetHeight: th);  // 2.7
+  } catch (_) {  // 2.7
+    say('Could not read that GIF.');  // 2.7
+    return null;  // 2.7
+  }  // 2.7
+  final int n = codec.frameCount;  // 2.7
+  codec.dispose();  // 2.7
+  // Place the circle once, on frame 1 (a one-frame GIF: the normal still page)  // 2.7
+  if (!context.mounted) return null;  // 2.7
+  if (n < 2) {  // 2.7
+    final still = await Navigator.of(context).push<PixelGrid>(MaterialPageRoute(  // 2.7
+        builder: (_) => _PhotoSizePage(bytes: gif, leds: _dragonSize, dragon: true)));  // 2.7
+    return still == null ? null : _GifResult(still: still);  // 2.7
+  }  // 2.7
+  final crop = await Navigator.of(context).push<Object?>(MaterialPageRoute(  // 2.7
+      builder: (_) => _PhotoSizePage(  // 2.7
+          bytes: gif, leds: _dragonSize, dragon: true, cropOnly: true)));  // 2.7
+  if (crop is! (double, double, double, double)) return null;  // 2.7
+  final (x0, y0, x1, y1) = crop;  // 2.7
+  // Every frame, fitted with the same circle as it is decoded  // 2.7
+  final frames = <PixelGrid>[];  // 2.7
+  final durations = <int>[];  // 2.7
+  try {  // 2.7
+    codec = await ui.instantiateImageCodec(gif, targetWidth: tw, targetHeight: th);  // 2.7
+    try {  // 2.7
+      for (int i = 0; i < n; i++) {  // 2.7
+        final fi = await codec.getNextFrame();  // 2.7
+        durations.add(fi.duration.inMilliseconds);  // 2.7
+        final data = await fi.image.toByteData(format: ui.ImageByteFormat.rawRgba);  // 2.7
+        if (data != null) {  // 2.7
+          final pic = RgbaPicture(fi.image.width, fi.image.height, data);  // 2.7
+          frames.add(gridFromCrop(pic, _dragonSize, _dragonSize, x0, y0, x1, y1,  // 2.7
+              blackOutside: true));  // 2.7
+        }  // 2.7
+        fi.image.dispose();  // 2.7
+      }  // 2.7
+    } finally {  // 2.7
+      codec.dispose();  // 2.7
+    }  // 2.7
+  } catch (_) {  // 2.7
+    say('Could not read all of that GIF.');  // 2.7
+    if (frames.length < 2) return null;  // 2.7
+  }  // 2.7
+  if (frames.length < 2) {  // 2.7
+    say('Could not read that GIF.');  // 2.7
+    return null;  // 2.7
+  }  // 2.7
+  // Frame time: the most common GIF frame duration (0 or under 20: 100 ms)  // 2.7
+  final counts = <int, int>{};  // 2.7
+  for (final d in durations) {  // 2.7
+    counts[d] = (counts[d] ?? 0) + 1;  // 2.7
+  }  // 2.7
+  int ms = counts.entries.reduce((a, b) => b.value > a.value ? b : a).key;  // 2.7
+  if (ms < 20) ms = 100;  // 2.7
+  return _GifResult(anim: _DragonAnim(frames, ms.clamp(20, 1000)));  // 2.7
+}  // 2.7
+
 class _NewImageResult {
-  _NewImageResult(this.grid, this.fromFile);
+  _NewImageResult(this.grid, this.fromFile, {this.anim}); // was: (this.grid, this.fromFile)  // 2.7
   final PixelGrid grid;
   final bool fromFile;
+  final _DragonAnim? anim; // dragon animation from a GIF (not opened in the editor)  // 2.7
 }
 
 class NewImagePage extends StatefulWidget {
@@ -1970,7 +2427,7 @@ class NewImagePage extends StatefulWidget {
 class _NewImagePageState extends State<NewImagePage> {
   late final TextEditingController _h = TextEditingController(text: widget.dragon ? '$_dragonSize' : '${widget.leds}'); // 2.7 dragon: fixed
   late final TextEditingController _w = TextEditingController(text: widget.dragon ? '$_dragonSize' : '$_defaultColumns'); // 2.7 dragon: fixed (was final, not late)
-  int start = 0; // 0 blank, 1 take a photo, 2 photo or picture, 3 copy of a pattern, 4 ideas
+  int start = 0; // 0 blank, 1 take a photo, 2 photo or picture, 3 copy of a pattern, 4 ideas, 5 animated GIF (dragon)  // 2.7
   bool busy = false;
 
   static const _starts = [
@@ -1979,6 +2436,7 @@ class _NewImagePageState extends State<NewImagePage> {
     ('Photo or picture', 'From your phone, then choose the size'),
     ('Copy of a pattern', 'Any pattern on your phone, to change'),
     ('Ideas', 'Made-up patterns from words, shapes and colours'),
+    ('Animated GIF', 'An animation for the dragon, from a GIF'),  // 2.7
   ];
 
   @override
@@ -2022,6 +2480,14 @@ class _NewImagePageState extends State<NewImagePage> {
         grid = await Navigator.of(context).push<PixelGrid>(MaterialPageRoute(
             builder: (_) => _PhotoSizePage(bytes: bytes, leds: h, dragon: widget.dragon))); // 2.7 dragon flag
         if (grid == null) return;
+      } else if (start == 5) { // dragon animation from a GIF  // 2.7
+        final r = await _loadGifAnimation(context);  // 2.7
+        if (r == null || !mounted) return;  // 2.7
+        if (r.anim != null) {  // 2.7
+          Navigator.of(context).pop(_NewImageResult(r.anim!.frames.first, true, anim: r.anim));  // 2.7
+          return;  // 2.7
+        }  // 2.7
+        grid = r.still; // one-frame GIF: a normal still dragon image  // 2.7
       } else if (start == 4) {
         // The app makes up a few patterns to choose from
         grid = await Navigator.of(context).push<PixelGrid>(MaterialPageRoute(
@@ -2034,6 +2500,13 @@ class _NewImagePageState extends State<NewImagePage> {
         if (file == null) return;
         if (widget.dragon) {                                            // 2.7 dragon: fitted into the square
           final bytes = await file.readAsBytes();                       // 2.7
+          final animFile = dragonAnimFramesFromBytes(bytes); // an animation: all its frames  // 2.7
+          if (animFile != null) {  // 2.7
+            if (!mounted) return;  // 2.7
+            Navigator.of(context).pop(_NewImageResult(animFile.$1.first, true,  // 2.7
+                anim: _DragonAnim(animFile.$1, animFile.$2)));  // 2.7
+            return;  // 2.7
+          }  // 2.7
           final dims = await pictureSize(bytes);                        // 2.7
           bool chop = false;                                            // 2.7
           if (dims != null && (dims.$1 != _dragonSize || dims.$2 != _dragonSize)) { // 2.7 not dragon size: ask
@@ -2114,6 +2587,7 @@ class _NewImagePageState extends State<NewImagePage> {
           icon: Icons.brush_rounded,
           children: [
             for (int i = 0; i < _starts.length; i++)
+              if (i != 5 || widget.dragon) // animated GIF: dragon only  // 2.7
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: Icon(
@@ -2335,10 +2809,11 @@ class _PatternPickerPageState extends State<_PatternPickerPage> {
 /// frame, or its corners), and how many columns wide it becomes. The height
 /// is the number of LEDs on the prop.
 class _PhotoSizePage extends StatefulWidget {
-  const _PhotoSizePage({required this.bytes, required this.leds, this.dragon = false}); // 2.7 dragon added
+  const _PhotoSizePage({required this.bytes, required this.leds, this.dragon = false, this.cropOnly = false}); // 2.7 dragon added; cropOnly added
   final Uint8List bytes;
   final int leds;
   final bool dragon; // 2.7 dragon: always leds x leds, width can't be chosen
+  final bool cropOnly; // GIF animation: return the chosen frame/circle (x0, y0, x1, y1), not the image  // 2.7
 
   @override
   State<_PhotoSizePage> createState() => _PhotoSizePageState();
@@ -2785,7 +3260,7 @@ class _PhotoSizePageState extends State<_PhotoSizePage> {
               icon: Icons.check_rounded,
               onPressed: g == null || g.cols != cols
                   ? null
-                  : () => Navigator.of(context).pop(g),
+                  : () => Navigator.of(context).pop(widget.cropOnly ? (cx0, cy0, cx1, cy1) : g), // was: pop(g)  // 2.7
             ),
           ],
         ),

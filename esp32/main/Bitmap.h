@@ -51,6 +51,8 @@ struct OLED_Colour
 #define DRAGON_MIN_RPS   0.25f  // turns per second at the slowest speed (y)   // 2.7
 #define DRAGON_MAX_RPS   4.0f   // turns per second at the fastest speed (y)   // 2.7
 #define DRAGON_MAX_FILE  30000  // largest uploaded image copied into memory    // 2.7
+#define DRAGON_ANIM_PIECE 512   // animation: bytes of the next frame read per redraw // 2.7
+#define DRAGON_ANIM_MS_DEFAULT 100 // animation: frame time if the file gives none // 2.7
 #define DRAGON_FRAME_US  100    // pause between frames in place of pattern_delay // 2.7
 #define DRAGON_IMAGE_ROTATION 90.0f // degrees; the app turns images 90 deg anticlockwise on upload, this turns them back // 2.7
 #define DRAGON_DEBUG             // serial messages while testing; comment out to turn off // 2.7
@@ -111,6 +113,21 @@ protected:
   void dragonLoadFile(File &source);              // 2.7
   void dragonDraw(const uint8_t *img);            // 2.7
   CRGB dragonPixel(const uint8_t *img, int x, int y); // 2.7
+  uint32_t dragon_pix_offs = 0;                   // 2.7 where pixels start in the buffer drawn (data_offs, or 0 for an animation frame)
+  uint16_t dragon_h = 0;                          // 2.7 height drawn (height, or one frame for an animation)
+  // 2.7 Animation: a 64 x (64 x N) image with N in the file header (bytes 8-9) and the
+  // 2.7 frame time in ms (bytes 6-7). Frame k = file rows 64k..64k+63. Two frame buffers:
+  // 2.7 one is drawn while the next is read in pieces between redraws, then they swap.
+  bool dragon_anim = false;                       // 2.7
+  uint16_t dragon_anim_frames = 0;                // 2.7 N
+  uint16_t dragon_anim_ms = 0;                    // 2.7 time each frame is shown
+  uint32_t dragon_anim_frame_bytes = 0;           // 2.7 bytes in one frame
+  uint8_t *dragon_anim_buf[2] = {nullptr, nullptr}; // 2.7 [0] shown, [1] being loaded
+  uint16_t dragon_anim_next = 0;                  // 2.7 frame being loaded into [1]
+  uint32_t dragon_anim_got = 0;                   // 2.7 bytes of it loaded so far
+  uint32_t dragon_anim_due_ms = 0;                // 2.7 when to show it
+  bool dragonAnimStart(File &source);             // 2.7 true if the file is an animation (frame 0 loaded)
+  void dragonAnimStep(File &source);              // 2.7 reads a piece of the next frame, swaps when due
 };
 
 #endif

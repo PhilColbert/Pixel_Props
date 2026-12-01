@@ -18,6 +18,9 @@ const int VERSIONMINOR=7; // 2.7 was 6
 /// whose name, LED count and type are ALL still these gets the
 /// "Set up your prop" pop-up when it connects.
 const String DEFAULT_PROP_NAME = "my Prop";
+/// Biggest pattern upload the prop accepts, in bytes, from its prop-info  // 2.7
+/// reply ({-u<max bytes>). null until the prop sends it (then 30,000 is used).  // 2.7
+int? propUploadLimit;  // 2.7
 const String DEFAULT_NUMBER_LEDS = "288";
 const String DEFAULT_PROP_TYPE = "h";
 
