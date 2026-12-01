@@ -91,24 +91,22 @@ An "SD NAND" chip is a soldered-on chip that works exactly like an SD card: no s
 
 my stuff
 
-- add pattern selector in sequence aswell.
-- Store as jpg?
 - Look into animating vids
-- Sd card for memory
+
 - video into gif
-- updater only use 5 pixels to keep power down and for smaller props
+
 - sharpening doesnt work at all
-- check correct icons when seatching , poi doesnt seem to be correct
+
 - run another thread that if it deosnt get to a certain point by a certain time, it reflashes the updaterprop
-- start up for dragon remove flashing bit
-- dragon image upload needs to stay at specified pixel rate in preview
-- work out why some images arent being displayed or no pattern appears
+
+
+
 - Two pieces of pla printed lengthwise and then push together, space inside for lead, so can just undo tubes pull out and then change lead position? Make spacers perhaps ? To adjust where to go?
 - Look into latch circuit - order parts
 - create wiring diagram for all props and build instructions
 - add acceleromoter code into poi and hoop
 - side by side apa102 2020s to give super high res.
-- multiple prop upload
+- multiple prop upload - show on start screen that one is connected and then work out best way to sycn them all
 - add pattern delay for master when slaves are connted to they match
 - be abble to run different patterns on connnected props - 2 seqs or something
 - look at tx ble poower
