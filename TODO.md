@@ -114,7 +114,8 @@ my stuff
 - add fitness, how much you have run the prop, tracker, tasining time, turns stalls, throws, drops, ccals
 - find other pixel prop users locally , show gps if anyone is about - ask to join
 - think about more people joining and user groupos and community etc
-- 
-- 
+
+- different colour themes
+- test for smaller phones and for landcape mode
   
   
