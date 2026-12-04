@@ -195,3 +195,52 @@ Keep RAM in mind (about 34K spare), and every feature must keep Wi-Fi updates wo
 - think about more people joining and user groupos and community etc
 - different colour themes
 - test for smaller phones and for landcape mode
+
+
+How to delete pattern from seq
+I think remove custom command
+
+Share seq to ppl
+
+Share pattern to ppl
+
+Read whats on prop and upload back to app
+
+Check if need to save seq when closing app if haven't 
+
+Check before reset to save seq and my patterns
+
+
+Runtime from new 
+
+
+Couple more cuatom patterns in custom list
+
+Image editor, add banner, so text that fills the space and length and colour and font , scroll bar on bottom of pixels to move
+
+Zoom in and out
+
+Shows size in KB of image
+
+Add fans to dragon selector
+
+Add startup asking what size of dragon or fans    , hownmant pixels and size of black circle
+
+Angle of spokes - later
+
+
+Test battery voltage against adac thingy and confirm , think we need two resistors.cant remember 
+
+
+Sort Https and make a website 
+
+Upload all designs so far
+
+
+
+
+
+
+
+
+
