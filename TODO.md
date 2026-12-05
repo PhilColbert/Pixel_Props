@@ -238,6 +238,8 @@ Upload all designs so far
 
 check on other phones
 
+create a howto when you open app for first time showing how to work it plus a video and manual 
+
 
 
 
