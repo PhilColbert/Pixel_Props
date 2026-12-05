@@ -236,6 +236,8 @@ Sort Https and make a website
 
 Upload all designs so far
 
+check on other phones
+
 
 
 
