@@ -1,4 +1,4 @@
-free# Pixel Props: to-do list
+byfree# Pixel Props: to-do list
 
 Last updated: 1 December 2026. Tick a box by changing `[ ]` to `[x]`.
 
@@ -243,6 +243,10 @@ create a howto when you open app for first time showing how to work it plus a vi
 Just thought of a cool idea, you could just load your favourite ai and just say, create me a star image with rainbow or whatever and upload to.my prop, and it would appear also if it can hear you or if you had a Bluetooth mic on. You could change patterns with voice
 
 ai to restructure code into readable sections 
+
+spinning fire that changed colour with speed 
+
+animations that change colour with spinning speed or maybe throws 
 
 
 
