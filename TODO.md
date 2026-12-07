@@ -238,7 +238,9 @@ Upload all designs so far
 
 check on other phones
 
-create a howto when you open app for first time showing how to work it plus a video and manual 
+create a howto when you open app for first time showing how to work it plus a video and manual
+
+Just thought of a cool idea, you could just load your favourite ai and just say, create me a star image with rainbow or whatever and upload to.my prop, and it would appear also if it can hear you or if you had a Bluetooth mic on. You could change patterns with voice
 
 
 
