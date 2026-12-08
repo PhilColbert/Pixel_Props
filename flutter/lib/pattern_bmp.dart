@@ -406,6 +406,18 @@ PixelGrid gridFromCrop(RgbaPicture p, int leds, int cols,
   return g;
 }
 // ---- Dragon staff (prop type 'd'): every image is one fixed square size ---- // 2.7
+/// Dragon image size: 71 x 71 for the new hardware (30 LEDs per spoke). Was 64.
+const int dragonSize = 71;
+/// Bytes in a BMP row of [w] 8-bit pixels: padded to a multiple of 4.
+int _rowBytes8(int w) => (w + 3) & ~3;
+/// Bytes in one 71 x 71 animation frame: 72 x 71 = 5,112 (rows padded).
+const int dragonAnimFrameBytes = ((dragonSize + 3) & ~3) * dragonSize;
+/// [g] as a [size] x [size] square: unchanged if it already is, otherwise
+/// stretched to fit (used for old 64 x 64 animation frames).
+PixelGrid gridToDragonSquare(PixelGrid g, int size) {
+  if (g.leds == size && g.cols == size) return g;
+  return gridFromCrop(_gridPicture(g), size, size, 0, 0, 1, 1);
+}
 /// A grid as a picture (w = columns, h = LEDs), so it can be resampled.        // 2.7
 RgbaPicture _gridPicture(PixelGrid g) {                                         // 2.7
   final data = ByteData(g.leds * g.cols * 4);                                   // 2.7
@@ -436,7 +448,7 @@ Future<PixelGrid?> gridFromPatternFileDragon(Uint8List bytes, int size,        /
   final cols = math.max(1, (own.cols * size / own.leds).round());               // 2.7 shape kept
   return gridFromCrop(pic, size, cols, 0, 0, 1, 1).withColumns(size);           // 2.7 chop or pad on the right
 }                                                                               // 2.7
-/// Dragon uploads only. [bytes] (a picture, normally already 64 x 64) as an    // 2.7
+/// Dragon uploads only. [bytes] (a picture, normally already 71 x 71) as an    // 2.7
 /// 8-bit uncompressed BMP with a full 256-entry colour table, rows padded to   // 2.7
 /// 4 bytes. Pixels are not resized, cropped or turned: the file rows are       // 2.7
 /// stored bottom-up, the same order and orientation as encodePatternBmp and a  // 2.7
@@ -582,7 +594,8 @@ PixelGrid darkToBlack(PixelGrid g, int limit) {                                 
 }                                                                               // 2.7
 // ---- Dragon animation (prop type 'd'): frames stacked in one 8-bit BMP ----  // 2.7
 /// Frames in a dragon animation file, or null if [header] isn't one.  // 2.7
-/// An animation is an 8-bit BMP, 64 wide, 64 x N high (N >= 2), with the  // 2.7
+/// An animation is an 8-bit BMP, w wide, w x N high (N >= 2), with the  // 2.7
+/// (w is 71 for the new hardware; old files are 64, still read)
 /// frame count N in bytes 8-9 (bfReserved2) and the frame time in ms in  // 2.7
 /// bytes 6-7 (bfReserved1). Needs at least the first 30 bytes of the file.  // 2.7
 int? dragonAnimFrameCount(Uint8List header) {  // 2.7
@@ -593,26 +606,26 @@ int? dragonAnimFrameCount(Uint8List header) {  // 2.7
   final int h = b.getInt32(22, Endian.little);  // 2.7
   final int bpp = b.getUint16(28, Endian.little);  // 2.7
   final int n = b.getUint16(8, Endian.little);  // 2.7
-  if (w != 64 || bpp != 8 || h < 128 || h % 64 != 0) return null;  // 2.7
-  if (n != h ~/ 64) return null;  // 2.7
+  if (w <= 0 || bpp != 8 || h < 2 * w || h % w != 0) return null;  // was: w != 64, h % 64 (any square frame, like the firmware)
+  if (n != h ~/ w) return null;  // was: h ~/ 64
   return n;  // 2.7
 }  // 2.7
 /// Frame time in ms stored in a dragon animation file (bytes 6-7).  // 2.7
 int dragonAnimFrameMs(Uint8List header) =>  // 2.7
     ByteData.sublistView(header).getUint16(6, Endian.little);  // 2.7
-/// The dragon animation file for [frames] (each 64 x 64): one 8-bit BMP,  // 2.7
-/// 64 wide and 64 x N high, full 256-entry colour table shared by all frames,  // 2.7
-/// rows padded to 4 bytes, positive height. Frame k is file rows 64k..64k+63  // 2.7
-/// in stored order, each laid out like a normal 64 x 64 dragon upload  // 2.7
+/// The dragon animation file for [frames] (each 71 x 71): one 8-bit BMP,  // 2.7
+/// 71 wide and 71 x N high, full 256-entry colour table shared by all frames,  // 2.7
+/// rows padded to 4 bytes (72), positive height. Frame k is file rows 71k..71k+70  // 2.7
+/// in stored order, each laid out like a normal 71 x 71 dragon upload  // 2.7
 /// (file row c of a frame = editor column c; pixel x = LED x). Colours follow  // 2.7
 /// dragonBmp8: exact if 256 or fewer, else median cut, no dithering, pure  // 2.7
 /// black stays pure black and nothing else becomes pure black.  // 2.7
 /// [frameMs] goes in bytes 6-7, the frame count in bytes 8-9.  // 2.7
 Uint8List dragonAnimBmp8(List<PixelGrid> frames, int frameMs) {  // 2.7
   const int black = 0x000000;  // 2.7
-  const int w = 64;  // 2.7
+  final int w = frames.first.cols;  // the frame size (71); was const 64
   final int n = frames.length;  // 2.7
-  final int h = 64 * n;  // 2.7
+  final int h = w * n;  // was 64 * n
   final counts = <int, int>{};  // 2.7
   for (final f in frames) {  // 2.7
     for (final v in f.px) {  // 2.7
@@ -643,7 +656,7 @@ Uint8List dragonAnimBmp8(List<PixelGrid> frames, int frameMs) {  // 2.7
       index[c] = best;  // 2.7
     }  // 2.7
   }  // 2.7
-  const int rowBytes = w;  // 2.7
+  final int rowBytes = _rowBytes8(w);  // padded to 4 bytes (72 for 71); was w (64 needed none)
   const int offs = 54 + 256 * 4;  // 2.7
   final int size = offs + rowBytes * h;  // 2.7
   final b = ByteData(size);  // 2.7
@@ -670,9 +683,9 @@ Uint8List dragonAnimBmp8(List<PixelGrid> frames, int frameMs) {  // 2.7
   }  // 2.7
   for (int k = 0; k < n; k++) {  // 2.7
     final g = frames[k];  // 2.7
-    for (int c = 0; c < 64; c++) {  // 2.7
-      final int start = offs + (64 * k + c) * rowBytes;  // 2.7
-      for (int x = 0; x < 64; x++) {  // 2.7
+    for (int c = 0; c < w; c++) {  // was 64
+      final int start = offs + (w * k + c) * rowBytes;  // was 64 * k
+      for (int x = 0; x < w; x++) {  // was 64 (padding bytes stay 0)
         b.setUint8(start + x, index[g.at(x, c) & 0xFFFFFF]!);  // 2.7
       }  // 2.7
     }  // 2.7
@@ -685,7 +698,9 @@ Uint8List dragonAnimBmp8(List<PixelGrid> frames, int frameMs) {  // 2.7
 Uint8List dragonAnimKeepFrames(Uint8List bytes, int keep) {  // 2.7
   final int n = dragonAnimFrameCount(bytes) ?? 0;  // 2.7
   if (n < 2 || keep >= n || keep < 2) return bytes;  // 2.7
-  const int offs = 1078, fb = 4096;  // 2.7
+  final hb = ByteData.sublistView(bytes);
+  final int w = hb.getInt32(18, Endian.little);  // frame size from the file (71, or 64 for old files)
+  final int offs = hb.getUint32(10, Endian.little), fb = _rowBytes8(w) * w;  // was const 1078, 4096
   final int ms = dragonAnimFrameMs(bytes);  // 2.7
   final out = Uint8List(offs + fb * keep);  // 2.7
   out.setRange(0, offs, bytes);  // 2.7
@@ -697,11 +712,11 @@ Uint8List dragonAnimKeepFrames(Uint8List bytes, int keep) {  // 2.7
   b.setUint32(2, out.length, Endian.little);  // 2.7
   b.setUint16(6, ((ms < 20 ? 100 : ms) * n / keep).round().clamp(20, 65535), Endian.little);  // 2.7
   b.setUint16(8, keep, Endian.little);  // 2.7
-  b.setInt32(22, 64 * keep, Endian.little);  // 2.7
+  b.setInt32(22, w * keep, Endian.little);  // was 64 * keep
   b.setUint32(34, fb * keep, Endian.little);  // 2.7
   return out;  // 2.7
 }  // 2.7
-/// A dragon animation file read back into its frames (each 64 x 64, laid  // 2.7
+/// A dragon animation file read back into its frames (each w x w: 71, or 64 for old files, laid  // 2.7
 /// out as the editor uses them) and its frame time in ms. null if [bytes]  // 2.7
 /// isn't a dragon animation.  // 2.7
 (List<PixelGrid>, int)? dragonAnimFramesFromBytes(Uint8List bytes) {  // 2.7
@@ -709,15 +724,17 @@ Uint8List dragonAnimKeepFrames(Uint8List bytes, int keep) {  // 2.7
   if (n == null) return null;  // 2.7
   final b = ByteData.sublistView(bytes);  // 2.7
   final int offs = b.getUint32(10, Endian.little);  // 2.7
-  if (bytes.length < offs + 4096 * n) return null;  // 2.7
+  final int w = b.getInt32(18, Endian.little);  // frame size from the file
+  final int rowBytes = _rowBytes8(w);  // rows padded to 4 bytes
+  if (bytes.length < offs + rowBytes * w * n) return null;  // was 4096 * n
   final colours = List<int>.generate(256, (k) =>  // 2.7
       0xFF000000 | (bytes[54 + k * 4 + 2] << 16) | (bytes[54 + k * 4 + 1] << 8) | bytes[54 + k * 4]);  // 2.7
   final frames = <PixelGrid>[];  // 2.7
   for (int k = 0; k < n; k++) {  // 2.7
-    final g = PixelGrid(64, 64);  // 2.7
-    for (int c = 0; c < 64; c++) {  // 2.7
-      final int start = offs + (64 * k + c) * 64;  // 2.7
-      for (int x = 0; x < 64; x++) {  // 2.7
+    final g = PixelGrid(w, w);  // was 64, 64
+    for (int c = 0; c < w; c++) {  // was 64
+      final int start = offs + (w * k + c) * rowBytes;  // was (64 * k + c) * 64
+      for (int x = 0; x < w; x++) {  // was 64
         g.set(x, c, colours[bytes[start + x]]);  // 2.7
       }  // 2.7
     }  // 2.7

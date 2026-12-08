@@ -57,8 +57,6 @@ class DiagnosticsPage extends StatefulWidget {
 }
 
 class _DiagnosticsPageState extends State<DiagnosticsPage> {
-  static const int _maxLines = 500;
-
   StreamSubscription<String>? _sub;
   Timer? _tick;
 
@@ -73,8 +71,10 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
   String? _spinFrom; // 'gyro', 'slider', or null until the prop answers  // 2.7
   bool _gyroMissing = false; // gyro chosen but the sensor isn't answering  // 2.7
 
-  // Terminal
-  final List<String> _lines = [];
+  // Terminal: the app's log of every line from the prop since it connected
+  // (Constants.propLog), so it scrolls back to the start. Was: only lines
+  // received while this page was open, last 500.
+  List<String> get _lines => Constants.propLog;
   bool _paused = false;
   final ScrollController _scroll = ScrollController();
   final TextEditingController _cmd = TextEditingController();
@@ -83,6 +83,8 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
   void initState() {
     super.initState();
     _sub = Constants.propMessages.stream.listen(_onMessage);
+    // Open at the newest line; scroll up for the earlier ones
+    WidgetsBinding.instance.addPostFrameCallback((_) => _toEnd());
     // Refresh "last update Ns ago" once a second
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() {});
@@ -115,7 +117,7 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
   void _onMessage(String raw) {
     if (!mounted) return;
     final s = raw.replaceAll('\u0000', '').trimRight();
-    _addLine(s);
+    _showNewLine(); // already in the log (added where messages arrive)
     final reply = s.trim();  // 2.7
     if (reply == 'using gyro' || reply == 'using slider' || reply == 'gyro on, no reply') {  // 2.7
       setState(() {  // 2.7
@@ -147,24 +149,25 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
     _lastReading = DateTime.now();
   }
 
+  /// A line from this page (a typed command, or a send error): into the log.
   void _addLine(String text) {
     if (!mounted) return;
-    final t = DateTime.now();
-    final stamp = '${t.minute.toString().padLeft(2, '0')}:'
-        '${t.second.toString().padLeft(2, '0')}.'
-        '${t.millisecond ~/ 100}';
-    setState(() {
-      _lines.add('$stamp  $text');
-      if (_lines.length > _maxLines) {
-        _lines.removeRange(0, _lines.length - _maxLines);
-      }
-    });
+    Constants.addPropLog(text);
+    _showNewLine();
+  }
+
+  /// Redraws the terminal and, unless paused, scrolls to the newest line.
+  void _showNewLine() {
+    if (!mounted) return;
+    setState(() {});
     if (!_paused) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_scroll.hasClients) {
-          _scroll.jumpTo(_scroll.position.maxScrollExtent);
-        }
-      });
+      WidgetsBinding.instance.addPostFrameCallback((_) => _toEnd());
+    }
+  }
+
+  void _toEnd() {
+    if (_scroll.hasClients) {
+      _scroll.jumpTo(_scroll.position.maxScrollExtent);
     }
   }
 
@@ -371,18 +374,26 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
         Expanded(
           child: Container(
             color: Colors.black,
-            child: ListView.builder(
+            // A scroll bar down the right side, always shown, that can be dragged
+            child: Scrollbar(
               controller: _scroll,
-              padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
-              itemCount: _lines.length,
-              itemBuilder: (context, i) => Text(
-                _lines[i],
-                style: TextStyle(
-                  fontFamily: 'monospace',
-                  fontSize: 12,
-                  color: _lines[i].contains('  > ')
-                      ? AppColors.orange
-                      : AppColors.text,
+              thumbVisibility: true,
+              interactive: true,
+              thickness: 8,
+              radius: const Radius.circular(4),
+              child: ListView.builder(
+                controller: _scroll,
+                padding: const EdgeInsets.fromLTRB(10, 6, 18, 6), // was right 10: room for the bar
+                itemCount: _lines.length,
+                itemBuilder: (context, i) => Text(
+                  _lines[i],
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 12,
+                    color: _lines[i].contains('  > ')
+                        ? AppColors.orange
+                        : AppColors.text,
+                  ),
                 ),
               ),
             ),

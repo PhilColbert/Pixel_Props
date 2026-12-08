@@ -417,7 +417,8 @@ class PagesAppBar extends StatefulWidget implements PreferredSizeWidget {
       this.ptitle = "",
       this.powerV,
       this.powerP,
-      this.device})
+      this.device,
+      this.beforeLeave})
       : preferredSize = Size.fromHeight(doleading ? kToolbarHeight : 66);
 
   final String ptitle;
@@ -425,6 +426,9 @@ class PagesAppBar extends StatefulWidget implements PreferredSizeWidget {
   final String? powerP; // no longer used; worked out from powerV
   final BluetoothDevice? device; // connected prop, for signal strength
   final bool doleading;
+  /// Main page only: asked before "Back to prop list" and "Exit app";
+  /// false stops the leaving (e.g. unsaved sequence, user pressed Cancel).
+  final Future<bool> Function()? beforeLeave;
 
   @override
   final Size preferredSize; // default is 56.0
@@ -523,13 +527,17 @@ class _PagesAppBar extends State<PagesAppBar> {
           icon: const Icon(Icons.keyboard_return_rounded),
           tooltip: 'Back to prop list',
           visualDensity: VisualDensity.compact,
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: () async { // was: () => Navigator.of(context).pop()
+            if (widget.beforeLeave != null && !await widget.beforeLeave!()) return;
+            if (context.mounted) Navigator.of(context).pop();
+          },
         ),
         IconButton(
           icon: const Icon(Icons.close_rounded),
           tooltip: 'Exit app',
           visualDensity: VisualDensity.compact,
-          onPressed: () {
+          onPressed: () async {
+            if (widget.beforeLeave != null && !await widget.beforeLeave!()) return;
             SystemChannels.platform.invokeMethod('SystemNavigator.pop');
             exit(0);
           },

@@ -27,6 +27,7 @@ import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:PixelProps/widgets.dart';
 import 'package:PixelProps/prop_finder.dart';
 import 'package:PixelProps/pages.dart';
+import 'package:PixelProps/offline_prop.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:PixelProps/constants.dart' as Constants;
 import 'package:http/http.dart' as http;
@@ -901,8 +902,12 @@ final directory = await getApplicationDocumentsDirectory();
             icon: const Icon(Icons.play_arrow_rounded),
             label: const Text('Use without a prop',
                 style: TextStyle(fontWeight: FontWeight.w600)),
-            onPressed: () => _openPage(
-                context, (context) => Pages(device: null, connect: false)),
+            onPressed: () async {
+              // Ask which prop first, so patterns are made for the right one
+              if (!await chooseOfflineProp(context) || !context.mounted) return;
+              _openPage(
+                  context, (context) => Pages(device: null, connect: false));
+            },
           ),
           const SizedBox(width: 12),
           StreamBuilder<bool>(

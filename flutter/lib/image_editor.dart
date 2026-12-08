@@ -16,6 +16,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;  // 2.7
 
 import 'package:flutter/material.dart';
+import 'package:back_button_interceptor/back_button_interceptor.dart';
 import 'package:file_picker/file_picker.dart';  // 2.7
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
@@ -36,8 +37,10 @@ const String _untitled = 'Untitled pattern';
 const int _maxNameLength = 20;
 const int _viewColumns = 38; // columns on screen at once
 const int _defaultColumns = 96;
-const int _dragonSize = 64; // 2.7 dragon images are always 64 x 64: 2 x (4 cm hub + 26 LEDs) at 144/m
-const int _dragonHubRadius = 6; // the hub in the middle has no LEDs: 4 cm at 144/m, about 6 pixels
+const int _dragonSize = dragonSize; // dragon images are always 71 x 71 (new hardware, 30 LEDs per spoke; was 64 for the old hardware)
+// The hub in the middle has no LEDs: the inner 18.61 mm of the 225.00 mm radius
+// (image edge = outer edge of the last LED), so 18.61 / 225 x 35.5 = 2.94 pixels. Was 6 (old 40 mm hub).
+const double _dragonHubRadius = 18.61 / 225.0 * (dragonSize / 2);
 const Color _gridLines = Color(0xFF4A5568);
 const Color _danger = Color(0xFFFF6B6B);
 
@@ -128,6 +131,7 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
   int off = 0; // first column on screen
   int col = 11; // selected column (triangles, LED strip)
   _Tool tool = _Tool.pencil;
+  int _eraserSize = 1; // eraser square: 1, 3 or 10 pixels across
   int colour = 0xFF40E0FF;
   String name = _untitled;
   bool saved = false, sent = false, edited = false;
@@ -174,13 +178,17 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
   void initState() {
     super.initState();
     _loadProp();
+    // The phone's Back button: ask about unsaved changes before leaving.
+    // Runs before the main page's own Back handler (higher zIndex).
+    BackButtonInterceptor.add(_backPressed, zIndex: 10, name: 'imageEditor');
   }
   bool get _isDragon => Constants.prop_type == 'd'; // 2.7 dragon: fixed square images
 
   Future<void> _loadProp() async {
     // The prop sends its LED count when it connects; the app keeps it.
     final prefs = await SharedPreferences.getInstance();
-    final n = int.tryParse(prefs.getString('number_leds') ?? '');
+    final n = Constants.offlineLeds ?? // picked under "Use without a prop"
+        int.tryParse(prefs.getString('number_leds') ?? '');
     final kind = PropKind.byLetter[Constants.prop_type];
     if (!mounted) return;
     setState(() {
@@ -195,6 +203,7 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
 
   @override
   void dispose() {
+    BackButtonInterceptor.remove(_backPressed);
     _playTimer?.cancel();
     _frameTimer?.cancel();  // 2.7
     _scroll.dispose();
@@ -203,7 +212,29 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
 
   // ---------------------------------------------------------------- helpers
 
-  int get viewCols => math.min(g.cols, _viewColumns);
+  // Zoom: 1x shows the image as before; higher levels show fewer columns,
+  // with every pixel bigger in both directions (taller grid, scroll with two fingers)
+  static const List<double> _zoomLevels = [1, 1.5, 2, 3, 4, 6, 8];
+  int _zoomIx = 0;
+  double get _zoom => _zoomLevels[_zoomIx];
+  int get _baseViewCols => math.min(g.cols, _viewColumns); // columns on screen at 1x
+  int get viewCols =>
+      math.min(g.cols, math.max(1, (_baseViewCols / _zoom).round())); // was: math.min(g.cols, _viewColumns)
+
+  /// Changes the zoom, keeping the column in the middle of the view in the middle.
+  void _setZoom(int ix) {
+    if (ix < 0 || ix >= _zoomLevels.length || ix == _zoomIx) return;
+    final mid = (off + centre) % g.cols;
+    setState(() {
+      _zoomIx = ix;
+      off = g.cols <= viewCols ? 0 : (mid - centre + g.cols) % g.cols;
+    });
+  }
+
+  String get _zoomLabel {
+    final z = _zoom;
+    return z == z.roundToDouble() ? '${z.toInt()}x' : '${z}x';
+  }
   int get centre => viewCols ~/ 2;
   int viewToCol(int i) => (off + i) % g.cols;
 
@@ -356,6 +387,30 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
 
   int get _paint => tool == _Tool.eraser ? PixelGrid.off : colour;
 
+  /// Pencil: one pixel. Eraser: a square [_eraserSize] pixels across, centred
+  /// on the pixel. Rows stop at the image edges. Columns wrap round like the
+  /// strip view, except on the dragon (a square image), where they stop too.
+  void _put(int r, int c, int argb) {
+    if (tool != _Tool.eraser || _eraserSize <= 1) {
+      g.set(r, c, argb);
+      return;
+    }
+    final lo = -((_eraserSize - 1) ~/ 2), hi = _eraserSize ~/ 2;
+    for (int dy = lo; dy <= hi; dy++) {
+      final y = r + dy;
+      if (y < 0 || y >= g.leds) continue;
+      for (int dx = lo; dx <= hi; dx++) {
+        int x = c + dx;
+        if (_isDragon) {
+          if (x < 0 || x >= g.cols) continue;
+        } else {
+          x %= g.cols;
+        }
+        g.set(y, x, argb);
+      }
+    }
+  }
+
   // ---------------------------------------------------------- tools on taps
 
   void _tap(int r, int c) {
@@ -410,7 +465,7 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
       case _Tool.eraser:
         setState(() {
           _record();
-          g.set(r, c, _paint);
+          _put(r, c, _paint);
           col = c;
           _changed();
         });
@@ -429,7 +484,7 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
     final last = _lastView ?? cell;
     final paint = _paint;
     _line(last.$1, last.$2, cell.$1, cell.$2,
-        (r, i) => g.set(r, viewToCol(i), paint));
+        (r, i) => _put(r, viewToCol(i), paint));
     _lastView = cell;
     col = viewToCol(cell.$2);
   }
@@ -843,6 +898,46 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
     setState(() => sent = ok);
   }
 
+  // ------------------------------------------------ leaving the editor
+
+  /// The phone's Back button while the editor is showing.
+  bool _backPressed(bool stopDefaultButtonEvent, RouteInfo info) {
+    if (stopDefaultButtonEvent) return false;
+    // A pop-up or page on top of the editor: leave that to the normal handling
+    if (!(ModalRoute.of(context)?.isCurrent ?? false)) return false;
+    _leave();
+    return true;
+  }
+
+  /// Leaves the editor, first asking to save if there are unsaved changes.
+  Future<void> _leave() async {
+    if (edited && !saved) {
+      final choice = await showDialog<String>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Save this image first?'),
+          content: Text(
+              '"$name" has changes that are not saved in My Patterns. If you leave without saving, they will be lost.'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(context).pop('cancel'),
+                child: const Text('Cancel')),
+            TextButton(
+                style: TextButton.styleFrom(foregroundColor: _danger),
+                onPressed: () => Navigator.of(context).pop('discard'),
+                child: const Text("Don't save")),
+            TextButton(
+                onPressed: () => Navigator.of(context).pop('save'),
+                child: const Text('Save')),
+          ],
+        ),
+      );
+      if (choice == null || choice == 'cancel') return;
+      if (choice == 'save' && !await _save()) return;
+    }
+    if (mounted) Navigator.of(context).pop();
+  }
+
   // --------------------------------------------------- new image and resize
 
   Future<void> _newImage() async {
@@ -1253,7 +1348,30 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
     });
   }
 
-  void _pickTool(_Tool t) {
+  Future<void> _pickTool(_Tool t) async {
+    if (t == _Tool.eraser) {
+      // Each press of Eraser asks for the size. Closing the pop-up keeps the current tool.
+      final size = await showDialog<int>(
+        context: context,
+        builder: (context) => SimpleDialog(
+          title: const Text('Eraser size'),
+          children: [
+            for (final n in const [1, 3, 10])
+              SimpleDialogOption(
+                onPressed: () => Navigator.of(context).pop(n),
+                child: Row(
+                  children: [
+                    Expanded(child: Text(n == 1 ? '1 pixel' : '$n x $n pixels')),
+                    if (n == _eraserSize) Icon(Icons.check_rounded, color: AppColors.cyan),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      );
+      if (size == null || !mounted) return;
+      _eraserSize = size;
+    }
     setState(() {
       tool = t;
       lineStart = null;
@@ -1276,6 +1394,10 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
     if (tool == _Tool.text) {
       return textReady ? 'Text: tap where the text starts' : 'Text: tap the image or the Text tool';
     }
+    if (tool == _Tool.eraser) {
+      final size = _eraserSize == 1 ? '1 pixel' : '$_eraserSize x $_eraserSize';
+      return 'Eraser: $size · LED 1 at the top · two fingers to scroll';
+    }
     return _drawsOnDrag ? 'LED 1 at the top · two fingers to scroll' : 'LED 1 at the top';
   }
 
@@ -1283,7 +1405,7 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
   Widget _framesCard() {  // 2.7
     final int n = _frames?.length ?? 1;  // 2.7
     final int maxF = maxDragonAnimFrames();  // 2.7
-    final int bytes = 1078 + 4096 * n;  // 2.7
+    final int bytes = _animHeaderBytes + _animFrameBytes * n;  // was 1078 + 4096 * n (64 x 64)
     return Card(  // 2.7
       margin: EdgeInsets.zero,  // 2.7
       child: Padding(  // 2.7
@@ -1452,7 +1574,13 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
   @override
   Widget build(BuildContext context) {
     final viewTo = (off + viewCols - 1) % g.cols + 1;
-    return Scaffold(
+    // The back arrow: ask about unsaved changes first (see _leave)
+    return PopScope(
+      canPop: !(edited && !saved),
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _leave();
+      },
+      child: Scaffold(
       appBar: PagesAppBar(doleading: true, ptitle: 'Image editor'),
       body: SafeArea(
         child: ListView(
@@ -1619,8 +1747,34 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
                       ],
                     ),
                     const SizedBox(height: 6),
+                    Row(  // zoom
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        const Text('Zoom',
+                            style: TextStyle(
+                                fontSize: 11.5, color: AppColors.subtitleText)),
+                        const SizedBox(width: 8),
+                        _SmallButton(
+                            icon: Icons.zoom_out_rounded,
+                            tooltip: 'Zoom out',
+                            onTap: () => _setZoom(_zoomIx - 1)),
+                        SizedBox(
+                          width: 44,
+                          child: Text(_zoomLabel,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                  fontSize: 12.5, color: AppColors.text)),
+                        ),
+                        _SmallButton(
+                            icon: Icons.zoom_in_rounded,
+                            tooltip: 'Zoom in',
+                            onTap: () => _setZoom(_zoomIx + 1)),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
                     LayoutBuilder(builder: (context, box) {
-                      final geo = _GridGeom.fit(box.maxWidth, viewCols, g.leds);
+                      final geo = _GridGeom.fit(
+                          box.maxWidth, viewCols, g.leds, _baseViewCols); // was: fit(box.maxWidth, viewCols, g.leds)
                       return Listener(
                         onPointerDown: (e) => _down(e, geo),
                         onPointerMove: (e) => _move(e, geo),
@@ -1825,7 +1979,8 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
           ],
         ),
       ),
-    );
+      ), // Scaffold
+    ); // PopScope
   }
 }
 
@@ -1839,10 +1994,14 @@ class _GridGeom {
 
   /// Cells fill the width; very tall strips get shorter cells so the image
   /// stays under about 380 pixels high.
-  factory _GridGeom.fit(double width, int viewCols, int leds) {
+  /// Zoomed in ([viewCols] fewer than [baseCols], the columns shown at 1x):
+  /// the 1x cell is scaled up by the same amount both ways, so the picture
+  /// keeps its shape and just gets bigger. At 1x this is exactly as before.
+  factory _GridGeom.fit(double width, int viewCols, int leds, int baseCols) {
+    final wBase = (width - (baseCols + 1)) / baseCols;
+    final hBase = math.max(1.5, math.min(wBase, (380 - (leds + 1)) / leds));
     final w = (width - (viewCols + 1)) / viewCols;
-    final h = math.max(1.5, math.min(w, (380 - (leds + 1)) / leds));
-    return _GridGeom(w, h);
+    return _GridGeom(w, hBase * w / wBase); // was: _GridGeom(w, h) with w for baseCols
   }
 
   double height(int leds) => rulerH + leds * (cellH + 1) + 1 + marksH;
@@ -2390,7 +2549,7 @@ Future<bool?> askDragonFit(BuildContext context, String name, int w, int h) {  /
   );                                                                            // 2.7
 }                                                                               // 2.7
 /// Dragon only. The bytes to send for [pattern]: fitted to the dragon size the // 2.7
-/// way the user picks if it isn't already, then always sent as a 64 x 64       // 2.7
+/// way the user picks if it isn't already, then always sent as a 71 x 71       // 2.7
 /// 8-bit BMP (dragonBmp8). The file on the phone is not changed. null:         // 2.7
 /// cancelled or the file could not be read.                                    // 2.7
 Future<Uint8List?> dragonPatternBytes(BuildContext context, File pattern) async { // 2.7
@@ -2446,18 +2605,18 @@ Future<Uint8List?> dragonPatternBytes(BuildContext context, File pattern) async 
 }                                                                               // 2.7
 // ---- Dragon animation from a GIF (prop type 'd' only) ----  // 2.7
 
-const int _defaultUploadLimit = 30000; // bytes per upload for a prop that hasn't sent {-u (old firmware): 7 frames  // 2.7
+const int _defaultUploadLimit = 30000; // bytes per upload for a prop that hasn't sent {-u (old firmware): 5 frames at 71 x 71 (was 7 at 64 x 64)
 const int _animHeaderBytes = 1078; // file and info headers + 256-entry colour table  // 2.7
-const int _animFrameBytes = 4096; // one 64 x 64 frame at 8 bits  // 2.7
+const int _animFrameBytes = dragonAnimFrameBytes; // one 71 x 71 frame at 8 bits, rows padded to 72: 5,112 (was 4096 for 64 x 64)
 
-/// Most animation frames this prop takes: (limit - 1078) / 4096, from the  // 2.7
-/// {-u reply this connection, or 30,000 bytes (7 frames) if it hasn't sent one.  // 2.7
+/// Most animation frames this prop takes: (limit - 1078) / 5112, from the  // 2.7
+/// {-u reply this connection, or 30,000 bytes (5 frames) if it hasn't sent one.  // 2.7
 int maxDragonAnimFrames() {  // 2.7
   final int limit = Constants.propUploadLimit ?? _defaultUploadLimit;  // 2.7
   return math.max(0, (limit - _animHeaderBytes) ~/ _animFrameBytes);  // 2.7
 }  // 2.7
 
-/// A GIF turned into dragon frames (each 64 x 64).  // 2.7
+/// A GIF turned into dragon frames (each 71 x 71).  // 2.7
 class _DragonAnim {  // 2.7
   _DragonAnim(this.frames, this.frameMs);  // 2.7
   final List<PixelGrid> frames;  // 2.7
@@ -2474,7 +2633,7 @@ class _GifResult {  // 2.7
 
 /// Picks a GIF, has the user place the dragon circle once on frame 1 (the  // 2.7
 /// dragon photo page), then decodes every frame with Flutter's own codec and  // 2.7
-/// fits each to 64 x 64 with that same circle. One frame: a still image.  // 2.7
+/// fits each to 71 x 71 with that same circle. One frame: a still image.  // 2.7
 /// null: cancelled or unreadable.  // 2.7
 Future<_GifResult?> _loadGifAnimation(BuildContext context) async {  // 2.7
   void say(String text) {  // 2.7
@@ -2493,7 +2652,7 @@ Future<_GifResult?> _loadGifAnimation(BuildContext context) async {  // 2.7
     return null;  // 2.7
   }  // 2.7
   final Uint8List gif = bytes;  // 2.7
-  // Decode no bigger than needed for 64 x 64 (saves memory on big GIFs)  // 2.7
+  // Decode no bigger than needed for 71 x 71 (saves memory on big GIFs)  // 2.7
   final dims = await pictureSize(gif);  // 2.7
   int? tw, th;  // 2.7
   if (dims != null && math.max(dims.$1, dims.$2) > 480) {  // 2.7
@@ -2656,8 +2815,10 @@ class _NewImagePageState extends State<NewImagePage> {
           final animFile = dragonAnimFramesFromBytes(bytes); // an animation: all its frames  // 2.7
           if (animFile != null) {  // 2.7
             if (!mounted) return;  // 2.7
-            Navigator.of(context).pop(_NewImageResult(animFile.$1.first, true,  // 2.7
-                anim: _DragonAnim(animFile.$1, animFile.$2)));  // 2.7
+            // An old 64 x 64 animation: each frame stretched to the new 71 x 71
+            final frames = [for (final f in animFile.$1) gridToDragonSquare(f, _dragonSize)];
+            Navigator.of(context).pop(_NewImageResult(frames.first, true,  // 2.7
+                anim: _DragonAnim(frames, animFile.$2)));  // 2.7
             return;  // 2.7
           }  // 2.7
           final dims = await pictureSize(bytes);                        // 2.7

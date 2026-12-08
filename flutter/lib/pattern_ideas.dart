@@ -144,7 +144,7 @@ Color _pal(List<Color> p, double t) {
 
 /// One idea: [leds] x [cols] (for the dragon, the square image of the circle).
 PixelGrid _makeIdea(_Shape shape, List<Color> pal, int leds, int cols,
-    bool round, math.Random rnd, {int hubRadius = 6}) {
+    bool round, math.Random rnd, {double hubRadius = 2.94}) { // was int 6 (old 40 mm hub); new: 18.61 / 225 x 35.5
   final g = PixelGrid(leds, cols);
   final int n = pal.length;
   final double cx = (cols - 1) / 2, cy = (leds - 1) / 2;
@@ -355,11 +355,11 @@ class _Idea {
 /// Shows a few made-up patterns; tapping one returns its [PixelGrid].
 class PatternIdeasPage extends StatefulWidget {
   const PatternIdeasPage(
-      {super.key, required this.leds, required this.cols, this.dragon = false, this.hubRadius = 6});
+      {super.key, required this.leds, required this.cols, this.dragon = false, this.hubRadius = 2.94}); // was 6
   final int leds;
   final int cols;
   final bool dragon;
-  final int hubRadius;
+  final double hubRadius; // was int
 
   @override
   State<PatternIdeasPage> createState() => _PatternIdeasPageState();

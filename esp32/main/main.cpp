@@ -187,6 +187,18 @@ int versionDot = 7; // 2.7 was 6
 #define DATA_PIN_3 21
 #define CLOCK_PIN_3 23
 
+// Which pin pair the first LED strip uses, chosen by typing *pins1 / *pins2 / *pins3    // 2.7
+// in the app's diagnostics screen. Saved as "led_pins" and used from the next start-up. // 2.7
+// 1 = data 4 / clock 12 (as before), 2 = data 25 / clock 27, 3 = data 21 / clock 23.    // 2.7
+// Not used on three-spoke props (dragon 'd', fans 'f'), which need all three pairs.    // 2.7
+int led_pins = 1;                    // 2.7
+uint8_t led_data_pin = DATA_PIN_1;   // 2.7 also used by writeByte() (tracer patterns t4 and t5)
+uint8_t led_clock_pin = CLOCK_PIN_1; // 2.7
+uint8_t led_global5 = 31;            // 2.7 APA102 5-bit brightness sent by the fast driver (31 = full, as before); only the LED test changes it
+bool led_poi128 = false;             // 2.7 true when prop type '1' uses the fast driver (set in setup)
+volatile bool led_test_seq = false;     // 2.7 true after *cpatt: test each sequence pattern in turn
+volatile bool led_test_change = false;  // 2.7 set by *test / *cpatt: start again with the new choice
+
 CRGB *leds;
 CRGB *leds_spoke_2;
 CRGB *leds_spoke_3;
@@ -670,6 +682,63 @@ static void dragon_gyro_tick()                                                  
       dragon_gyro_dead = true;                                                      // 2.7
       Serial.println("Dragon gyro: stopped answering, using the speed slider");     // 2.7
     }                                                                               // 2.7
+  }                                                                                 // 2.7
+}                                                                                   // 2.7
+// Dragon rest mode. dragon_rest_tick() reads the accelerometer and all three gyro    // 2.7
+// axes every DRAGON_REST_READ_MS. Turning on any axis, or any accelerometer axis      // 2.7
+// changing, counts as movement. It looks at changes, not values, so a stuck axis      // 2.7
+// just never reports movement. Still for DRAGON_REST_MS = at rest. No sensor, or a    // 2.7
+// failed read, counts as moving, so the sequence plays as before.                     // 2.7
+bool dragon_resting = false;                                                        // 2.7
+static uint32_t dragon_rest_read_ms = 0, dragon_still_since_ms = 0;                 // 2.7
+static float dragon_rest_ref[3] = {0, 0, 0};                                        // 2.7 accelerometer reading when it last moved
+static bool dragon_rest_have_ref = false;                                           // 2.7
+static void dragon_rest_tick()                                                      // 2.7 called once per frame while a dragon pattern plays
+{                                                                                   // 2.7
+  uint32_t now = millis();                                                          // 2.7
+  if (sensor_type != 'm' || !sensor_found) { dragon_resting = false; return; }      // 2.7 no sensor: never rest
+  if (now - dragon_rest_read_ms < DRAGON_REST_READ_MS) return;                      // 2.7
+  dragon_rest_read_ms = now;                                                        // 2.7
+  bool moving = true;                                                               // 2.7 a failed read counts as moving
+  if (mySensor.accelUpdate() == 0 && mySensor.gyroUpdate() == 0) {                  // 2.7
+    float a[3] = { mySensor.accelX(), mySensor.accelY(), mySensor.accelZ() };       // 2.7
+    float g[3] = { mySensor.gyroX() - gyro_bias[0], mySensor.gyroY() - gyro_bias[1], mySensor.gyroZ() - gyro_bias[2] }; // 2.7
+    moving = !dragon_rest_have_ref;                                                 // 2.7 first reading: start the clock
+    for (int k = 0; k < 3; k++) {                                                   // 2.7
+      if (fabsf(g[k]) > DRAGON_REST_GYRO_DPS) moving = true;                        // 2.7 turning
+      if (fabsf(a[k] - dragon_rest_ref[k]) > DRAGON_REST_ACCEL_G) moving = true;    // 2.7 tilted, pushed or shaken
+    }                                                                               // 2.7
+    if (moving) { for (int k = 0; k < 3; k++) dragon_rest_ref[k] = a[k]; dragon_rest_have_ref = true; } // 2.7
+  }                                                                                 // 2.7
+  if (moving) dragon_still_since_ms = now;                                          // 2.7
+  bool resting = (now - dragon_still_since_ms >= DRAGON_REST_MS);                   // 2.7
+#ifdef DRAGON_DEBUG                                                                 // 2.7
+  if (resting != dragon_resting)                                                    // 2.7
+    Serial.println(resting ? "Dragon: at rest, playing the rainbow run" : "Dragon: moving, back to the sequence"); // 2.7
+#endif                                                                              // 2.7
+  dragon_resting = resting;                                                         // 2.7
+}                                                                                   // 2.7
+// One frame of the start-up rainbow run (see dragon_startup_animation), drawn from    // 2.7
+// the clock so it loops for as long as the staff is at rest. No white end LEDs.       // 2.7
+static void dragon_rest_frame()                                                     // 2.7
+{                                                                                   // 2.7
+  const uint32_t leg_ms = 250;    // time to run the length of one spoke (same as start-up) // 2.7
+  const int tail = 6;             // length of the line in LEDs (same as start-up)    // 2.7
+  CRGB *spokes[3] = { leds, leds_spoke_2, leds_spoke_3 };                           // 2.7
+  uint32_t t = millis();                                                            // 2.7
+  uint32_t leg = t / leg_ms;                                                        // 2.7
+  int s = leg % 3;                                                                  // 2.7 which spoke
+  bool up = (leg % 2 == 0);                                                         // 2.7 up = hub to tip
+  int pos = (int)((t % leg_ms) * (number_leds + tail) / leg_ms);                    // 2.7 head runs off the end so the tail clears
+  for (int k = 0; k < 3; k++) fill_solid(spokes[k], number_leds, CRGB::Black);      // 2.7
+  for (int k = 0; k < tail; k++)                                                    // 2.7
+  {                                                                                 // 2.7
+    int i = pos - k;                                                                // 2.7
+    if (i < 0 || i >= number_leds) continue;                                        // 2.7
+    int led = up ? i : (number_leds - 1 - i);                                       // 2.7
+    CRGB c = CHSV((uint8_t)(led * 255 / number_leds), 255, 255);                    // 2.7 rainbow along the spoke
+    c.nscale8(255 - k * (220 / tail));                                              // 2.7 fade towards the tail
+    spokes[s][led] = c;                                                             // 2.7
   }                                                                                 // 2.7
 }                                                                                   // 2.7
 void initSensors()
@@ -1182,6 +1251,40 @@ Serial.println(display_image_parameters);
          #ifdef HOOP_DEBUG
          Serial.println("not pattern or seq:");
          #endif
+
+        if (rxValue == "*pins1" || rxValue == "*pins2" || rxValue == "*pins3") // 2.7 diagnostics screen: choose the LED strip pins ('*' starts no other command)
+        {                                                                    // 2.7
+          if (prop_type == "d" || prop_type == "f")                          // 2.7
+            Serial.println("Pins: not changed, three-spoke props use all three pin pairs"); // 2.7
+          else                                                               // 2.7
+          {                                                                  // 2.7
+            int p = chr[5] - '0';                                            // 2.7 1, 2 or 3
+            osHoop_preferences.putInt("led_pins", p);                        // 2.7 kept for the next start-up
+            Serial.printf("Pins: LED strip set to pins%d, restarting to use them\n", p); // 2.7
+            delay(500);                                                      // 2.7 same as the prop type change
+            esp_restart();                                                   // 2.7 the strip pins are only set at start-up
+          }                                                                  // 2.7
+          return;                                                            // 2.7 nothing else to do with this message
+        }                                                                    // 2.7
+
+        if (rxValue == "*test" || rxValue == "*cpatt")                       // 2.7 diagnostics screen: start the poi 128 LED test loop (*cpatt: on each sequence pattern)
+        {                                                                    // 2.7
+          if (!led_poi128)                                                   // 2.7
+            Serial.println("LED test: only on prop type '1' (poi 128 HD)");  // 2.7
+          else                                                               // 2.7
+          {                                                                  // 2.7
+            led_test_seq = (rxValue == "*cpatt");                            // 2.7
+            led_test_change = true;                                          // 2.7 a running test starts again with this choice
+            if (command != '*') last_command = command;                      // 2.7 what to go back to on *stop
+            command = '*';                                                   // 2.7 run_command() runs run_led_test()
+          }                                                                  // 2.7
+          return;                                                            // 2.7
+        }                                                                    // 2.7
+        if (rxValue == "*stop")                                              // 2.7 end the LED test (any other command also ends it)
+        {                                                                    // 2.7
+          if (command == '*') command = last_command;                        // 2.7
+          return;                                                            // 2.7
+        }                                                                    // 2.7
 
         if (chr[0] == '?' && rxValue.length()>1)      {
           #ifdef HOOP_DEBUG
@@ -2609,6 +2712,19 @@ void update_send_to_app(const char *message)
       pTxCharacteristic.notify();
     }
 }
+// 2.7 Update diagnostics for the app: the line goes to the serial monitor and to the app as {-ouL<text>.
+// 2.7 Apps that don't know {-ouL ignore it.
+void update_log(const char *fmt, ...)                                               // 2.7
+{                                                                                   // 2.7
+  char line[160];                                                                   // 2.7
+  strcpy(line, "{-ouL");                                                            // 2.7
+  va_list ap;                                                                       // 2.7
+  va_start(ap, fmt);                                                                // 2.7
+  vsnprintf(line + 5, sizeof(line) - 5, fmt, ap);                                   // 2.7
+  va_end(ap);                                                                       // 2.7
+  Serial.printf("Update (to app): %s\n", line + 5);                                 // 2.7
+  update_send_to_app(line);                                                         // 2.7
+}                                                                                   // 2.7
 
 void send_power_space()
 {
@@ -2716,9 +2832,9 @@ void writeByte(uint8_t b)
   uint8_t pos;
   for (pos = 0; pos <= 7; pos++)
   {
-    digitalWrite(dataPin, b >> (7 - pos) & 1);
-    digitalWrite(clockPin, HIGH);
-    digitalWrite(clockPin, LOW);
+    digitalWrite(led_data_pin, b >> (7 - pos) & 1); // 2.7 was dataPin (4); follows pins1/2/3
+    digitalWrite(led_clock_pin, HIGH);              // 2.7 was clockPin (12)
+    digitalWrite(led_clock_pin, LOW);               // 2.7 was clockPin (12)
   }
 }
 
@@ -4757,6 +4873,7 @@ void update_web()
   Serial.println("Checking web");
   #endif
   blackit();
+  update_log("Update: checking the saved Wi-Fi details");                          // 2.7
   delay(1000);
 #ifdef HOOP_DEBUG
 
@@ -4772,6 +4889,7 @@ void update_web()
 
     Serial.println("Wifi Name =\"\" - abort update");
     #endif
+    update_log("Update: no Wi-Fi name saved - update stopped");                    // 2.7
     return;
   }
   
@@ -4781,6 +4899,7 @@ void update_web()
 
     Serial.println("Wifi Password =\"\" - abort update");
     #endif
+    update_log("Update: no Wi-Fi password saved - update stopped");                // 2.7
     return;
   }
 
@@ -4789,6 +4908,8 @@ void update_web()
         wifipasswd.toCharArray(hoopPassword,wifipasswd.length()+1);
 
   release_pattern_buffer();
+  update_log("Update: connecting to Wi-Fi \"%s\", password %s", hoopSsid, mask_password(hoopPassword).c_str()); // 2.7
+  uint32_t wifi_start_ms = millis();                                                // 2.7
   WiFi_setup();
   //
   //Web_setup();
@@ -4798,12 +4919,16 @@ void update_web()
     #ifdef HOOP_DEBUG
     Serial.println(" connected to Internet");
     #endif
+    update_log("Update: Wi-Fi connected in %.1f s, IP %s, signal %d dBm, channel %d", // 2.7
+               (millis() - wifi_start_ms) / 1000.0f, WiFi.localIP().toString().c_str(), // 2.7
+               (int)WiFi.RSSI(), (int)WiFi.channel());                              // 2.7
   }
   else
   {
     #ifdef HOOP_DEBUG
     Serial.println("Hoop- failed to connect to Internet - abort update");
     #endif
+    update_log("Update: Wi-Fi did not connect - update stopped");                  // 2.7
     reclaim_pattern_buffer();
     return;
   }
@@ -4812,8 +4937,12 @@ void update_web()
   //xTaskCreatePinnedToCore(web_task, "web_task", 6500, NULL, 1, NULL, ARDUINO_RUNNING_CORE1);
 
   delay(500);
+  update_log("Update: Wi-Fi OK, handing over to the updater");                     // 2.7
   if (!update_via_updater()) // 2.7 props with the updater slot: it does the download
+  {                                                                                 // 2.7
+    update_log("Update: no updater on this prop, using the old download");         // 2.7
     update_hoopfx(true);     // 2.7 otherwise the old download (fetches the updater as hoopfx.bin)
+  }                                                                                 // 2.7
 
   delay(50);
 #ifdef HOOP_DEBUG
@@ -5279,6 +5408,235 @@ bool Issparkles( const char* sfileCurrent)
 }
 
 
+// ===== Poi 128 HD (prop type '1'): speed print and LED test mode =====                // 2.7
+                                                                                        // 2.7
+#define LED_SPEED_DEBUG   // prints columns per second and send time once a second (type '1' only); comment out to turn off // 2.7
+static uint32_t led_speed_ms = 0, led_speed_cols = 0, led_speed_show_us = 0;            // 2.7
+static void led_speed_tick(uint32_t show_us)                                            // 2.7 called after each column's show()
+{                                                                                       // 2.7
+#ifdef LED_SPEED_DEBUG                                                                  // 2.7
+  if (!led_poi128) return;                                                              // 2.7
+  uint32_t now = millis();                                                              // 2.7
+  if (now - led_speed_ms > 2000) { led_speed_ms = now; led_speed_cols = 0; led_speed_show_us = 0; return; } // 2.7 after a pause: start counting again
+  led_speed_cols++;                                                                     // 2.7
+  led_speed_show_us += show_us;                                                         // 2.7
+  if (now - led_speed_ms >= 1000)                                                       // 2.7
+  {                                                                                     // 2.7
+    Serial.printf("LED speed: %lu columns/s, show() %lu us per column\n",               // 2.7
+      (unsigned long)(led_speed_cols * 1000UL / (now - led_speed_ms)), (unsigned long)(led_speed_show_us / led_speed_cols)); // 2.7
+    led_speed_ms = now; led_speed_cols = 0; led_speed_show_us = 0;                      // 2.7
+  }                                                                                     // 2.7
+#endif                                                                                  // 2.7
+}                                                                                       // 2.7
+                                                                                        // 2.7
+// LED test: *test in the diagnostics screen starts it, *stop (or any other command) ends it. // 2.7
+// Each setting runs for LED_TEST_MS, after LED_TEST_GAP_MS dark, and the test number    // 2.7
+// is sent to the diagnostics screen between ###### marks. It then loops round again.    // 2.7
+// Picture: the last image shown from the app (the '@' command), or a white grid if none. // 2.7
+#define LED_TEST_MS      5000   // time each setting runs                               // 2.7
+#define LED_TEST_GAP_MS   500   // dark gap before each setting                         // 2.7
+struct LedTest {                                                                        // 2.7
+  uint16_t col_us;     // time for one column                                           // 2.7
+  uint8_t  on_pct;     // % of the column time the LEDs are lit (then black)            // 2.7
+  uint8_t  bright8;    // FastLED brightness, 8-bit scaling (255 = full)                // 2.7
+  uint8_t  global5;    // APA102 5-bit brightness (31 = full)                           // 2.7
+  bool     dither;     // FastLED dithering (on = as now)                               // 2.7
+  bool     gamma;      // gamma 2.2 applied to the colours                              // 2.7
+  bool     every_other;// odd LEDs off                                                  // 2.7
+  bool     doubled;    // each image column shown for two columns                      // 2.7
+  const char *name;    // shown in diagnostics, 20 characters at most                   // 2.7
+};                                                                                      // 2.7
+static const LedTest led_tests[] = {                                                    // 2.7
+  {  700, 100, 255, 31, true,  false, false, false, "baseline 0.7ms" },                 // 2.7  1
+  {  300, 100, 255, 31, true,  false, false, false, "column 0.3ms" },                   // 2.7  2
+  {  500, 100, 255, 31, true,  false, false, false, "column 0.5ms" },                   // 2.7  3
+  { 1000, 100, 255, 31, true,  false, false, false, "column 1.0ms" },                   // 2.7  4
+  { 1500, 100, 255, 31, true,  false, false, false, "column 1.5ms" },                   // 2.7  5
+  {  700,  80, 255, 31, true,  false, false, false, "on-time 80%" },                    // 2.7  6
+  {  700,  60, 255, 31, true,  false, false, false, "on-time 60%" },                    // 2.7  7
+  {  700,  40, 255, 31, true,  false, false, false, "on-time 40%" },                    // 2.7  8
+  {  700,  25, 255, 31, true,  false, false, false, "on-time 25%" },                    // 2.7  9
+  {  700, 100, 128, 31, true,  false, false, false, "bright 50% 8bit" },                // 2.7 10
+  {  700, 100,  64, 31, true,  false, false, false, "bright 25% 8bit" },                // 2.7 11
+  {  700, 100,  64, 31, false, false, false, false, "25% 8bit no dither" },             // 2.7 12
+  {  700, 100, 255, 16, true,  false, false, false, "bright 50% 5bit" },                // 2.7 13
+  {  700, 100, 255,  8, true,  false, false, false, "bright 25% 5bit" },                // 2.7 14
+  {  700, 100, 255, 31, true,  true,  false, false, "gamma 2.2 on" },                   // 2.7 15
+  {  700, 100, 255, 31, true,  false, true,  false, "every other LED" },                // 2.7 16
+  {  700, 100, 255, 31, true,  false, false, true,  "columns doubled" },                // 2.7 17
+};                                                                                      // 2.7
+                                                                                        // 2.7
+static void led_test_say(const char *msg)                                               // 2.7 serial and the diagnostics screen
+{                                                                                       // 2.7
+  Serial.println(msg);                                                                  // 2.7
+  if (deviceConnected)                                                                  // 2.7
+  {                                                                                     // 2.7
+    pTxCharacteristic.setValue(String(msg));                                            // 2.7
+    pTxCharacteristic.notify();                                                         // 2.7
+  }                                                                                     // 2.7
+}                                                                                       // 2.7
+                                                                                        // 2.7
+static void led_test_grid(uint8_t col)                                                  // 2.7 white grid every 16 LEDs and 16 columns
+{                                                                                       // 2.7
+  for (int i = 0; i < number_leds; i++)                                                 // 2.7
+    leds[i] = (col % 16 == 0 || i % 16 == 0) ? CRGB::White : CRGB::Black;               // 2.7
+}                                                                                       // 2.7
+                                                                                        // 2.7
+// Which picture an entry means: "!NN" a built-in image, otherwise an uploaded file.   // 2.7
+// Fade in / fade out entries use the file in their second field, as the sequence does. // 2.7
+// Returns "" if the entry has no picture (rainbow, no light, random, missing file).    // 2.7
+static String led_test_picture(const char *f, const char *special)                     // 2.7
+{                                                                                       // 2.7
+  if (f == nullptr) return "";                                                          // 2.7
+  if ((fade_out(f) || fade_in(f)) && special != nullptr) f = special;                   // 2.7
+  if (f[0] == '!' && isDigit(f[1]) && isDigit(f[2]))                                    // 2.7
+    return ((f[1] - '0') * 10 + (f[2] - '0') < (int)NUM_IMAGES) ? String(f) : String(""); // 2.7
+  if (f[0] && SPIFFS.exists("/" + String(f))) return "/" + String(f);                   // 2.7
+  return "";                                                                            // 2.7
+}                                                                                       // 2.7
+                                                                                        // 2.7
+#define LED_TEST_MAX_SEQ 40             // 2.7 most sequence patterns used by the test
+                                                                                        // 2.7
+// Runs all the settings once on one picture. pic: "" grid, "!NN" built-in, "/name" file. // 2.7
+static void led_test_one_picture(const String &pic, const uint8_t *gam)                 // 2.7
+{                                                                                       // 2.7
+  const int n_tests = sizeof(led_tests) / sizeof(led_tests[0]);                         // 2.7
+  int src = 0, builtin = 0;                                                             // 2.7 0 grid, 1 built-in image, 2 file
+  File sf;                                                                              // 2.7
+  if (pic.length() == 3 && pic[0] == '!') { builtin = (pic[1] - '0') * 10 + (pic[2] - '0'); src = 1; } // 2.7
+  else if (pic.length() > 1) { sf = SPIFFS.open(pic, "r"); if (sf) src = 2; }          // 2.7
+  currentBitmap.nextFree();                                                             // 2.7 load the picture fresh
+                                                                                        // 2.7
+  for (int k = 0; k < n_tests && command == '*' && !led_test_change; k++)               // 2.7
+  {                                                                                     // 2.7
+    const LedTest &t = led_tests[k];                                                    // 2.7
+    char head[24];                                                                      // 2.7
+    snprintf(head, sizeof(head), "###### %02d/%02d ######", k + 1, n_tests);            // 2.7 19 characters
+    led_test_say(head);                                                                 // 2.7
+    led_test_say(t.name);                                                               // 2.7
+    do_ble();                                                                           // 2.7 Bluetooth housekeeping (re-advertise after a disconnect), as the normal loop does
+                                                                                        // 2.7
+    FastLED.setBrightness(255);                                                         // 2.7 dark gap
+    fill_solid(leds, number_leds, CRGB::Black);                                         // 2.7
+    FastLED.show();                                                                     // 2.7
+    uint32_t gap = millis();                                                            // 2.7
+    while (millis() - gap < LED_TEST_GAP_MS && command == '*' && !led_test_change) { feed_hardware_watchdog(); delay(10); } // 2.7
+                                                                                        // 2.7
+    FastLED.setBrightness(t.bright8);                                                   // 2.7 this setting
+    led_global5 = t.global5;                                                            // 2.7
+    FastLED.setDither(t.dither ? BINARY_DITHER : DISABLE_DITHER);                       // 2.7
+    uint32_t on_us = (uint32_t)t.col_us * t.on_pct / 100;                               // 2.7
+    uint8_t img_col = 0, rep = 0;                                                       // 2.7
+    uint32_t cols = 0, late = 0, show_us = 0;                                           // 2.7
+                                                                                        // 2.7
+    auto draw = [&]() {                                                                 // 2.7 next column into leds[]
+      if (src == 2) currentBitmap.displayRow(sf, img_col);                              // 2.7
+      else if (src == 1) currentBitmap.displayRow(images[builtin], img_col);            // 2.7
+      else led_test_grid(img_col);                                                      // 2.7
+      if (t.gamma)                                                                      // 2.7
+        for (int i = 0; i < number_leds; i++) { leds[i].r = gam[leds[i].r]; leds[i].g = gam[leds[i].g]; leds[i].b = gam[leds[i].b]; } // 2.7
+      if (t.every_other)                                                                // 2.7
+        for (int i = 1; i < number_leds; i += 2) leds[i] = CRGB::Black;                 // 2.7
+    };                                                                                  // 2.7
+                                                                                        // 2.7
+    draw();                                                                             // 2.7 first column
+    uint32_t start = millis();                                                          // 2.7
+    uint32_t next = micros();                                                           // 2.7 start of the next column
+    while (millis() - start < LED_TEST_MS && command == '*' && !led_test_change)        // 2.7
+    {                                                                                   // 2.7
+      while ((int32_t)(micros() - next) < 0) { }                                        // 2.7 wait for the column start
+      uint32_t t0 = micros();                                                           // 2.7
+      if (t0 - next > 50) { late++; next = t0; }                                        // 2.7 drawing took too long: count it, start from now
+      next += t.col_us;                                                                 // 2.7
+      FastLED.show();                                                                   // 2.7 light this column
+      show_us += micros() - t0;                                                         // 2.7
+      if (on_us < t.col_us)                                                             // 2.7 on-time: black for the rest of the column
+      {                                                                                 // 2.7
+        while (micros() - t0 < on_us) { }                                               // 2.7
+        fill_solid(leds, number_leds, CRGB::Black);                                     // 2.7
+        FastLED.show();                                                                 // 2.7
+      }                                                                                 // 2.7
+      if (!t.doubled || ++rep >= 2) { rep = 0; img_col++; }                             // 2.7
+      draw();                                                                           // 2.7 ready for the next column
+      cols++;                                                                           // 2.7
+      feed_hardware_watchdog();                                                         // 2.7
+      yield();                                                                          // 2.7 same as the normal image loop
+    }                                                                                   // 2.7
+    Serial.printf("LED test %02d: %lu columns, %lu late, show() %lu us\n", k + 1,       // 2.7
+      (unsigned long)cols, (unsigned long)late, (unsigned long)(cols ? show_us / cols : 0)); // 2.7
+  }                                                                                     // 2.7
+  if (sf) sf.close();                                                                   // 2.7
+  currentBitmap.nextFree();                                                             // 2.7
+}                                                                                       // 2.7
+                                                                                        // 2.7
+void run_led_test()                                                                     // 2.7
+{                                                                                       // 2.7
+  uint8_t old_bright = FastLED.getBrightness();                                         // 2.7 put back at the end
+  static uint8_t gam[256];                                                              // 2.7 gamma 2.2 table
+  for (int i = 0; i < 256; i++) gam[i] = (uint8_t)(powf(i / 255.0f, 2.2f) * 255.0f + 0.5f); // 2.7
+                                                                                        // 2.7
+  while (command == '*')                                                                // 2.7 loops round until another command
+  {                                                                                     // 2.7
+    led_test_change = false;                                                            // 2.7
+    String pics[LED_TEST_MAX_SEQ];                                                      // 2.7 the pictures to test, in order
+    int n_pics = 0;                                                                     // 2.7
+    if (led_test_seq)                                                                   // 2.7 *cpatt: the saved sequence, its times ignored
+    {                                                                                   // 2.7
+      File seq = SPIFFS.open(SEQUENCE_FILENAME, FILE_READ);                             // 2.7
+      if (seq)                                                                          // 2.7
+      {                                                                                 // 2.7
+        DynamicJsonDocument doc(8192);                                                  // 2.7 same size runsesh() uses
+        if (!deserializeJson(doc, seq))                                                 // 2.7
+          for (size_t i = 0; i < doc.size() && n_pics < LED_TEST_MAX_SEQ; i++)          // 2.7
+          {                                                                             // 2.7
+            String p = led_test_picture(doc[i][0] | "", doc[i][1] | "");                 // 2.7
+            if (p.length() > 0) pics[n_pics++] = p;                                     // 2.7 entries with no picture are skipped
+          }                                                                             // 2.7
+        seq.close();                                                                    // 2.7
+      }                                                                                 // 2.7
+      Serial.printf("LED test: sequence has %d patterns with a picture\n", n_pics);     // 2.7
+      if (n_pics == 0) { led_test_say("sequence: no pictures"); led_test_seq = false; } // 2.7 back to the single picture
+    }                                                                                   // 2.7
+    if (!led_test_seq)                                                                  // 2.7 *test: the last image shown from the app, or the grid
+    {                                                                                   // 2.7
+      String p = "";                                                                    // 2.7
+      if (current_display_image_parameters.length() > 0)                                // 2.7
+      {                                                                                 // 2.7
+        DynamicJsonDocument doc(256);                                                   // 2.7
+        if (!deserializeJson(doc, current_display_image_parameters))                    // 2.7
+          p = led_test_picture(doc[0] | "", doc[1] | "");                               // 2.7
+      }                                                                                 // 2.7
+      pics[0] = p;                                                                      // 2.7 "" = white grid
+      n_pics = 1;                                                                       // 2.7
+      led_test_say(p.length() == 0 ? "test picture: grid" : (p[0] == '!' ? "test picture: built-in" : "test picture: file")); // 2.7
+      Serial.println("LED test picture: " + (p.length() ? p : String("white grid")));   // 2.7
+    }                                                                                   // 2.7
+                                                                                        // 2.7
+    for (int n = 0; n < n_pics && command == '*' && !led_test_change; n++)              // 2.7
+    {                                                                                   // 2.7
+      if (led_test_seq)                                                                 // 2.7 say which sequence pattern
+      {                                                                                 // 2.7
+        char m[24];                                                                     // 2.7
+        snprintf(m, sizeof(m), "patt %02d/%02d", n + 1, n_pics);                        // 2.7
+        led_test_say(m);                                                                // 2.7
+        String nm = pics[n].startsWith("/") ? pics[n].substring(1) : pics[n];           // 2.7
+        if (nm.length() > 20) nm = nm.substring(0, 20);                                 // 2.7 diagnostics lines are 20 characters at most
+        led_test_say(nm.c_str());                                                       // 2.7
+        Serial.println("LED test pattern: " + pics[n]);                                 // 2.7
+      }                                                                                 // 2.7
+      led_test_one_picture(pics[n], gam);                                               // 2.7 all the settings on this picture
+    }                                                                                   // 2.7
+  }                                                                                     // 2.7
+                                                                                        // 2.7
+  fill_solid(leds, number_leds, CRGB::Black);                                           // 2.7 put everything back
+  FastLED.setBrightness(old_bright);                                                    // 2.7
+  led_global5 = 31;                                                                     // 2.7
+  FastLED.setDither(BINARY_DITHER);                                                     // 2.7 FastLED's default
+  FastLED.show();                                                                       // 2.7
+  led_test_seq = false;                                                                 // 2.7 next *test starts with one picture
+  led_test_say("LED test stopped");                                                     // 2.7
+}                                                                                       // 2.7
+                                                                                        // 2.7
 void run_ble_pattern()
 {
 
@@ -5840,7 +6198,14 @@ String sFiletoPlay;
                         //     }
                         //   }
                           // Serial.println("show");
+                            if (currentBitmap.dragon)                               // 2.7 rest mode: still staff plays the rainbow run
+                            {                                                       // 2.7
+                              dragon_rest_tick();                                   // 2.7
+                              if (dragon_resting && !nolight) dragon_rest_frame();  // 2.7 draws over this frame; the sequence keeps running
+                            }                                                       // 2.7
+                            uint32_t show_t0 = micros();                            // 2.7 for the speed print
                             FastLED.show();
+                            led_speed_tick(micros() - show_t0);                     // 2.7 poi 128: columns/s once a second
                             tick++;
                             delayMicroseconds(currentBitmap.dragon ? DRAGON_FRAME_US : pattern_delay); // 2.7 dragon staff: speed is set by the spin rate instead
                               if (command!='@')
@@ -6616,7 +6981,14 @@ Serial.print("sfile ");
                         //     }
                         //   }
                           // Serial.println("show");
+                            if (currentBitmap.dragon)                               // 2.7 rest mode: still staff plays the rainbow run
+                            {                                                       // 2.7
+                              dragon_rest_tick();                                   // 2.7
+                              if (dragon_resting && !nolight) dragon_rest_frame();  // 2.7 draws over this frame; the sequence keeps running
+                            }                                                       // 2.7
+                            uint32_t show_t0 = micros();                            // 2.7 for the speed print
                             FastLED.show();
+                            led_speed_tick(micros() - show_t0);                     // 2.7 poi 128: columns/s once a second
                             tick++;
                             delayMicroseconds(currentBitmap.dragon ? DRAGON_FRAME_US : pattern_delay); // 2.7 dragon staff: speed is set by the spin rate instead
                               if (command!='s')
@@ -6845,6 +7217,9 @@ void run_command()
       run_ble_pattern();
 
       break;
+    case '*':                                                           // 2.7
+      run_led_test();                                                   // 2.7 poi 128 LED test loop (*test / *stop)
+      break;                                                            // 2.7
     case 'u':
       #ifdef HOOP_DEBUG
       Serial.println("U - Updating your prop");
@@ -6979,7 +7354,7 @@ public:                                                                         
       uint8_t b = pixels.loadAndScale0();                                               // 2.7 blue
       uint8_t g = pixels.loadAndScale1();                                               // 2.7 green
       uint8_t r = pixels.loadAndScale2();                                               // 2.7 red
-      sendByte(0xFF);                                                                   // 2.7 full LED-level brightness, as before
+      sendByte(0xE0 | (led_global5 & 0x1F));                                            // 2.7 was 0xFF; the same unless the LED test changes led_global5 (31 = full)
       sendByte(b);                                                                      // 2.7
       sendByte(g);                                                                      // 2.7
       sendByte(r);                                                                      // 2.7
@@ -7171,8 +7546,24 @@ void setup()
     #endif
   leds=( CRGB *) malloc (number_leds*4);
 
+  if (prop_type != "d" && prop_type != "f")                                             // 2.7 pins1/2/3: one-strip props only
+    led_pins = osHoop_preferences.getInt("led_pins", 1);                                // 2.7 1 if never set, as before
+  if (led_pins == 2) { led_data_pin = DATA_PIN_2; led_clock_pin = CLOCK_PIN_2; }        // 2.7
+  else if (led_pins == 3) { led_data_pin = DATA_PIN_3; led_clock_pin = CLOCK_PIN_3; }   // 2.7
+  else led_pins = 1;                                                                    // 2.7 anything else: the original pins
+  Serial.printf("LED strip: pins%d (data GPIO %d, clock GPIO %d)\n", led_pins, led_data_pin, led_clock_pin); // 2.7
+
   if (prop_type=="d")                                                                   // 2.7
     FastLED.addLeds(new DragonSpokeLeds(DATA_PIN_1, CLOCK_PIN_1), leds, number_leds);   // 2.7 dragon staff: fast driver
+  else if (prop_type=="1")                                                              // 2.7 poi 128 HD: the same fast driver, on the chosen pins
+  {                                                                                     // 2.7
+    FastLED.addLeds(new DragonSpokeLeds(led_data_pin, led_clock_pin), leds, number_leds); // 2.7
+    led_poi128 = true;                                                                  // 2.7 speed print and *test
+  }                                                                                     // 2.7
+  else if (led_pins == 2)                                                               // 2.7
+    FastLED.addLeds<APA102, DATA_PIN_2, CLOCK_PIN_2, BGR>(leds, number_leds);           // 2.7 same driver, dragon spoke 2 pins
+  else if (led_pins == 3)                                                               // 2.7
+    FastLED.addLeds<APA102, DATA_PIN_3, CLOCK_PIN_3, BGR>(leds, number_leds);           // 2.7 same driver, dragon spoke 3 pins
   else                                                                                  // 2.7
   FastLED.addLeds<APA102, DATA_PIN_1, CLOCK_PIN_1, BGR>(leds, number_leds);
 

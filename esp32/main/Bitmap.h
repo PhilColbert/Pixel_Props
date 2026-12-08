@@ -46,7 +46,8 @@ struct OLED_Colour
 };
 
 // Dragon staff (prop type 'd') full-circle image settings                      // 2.7
-#define DRAGON_HUB_GAP   5.76f  // distance from staff centre to LED 0, in LED spacings: 40 mm / 6.94 mm (144/m) // 2.7 was 7.2
+#define DRAGON_HUB_GAP   3.04f  // distance from staff centre to LED 0, in LED spacings: 21.11 mm / 6.944 mm (30 LEDs, centres 21.11 to 222.50 mm) // 2.7 was 5.76 (40 mm), before that 7.2
+#define DRAGON_LED_HALF  0.36f  // half an LED's width in LED spacings: 2.5 mm / 6.944 mm. Image edge = outer edge of the last LED (225.00 mm) // 2.7
 #define DRAGON_SPOKES    3      // spokes, evenly spaced (120 degrees apart)    // 2.7
 #define DRAGON_MIN_RPS   0.25f  // turns per second at the slowest speed (y)   // 2.7
 #define DRAGON_MAX_RPS   4.0f   // turns per second at the fastest speed (y)   // 2.7
@@ -58,6 +59,13 @@ struct OLED_Colour
 #define DRAGON_GYRO_AXIS 2       // 2.7 gyro axis the staff spins about: 0 x, 1 y, 2 z
 #define DRAGON_GYRO_SIGN 1.0f    // 2.7 change to -1.0f if the image smears (turns twice as fast) instead of standing still
 #define DRAGON_GYRO_MS 5         // 2.7 read the gyro every 5 ms (200 times a second)
+// 2.7 Rest mode: when the staff hasn't moved at all (no turning on any gyro axis and no change
+// 2.7 in the accelerometer) for DRAGON_REST_MS, the spokes play the start-up rainbow run in place
+// 2.7 of the sequence. Any movement goes straight back to the sequence (which kept running unseen).
+#define DRAGON_REST_MS        5000  // 2.7 still for this long = at rest (was 2000)
+#define DRAGON_REST_READ_MS   20    // 2.7 read the motion sensor every 20 ms for the rest check
+#define DRAGON_REST_GYRO_DPS  30.0f // 2.7 turning faster than this on any axis (deg/s) = moving
+#define DRAGON_REST_ACCEL_G   0.15f // 2.7 any accelerometer axis changing by more than this (g) = moving
 extern volatile float dragon_gyro_rps; // 2.7 spin rate from the gyro, turns/s, + or - by direction (set in main.cpp)
 extern volatile bool dragon_gyro_ok;   // 2.7 true while the gyro is giving readings; otherwise the speed slider is used
 #define DRAGON_FRAME_US  100    // pause between frames in place of pattern_delay // 2.7

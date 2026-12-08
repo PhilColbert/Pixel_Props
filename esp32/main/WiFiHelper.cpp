@@ -1,6 +1,22 @@
 #include <WiFi.h>
 #include "WiFiHelper.h"
 #include "esp_wifi.h"
+#include "pixel_props_ota.h" // 2.7 update_log: Wi-Fi diagnostics to the app
+
+// 2.7 Wi-Fi status in words, for the update diagnostics
+static const char *wifi_status_name(int s)                                          // 2.7
+{                                                                                   // 2.7
+  switch (s) {                                                                      // 2.7
+    case WL_IDLE_STATUS:     return "idle";                                         // 2.7
+    case WL_NO_SSID_AVAIL:   return "network not found";                            // 2.7
+    case WL_SCAN_COMPLETED:  return "scan done";                                    // 2.7
+    case WL_CONNECTED:       return "connected";                                    // 2.7
+    case WL_CONNECT_FAILED:  return "connect failed (wrong password?)";             // 2.7
+    case WL_CONNECTION_LOST: return "connection lost";                              // 2.7
+    case WL_DISCONNECTED:    return "not connected yet";                            // 2.7
+    default:                 return "Wi-Fi off";                                    // 2.7
+  }                                                                                 // 2.7
+}                                                                                   // 2.7
 
 WiFiClient clientwifi;
 
@@ -81,6 +97,7 @@ delay(100);
         Serial.println("connecting to wifi with following params");
         Serial.println(hoopSsid);
         Serial.println(mask_password(hoopPassword).c_str());
+        update_log("Wi-Fi: try %d of 30, status %d - %s", timeout, (int)WiFi.status(), wifi_status_name(WiFi.status())); // 2.7
 if (attempts>10)
 {
       if (WiFi.status() == WL_NO_SSID_AVAIL)
@@ -94,6 +111,7 @@ if (attempts>10)
 		  //WiFi.mode(WIFI_OFF);
 
 		        Serial.println("WL_NO_SSID_AVAIL - rebooting wifi");
+		        update_log("Wi-Fi: network \"%s\" not found, restarting Wi-Fi and trying again", hoopSsid); // 2.7
 
 
 		  WiFi.begin(ssid, password);
@@ -103,6 +121,7 @@ attempts=0;
 	  }
       if (timeout==30)
       {
+        update_log("Wi-Fi: gave up after 30 tries (15 s), last status %d - %s", (int)WiFi.status(), wifi_status_name(WiFi.status())); // 2.7
         WiFi.mode(WIFI_OFF);
         break;
        }

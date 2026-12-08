@@ -22,6 +22,8 @@ bool update_handle_app_reply(const char *data, size_t length);
 /* Provided by main.cpp, which owns the Bluetooth connection. */
 bool update_app_connected(void);
 void update_send_to_app(const char *message);
+/* 2.7 Update diagnostics: prints a line on the serial monitor and sends it to the app as {-ouL<text>. */
+void update_log(const char *fmt, ...); // 2.7
 
 
 #endif /* OTA_H */

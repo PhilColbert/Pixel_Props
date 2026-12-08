@@ -15,6 +15,7 @@ import 'package:PixelProps/constants.dart' as Constants;
 import 'package:PixelProps/pattern_backup.dart';  // 2.7
 import 'package:path/path.dart' as p;
 import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart'; // already used by Diagnostics: share the update Wi-Fi log
 import 'package:network_info_plus/network_info_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
 
@@ -219,8 +220,15 @@ class UpdateHoopState extends State<UpdateHoop> {
   //   {-ouP:K:T        P% done, K KB/s, about T seconds left
   //   {-ouD            finished  -> app replies ^ok (prop repeats D until then)
   //   {-ouF            failed
+  //   {-ouL<text>      one Wi-Fi diagnostics line (before S; none of
+  //                    S/F follows if Wi-Fi fails: the timeout still applies)
   // ---------------------------------------------------------------------
   _UpdateStage _stage = _UpdateStage.idle;
+  // Wi-Fi diagnostics lines from the prop ({-ouL) for this attempt, oldest
+  // first, each with a mm:ss.t time. Shown on the progress card.
+  final List<String> _updateLog = [];
+  static const int _updateLogMax = 200;
+  final ScrollController _logScroll = ScrollController();
   int _percent = 0;
   int _kbPerSec = 0;
   int _secondsLeft = 0;
@@ -252,6 +260,7 @@ class UpdateHoopState extends State<UpdateHoop> {
     _propSub = Constants.propMessages.stream.listen(_onPropMessage);
     setState(() {
       _stage = _UpdateStage.waiting;
+      _updateLog.clear(); // each attempt starts with an empty Wi-Fi log
       _percent = 0;
       _kbPerSec = 0;
       _secondsLeft = 0;
@@ -274,6 +283,13 @@ class UpdateHoopState extends State<UpdateHoop> {
   void _onPropMessage(String msg) {
     if (!msg.startsWith("{-ou")) return;
     final body = msg.substring(4).trim();
+    if (body.startsWith("L")) {
+      // A Wi-Fi diagnostics line: only kept and shown, nothing else changes
+      final text = msg.replaceAll('\u0000', '').trimRight();
+      final i = text.indexOf("{-ouL");
+      _addUpdateLog(i >= 0 ? text.substring(i + 5) : body.substring(1));
+      return;
+    }
     if (body.startsWith("S")) {
       _armTimer(_stallTimeout);
       setState(() => _stage = _UpdateStage.downloading);
@@ -364,6 +380,90 @@ class UpdateHoopState extends State<UpdateHoop> {
     }); // 2.7
   } // 2.7
 
+  void _addUpdateLog(String text) {
+    if (!mounted) return;
+    final t = DateTime.now();
+    final stamp = '${t.minute.toString().padLeft(2, '0')}:'
+        '${t.second.toString().padLeft(2, '0')}.'
+        '${t.millisecond ~/ 100}';
+    setState(() {
+      _updateLog.add('$stamp  $text');
+      if (_updateLog.length > _updateLogMax) {
+        _updateLog.removeRange(0, _updateLog.length - _updateLogMax);
+      }
+    });
+    // Keep the newest line in view
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_logScroll.hasClients) {
+        _logScroll.jumpTo(_logScroll.position.maxScrollExtent);
+      }
+    });
+  }
+
+  /// The Wi-Fi log box on the progress card: newest line at the bottom,
+  /// with Copy and Share like the Diagnostics terminal.
+  Widget _updateLogBox() {
+    Widget tool(IconData icon, String tip, VoidCallback onTap) => IconButton(
+          icon: Icon(icon, size: 18, color: AppColors.mutedText),
+          tooltip: tip,
+          visualDensity: VisualDensity.compact,
+          onPressed: onTap,
+        );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(children: [
+          const Icon(Icons.wifi_rounded, size: 16, color: AppColors.orange),
+          const SizedBox(width: 6),
+          Expanded(
+              child: Text('Wi-Fi log (${_updateLog.length})',
+                  style: const TextStyle(
+                      fontSize: 13, fontWeight: FontWeight.w600))),
+          tool(Icons.copy_rounded, 'Copy all', () async {
+            await Clipboard.setData(
+                ClipboardData(text: _updateLog.join('\n')));
+            if (!mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                content: Text('Copied ${_updateLog.length} lines.')));
+          }),
+          tool(Icons.share_rounded, 'Share', () {
+            if (_updateLog.isEmpty) return;
+            SharePlus.instance.share(ShareParams(
+                text: _updateLog.join('\n'),
+                subject: 'Pixel Props update Wi-Fi log'));
+          }),
+        ]),
+        const SizedBox(height: 4),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: Container(
+            color: Colors.black,
+            constraints: const BoxConstraints(maxHeight: 180),
+            child: Scrollbar(
+              controller: _logScroll,
+              thumbVisibility: true,
+              interactive: true,
+              thickness: 6,
+              child: ListView.builder(
+                controller: _logScroll,
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(8, 6, 14, 6),
+                itemCount: _updateLog.length,
+                itemBuilder: (context, i) => Text(
+                  _updateLog[i],
+                  style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 12,
+                      color: AppColors.text),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   void _stopWatching() { // 2.7
     Constants.updateInProgress = false; // 2.7
     _scanSub?.cancel(); // 2.7
@@ -377,6 +477,7 @@ class UpdateHoopState extends State<UpdateHoop> {
     _propSub?.cancel();
     _noReplyTimer?.cancel();
     _stopWatching(); // 2.7
+    _logScroll.dispose();
     super.dispose();
   }
 
@@ -472,6 +573,10 @@ class UpdateHoopState extends State<UpdateHoop> {
         Text(detail,
             style: const TextStyle(
                 color: AppColors.mutedText, fontSize: 13.5, height: 1.4)),
+        if (_updateLog.isNotEmpty) ...[ // Wi-Fi lines from the prop, any stage
+          const SizedBox(height: 12),
+          _updateLogBox(),
+        ],
         if (!busy) ...[
           const SizedBox(height: 14),
           _stage == _UpdateStage.done
@@ -839,9 +944,9 @@ class HoopParametersState extends State<HoopParameters> {
                       onSaved: (String? value) {
                         this._dataP.number_leds = value ?? "";
                       }),
-                  // Standard dragon: 26 LEDs per spoke (144/m). A future 2020-LED dragon will need its own count. // 2.7
+                  // Dragon: 30 LEDs per spoke (144/m, new hardware; was 26). A future 2020-LED dragon will need its own count. // 2.7
                   if (prop_type == 'd') // 2.7 only shown when Pixel Dragon is picked
-                    const HintText('Pixel Dragon: use 26, the LEDs on one spoke of a standard dragon.'), // 2.7
+                    const HintText('Pixel Dragon: use 30, the LEDs on one spoke. Switch the prop off and on after saving.'), // was: use 26
                 ],
               ),
               SectionCard(

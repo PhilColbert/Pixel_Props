@@ -593,7 +593,7 @@ void Bitmap::dragonDraw(const uint8_t *img)                                     
   float cx = (width - 1) * 0.5f;                                                 // 2.7
   float cy = (dragon_h - 1) * 0.5f;                                              // 2.7 was height
   float half = (width < dragon_h ? width : dragon_h) * 0.5f;                     // 2.7 was height
-  float scale = half / (DRAGON_HUB_GAP + dragon_leds);                           // 2.7
+  float scale = half / (DRAGON_HUB_GAP + (dragon_leds - 1) + DRAGON_LED_HALF);   // 2.7 image edge at the last LED's outer edge; was DRAGON_HUB_GAP + dragon_leds
 
   for (int s = 0; s < DRAGON_SPOKES; s++) {                                      // 2.7
     float a = dragon_angle + s * (2.0f * PI / DRAGON_SPOKES)                     // 2.7 spoke angle

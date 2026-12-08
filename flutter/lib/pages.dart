@@ -225,6 +225,7 @@ class _PagesState extends State<Pages> {
     _rxSubscription = rx.onValueReceived.listen((value) {
       print(new String.fromCharCodes(value));
       String vString = String.fromCharCodes(value);
+      Constants.addPropLog(vString.replaceAll('\u0000', '').trimRight()); // every line, for the Diagnostics terminal
       Constants.propMessages.add(vString);
       if (isDiagnosticsLine(vString)) return; // 2.7 gyro readings and their replies: only the Diagnostics page uses them
       String vMa, vMi;
@@ -264,6 +265,7 @@ class _PagesState extends State<Pages> {
         Constants.propUploadLimit = int.tryParse(vString.substring(3).trim());  // 2.7
       }  // 2.7
       if (vString.startsWith("{-n")) {
+        Constants.offlineLeds = null; // a real prop: use its own LED count
         saveDataString("number_leds", vString.substring(3));
         _needsSetup = _defaultName &&
             vString.substring(3).trim() == Constants.DEFAULT_NUMBER_LEDS;
@@ -2119,7 +2121,73 @@ dbval='5';
     }
   }
 
+  /// The file the current sequence is saved in (the same one Save writes).
+  File _sequenceFile() => File(myApplicationDocumentsDirectory +
+      "/" +
+      Constants.SEQUENCE_DIRECTORY +
+      "/" +
+      p.basename(current_sequence_filename));
+
+  /// True if the sequence on screen differs from its saved file.
+  bool _sequenceUnsaved() {
+    try {
+      if (myApplicationDocumentsDirectory == "") return false; // not loaded yet
+      final f = _sequenceFile();
+      String? savedJson;
+      if (f.existsSync()) {
+        savedJson = f.readAsStringSync();
+      } else if (p.basename(current_sequence_filename) ==
+          p.basename(Constants.SAMPLE_SEQUENCE_FILENAME)) {
+        savedJson = Constants.SAMPLE_SEQUENCE_JSON; // the built-in sample
+      }
+      if (savedJson == null) return sequence.isNotEmpty; // new, never saved
+      return json.encode(json.decode(savedJson)) != json.encode(sequence);
+    } catch (_) {
+      return false; // can't tell: don't stop the user leaving
+    }
+  }
+
+  /// Before leaving this page or the app: if the sequence has unsaved
+  /// changes, asks Save / Don't save / Cancel. True = go ahead and leave.
+  Future<bool> _okToLeaveSequence() async {
+    if (!_sequenceUnsaved() || !mounted) return true;
+    final name = p.basename(current_sequence_filename);
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Save this sequence first?'),
+        content: Text(
+            'The sequence "$name" has changes that are not saved. If you leave without saving, they will be lost.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(context).pop('cancel'),
+              child: const Text('Cancel')),
+          TextButton(
+              onPressed: () => Navigator.of(context).pop('discard'),
+              child: const Text("Don't save")),
+          TextButton(
+              onPressed: () => Navigator.of(context).pop('save'),
+              child: const Text('Save')),
+        ],
+      ),
+    );
+    if (choice == 'discard') return true;
+    if (choice != 'save') return false;
+    try {
+      // Same as Save on the Load / save sequences page
+      _sequenceFile().writeAsStringSync(json.encode(sequence));
+      return true;
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Could not save the sequence: $e')));
+      }
+      return false;
+    }
+  }
+
   bool myInterceptor(bool stopDefaultButtonEvent, RouteInfo info) {
+    if (stopDefaultButtonEvent) return false; // already handled (the image editor asks about saving)
     print("BACK BUTTON!"); // Do some stuff.
     print(currentPatternDirectory);
     /*  if (currentPatternDirectory!="" && _currentIndex==0)
@@ -2136,6 +2204,13 @@ dbval='5';
    {
      */
     if (currentPatternDirectory == "" && _currentIndex == 0) {
+      if (ModalRoute.of(context)?.isCurrent ?? false) {
+        // Leaving this page: ask about an unsaved sequence first
+        _okToLeaveSequence().then((ok) {
+          if (ok && mounted) Navigator.of(context).pop();
+        });
+        return true;
+      }
       Navigator.of(context).pop();
       //   currentPatternDirectory="";
       // setState(() {
@@ -5102,37 +5177,7 @@ dbval='5';
                               );
                             }
                           })),
-                      Card(child: ListTile(
-                          leading: const Icon(Icons.terminal_rounded, color: AppColors.orange), // 2.7
-                          title: Text('Custom command'),
-                          subtitle: Text('Send a command directly'),
-                          trailing: IconButton(
-                            icon: Icon(Icons.arrow_forward_ios),
-                            onPressed: () {
-                              if (!connect) {
-                                Constants.pleaseconnect(context);
-                              } else {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                      builder: (context) =>
-                                          customCommand(bleCharacteristic)),
-                                );
-                              }
-                            },
-                          ),
-                          onTap: () {
-                            if (!connect) {
-                              Constants.pleaseconnect(context);
-                            } else {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                    builder: (context) =>
-                                        customCommand(bleCharacteristic)),
-                              );
-                            }
-                          })),
+                      // Custom command tile removed: the Diagnostics page has a terminal
                       Card(child: ListTile( // 2.7 Diagnostics: gyro readings and a terminal
                           leading: const Icon(Icons.monitor_heart_outlined, color: AppColors.orange), // 2.7
                           title: Text('Diagnostics'), // 2.7
@@ -5231,7 +5276,8 @@ dbval='5';
               powerV: powerV,
               powerP: powerP,
               ptitle: ptextbar,
-              device: connect ? device : null),
+              device: connect ? device : null,
+              beforeLeave: _okToLeaveSequence), // ask about an unsaved sequence
           /*  appBar: AppBar(
           title: Text(textbar),
           actions: <Widget>[

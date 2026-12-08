@@ -11,6 +11,24 @@ import 'package:shared_preferences/shared_preferences.dart';
 final StreamController<String> propMessages =
     StreamController<String>.broadcast();
 
+/// Every line the prop has sent this app session (and commands typed in
+/// Diagnostics), oldest first, each with a mm:ss.t time. The Diagnostics
+/// terminal shows this, so it can be scrolled back to the start even if
+/// the page was opened later. Only the last [propLogMax] lines are kept.
+final List<String> propLog = [];
+const int propLogMax = 20000;
+
+void addPropLog(String text) {
+  final t = DateTime.now();
+  final stamp = '${t.minute.toString().padLeft(2, '0')}:'
+      '${t.second.toString().padLeft(2, '0')}.'
+      '${t.millisecond ~/ 100}';
+  propLog.add('$stamp  $text');
+  if (propLog.length > propLogMax) {
+    propLog.removeRange(0, propLog.length - propLogMax);
+  }
+}
+
 const int VERSIONMAJOR=2;
 const int VERSIONMINOR=7; // 2.7 was 6
 
@@ -21,6 +39,9 @@ const String DEFAULT_PROP_NAME = "my Prop";
 /// Biggest pattern upload the prop accepts, in bytes, from its prop-info  // 2.7
 /// reply ({-u<max bytes>). null until the prop sends it (then 30,000 is used).  // 2.7
 int? propUploadLimit;  // 2.7
+/// LED count picked under "Use without a prop". null when a prop is connected
+/// (its own count, saved as number_leds, is used then).
+int? offlineLeds;
 const String DEFAULT_NUMBER_LEDS = "288";
 const String DEFAULT_PROP_TYPE = "h";
 
