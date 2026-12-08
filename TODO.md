@@ -247,6 +247,14 @@ spinning fire that changed colour with speed
 
 animations that change colour with spinning speed or maybe throws 
 
+Effects that use the spin
+
+Counter-spin spiral: looks as if it is turning backwards against the staff.
+Hypno spiral: a two-colour spiral that seems to pull inwards.
+Portal / vortex: swirling purple and blue that seems to suck inward.
+Star warp: dots streaming outward from the centre, like hyperspace.
+
+
 
 
 
