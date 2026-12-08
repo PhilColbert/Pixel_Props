@@ -176,11 +176,10 @@ Keep RAM in mind (about 34K spare), and every feature must keep Wi-Fi updates wo
 
 ## My stuff
 
-- Look into animating vids
-- video into gif
-- sharpening doesnt work at all
+
+
 - run another thread that if it deosnt get to a certain point by a certain time, it reflashes the updaterprop
-- Two pieces of pla printed lengthwise and then push together, space inside for lead, so can just undo tubes pull out and then change lead position? Make spacers perhaps ? To adjust where to go?
+
 - Look into latch circuit - order parts
 - create wiring diagram for all props and build instructions
 - add acceleromoter code into poi and hoop
