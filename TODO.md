@@ -9,6 +9,13 @@ Last updated: 1 December 2026. Tick a box by changing `[ ]` to `[x]`.
 - [ ] Check the public repo for anything private. `flutter_native_integration.env` is on GitHub; it is a generated file that held local folder paths when last checked.
 - [ ] Check whether the old public repo `PhilColbert/pixelprops` should stay public (its contents haven't been checked).
 
+## Next tests on the prop (changes from 1 December)
+- [ ] Commit and push `flutter/lib/preview_cache.dart` (the animated thumbnail fix).
+- [ ] A normal pattern upload to any prop still works (uploads up to 30,000 bytes still go through the RAM buffer).
+- [ ] Send an animated GIF to the dragon. On the serial monitor look for `streamed straight to flash` (if it's over 30K), then `OK (animation, N frames ...)`, then `Dragon: animation ...` when it plays.
+- [ ] Colour table now 256 entries: check an 8-bit pattern (e.g. a dragon upload or the cat) and a 4-bit one (e.g. the atom) still look right.
+- [ ] Animated thumbnails in My Patterns no longer jump about.
+
 ## 2. To decide (don't change without a clear yes)
 - [ ] Reduce the colour table: `CRGB palette[3000]` to `[256]` in `Bitmap.h`. Saves 8,232 bytes of RAM.
 - [ ] After an update the app shows "Done" and says to restart the app. Decide whether you still want a "Restart app" pop-up.
@@ -173,6 +180,13 @@ Keep RAM in mind (about 34K spare), and every feature must keep Wi-Fi updates wo
 - [ ] Duet mode: two spinners' props take turns leading, swapping who sets the pattern.
 - [ ] Practice timer: the prop changes colour every few minutes to remind you to switch hands or try a new move.
 - [ ] Colour tag by getting close: pass the colour by bringing your prop close to someone else's (radio signal strength, no extra hardware). Or a jam mode where a whole group passes one colour round the circle like a ball of light.
+
+### Dragon staff (added 2 December 2026)
+
+- [ ] Tilt colours: each end changes colour or pattern depending on whether it is tilted up or down (or level). One end goes up as the other goes down, so the two ends naturally show different colours, e.g. fire red going up and ice blue going down, or a different pattern for each.
+  - How: use the accelerometer's **z** axis on each end. With the board flat (x along the spin, y along the spoke), z points along the staff, so it reads gravity as the staff tilts (about +1 g pointing up, -1 g down, 0 level). The spinning doesn't affect z, because the outward pull is in the x-y plane.
+  - The current sensor's x axis looks faulty (stuck at 16 g), but z read sensibly (-0.2 g lying flat), so this may still work. Check z changes from about -1 to +1 as an end is tilted.
+  - Ideas: blend smoothly between two colours with the tilt; switch pattern past a set angle; each end has its own setting (ties in with the left / right end settings).
 
 ## My stuff
 

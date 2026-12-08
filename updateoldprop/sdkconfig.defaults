@@ -8,6 +8,8 @@ CONFIG_XTAL_FREQ_AUTO=y
 # slot and "idf.py flash" puts it at 0x10000. (At run time the updater reads
 # the real table from flash and picks the layout for the chip size.)
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+# Slower flash clock (20 MHz, was the 40 MHz default) - testing flash write/read faults on the new 16MB board # // 2.7
+CONFIG_ESPTOOLPY_FLASHFREQ_20M=y # // 2.7
 # When flashing by USB, write the real flash size into the bootloader (as the main firmware does)
 CONFIG_ESPTOOLPY_HEADER_FLASHSIZE_UPDATE=y
 CONFIG_PARTITION_TABLE_CUSTOM=y

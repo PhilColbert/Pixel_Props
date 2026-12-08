@@ -169,7 +169,17 @@ class _AnimThumbState extends State<_AnimThumb> {  // 2.7
     final int n = widget.frames;  // 2.7
     // 1 = bottom of the picture (frame 0), -1 = top (the last frame)  // 2.7
     final double y = n > 1 ? 1 - 2 * _frame / (n - 1) : 1;  // 2.7
-    return ClipRect(  // 2.7
+    // The frame steps only line up in a square box: in a box that isn't  // 2.7
+    // square (e.g. 64 x 50 in My Patterns) each step moved by less than a  // 2.7
+    // frame, so the picture jumped about. Draw in the largest centred square.  // 2.7
+    return LayoutBuilder(builder: (context, box) {  // 2.7
+      final double w = box.maxWidth, h = box.maxHeight;  // 2.7
+      final double side = w.isFinite && h.isFinite ? (w < h ? w : h) : (w.isFinite ? w : h); // 2.7
+      return Center(  // 2.7
+        child: SizedBox(  // 2.7
+          width: side,  // 2.7
+          height: side,  // 2.7
+          child: ClipRect(  // 2.7
       child: Image.file(  // 2.7
         widget.file,  // 2.7
         fit: BoxFit.fitWidth,  // 2.7
@@ -179,6 +189,9 @@ class _AnimThumbState extends State<_AnimThumb> {  // 2.7
         gaplessPlayback: true,  // 2.7
         errorBuilder: widget.errorBuilder,  // 2.7
       ),  // 2.7
-    );  // 2.7
+          ),  // 2.7
+        ),  // 2.7
+      );  // 2.7
+    });  // 2.7
   }  // 2.7
 }  // 2.7

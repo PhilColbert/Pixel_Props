@@ -240,8 +240,10 @@ bool pattern_data_lost = false;   // true if image data arrived while there was 
 // 2.7 Uploads bigger than PATTERN_BUFFER_SIZE (e.g. dragon animations) are written
 // 2.7 straight to flash as they arrive, into UPLOAD_TMP, then renamed when complete.
 #define UPLOAD_TMP "/upload.tmp" // 2.7
+#define BLE_SERVER_MTU 517 // 2.7 trial: bigger Bluetooth pieces for faster uploads; comment out to go back (measure free memory first)
 bool stream_upload = false;       // 2.7 this upload goes straight to flash
 File stream_file;                 // 2.7 the temporary file it is written to
+uint32_t upload_start_ms = 0;     // 2.7 when the current upload started, for the timing line
 static void stream_upload_abort() // 2.7 close and delete the temporary file
 { // 2.7
   if (stream_file) stream_file.close(); // 2.7
@@ -492,10 +494,184 @@ float seaLevelPressure = SENSORS_PRESSURE_SEALEVELHPA;
 // MPU9250
 #define MPU9250_SDA_PIN 5
 #define MPU9250_SCL_PIN 18
+#define SENSOR_DIAG // 2.7 at start-up: looks for the motion sensor and prints a few readings; comment out to turn off
 
 MPU9250_asukiaaa mySensor;
+float gyro_bias[3] = {0, 0, 0}; // 2.7 gyro reading when still (deg/s), taken off (moved out of SENSOR_DIAG: the dragon uses it)
+bool dragon_gyro_dead = false;                                                      // 2.7 no gyro: stop trying (avoids i2c error spam)
+bool sensor_found = false;                                                          // 2.7 true if the motion sensor answered at start-up; if not, no sensor code runs (no i2c errors)
+bool dragon_use_gyro = true;                                                        // 2.7 switch: true = spin from the gyro, false = speed slider as before; saved as "dragon_gyro"
 float aX, aY, aZ, aSqrt, gX, gY, gZ, mDirection, mX, mY, mZ;
 
+#ifdef SENSOR_DIAG                                                                  // 2.7
+// Start-up check of the motion sensor on SDA MPU9250_SDA_PIN / SCL MPU9250_SCL_PIN. // 2.7
+// Looks for a device at the usual sensor addresses, reads the chip ID and prints   // 2.7
+// 5 readings. Lying still, the accel total should be about 1.00 g and the gyro    // 2.7
+// close to 0 deg/s. Addresses with nothing there may print an i2c error line.     // 2.7
+static void sensor_diag()                                                           // 2.7
+{                                                                                   // 2.7
+  Serial.println("Sensor diag: ======== motion sensor check ========");           // 2.7
+  Serial.printf("Sensor diag: I2C on SDA GPIO %d, SCL GPIO %d\n", MPU9250_SDA_PIN, MPU9250_SCL_PIN); // 2.7
+  struct { uint8_t a; const char *what; } probe[] = {                              // 2.7
+    {0x68, "MPU-9250 / MPU-6050 / MPU-6500 / ICM / BMI160 family"}, {0x69, "same family, AD0 pin high"}, // 2.7
+    {0x0C, "MPU-9250 compass (AK8963)"}, {0x6A, "LSM6DS3 / LSM6DSO"}, {0x6B, "LSM6DS3 or L3GD20 gyro"}, // 2.7
+    {0x19, "LSM303 accel / LIS3DH"}, {0x1E, "LSM303 compass"}, {0x53, "ADXL345"} }; // 2.7
+  int found = 0;                                                                    // 2.7
+  for (auto &p : probe) {                                                           // 2.7
+    Wire.beginTransmission(p.a);                                                    // 2.7
+    if (Wire.endTransmission() == 0) { Serial.printf("Sensor diag: found 0x%02X - %s\n", p.a, p.what); found++; } // 2.7
+  }                                                                                 // 2.7
+  if (found == 0) {                                                                 // 2.7
+    Serial.println("Sensor diag: RESULT NOTHING FOUND - check 3.3V, GND, and SDA/SCL not swapped"); // 2.7
+    Serial.println("Sensor diag: ==========================================");      // 2.7
+    return;                                                                         // 2.7
+  }                                                                                 // 2.7
+  uint8_t id = 0;                                                                   // 2.7
+  if (mySensor.readId(&id) == 0)                                                    // 2.7
+    Serial.printf("Sensor diag: chip ID 0x%02X %s\n", id,                           // 2.7
+                  id == 0x71 ? "(MPU-9250, supported)" : id == 0x73 ? "(MPU-9255, should work)" : // 2.7
+                  id == 0x70 ? "(MPU-6500: accel and gyro, no compass)" : id == 0x68 ? "(MPU-6050 or similar: accel and gyro, no compass)" : // 2.7
+                  "(not an MPU-9250: readings may be wrong)");                     // 2.7
+  else                                                                              // 2.7
+    Serial.println("Sensor diag: could not read the chip ID at 0x68");              // 2.7
+  int good = 0;                                                                     // 2.7
+  float gsum[3] = {0, 0, 0};                                                        // 2.7
+  for (int i = 0; i < 5; i++) {                                                     // 2.7
+    if (mySensor.accelUpdate() == 0 && mySensor.gyroUpdate() == 0) {                // 2.7
+      gsum[0] += mySensor.gyroX(); gsum[1] += mySensor.gyroY(); gsum[2] += mySensor.gyroZ(); // 2.7
+      Serial.printf("Sensor diag: accel x %6.2f y %6.2f z %6.2f g (total %.2f)  gyro x %7.1f y %7.1f z %7.1f deg/s\n", // 2.7
+                    mySensor.accelX(), mySensor.accelY(), mySensor.accelZ(), mySensor.accelSqrt(), // 2.7
+                    mySensor.gyroX(), mySensor.gyroY(), mySensor.gyroZ());          // 2.7
+      good++;                                                                       // 2.7
+    } else Serial.println("Sensor diag: reading failed");                           // 2.7
+    delay(100);                                                                     // 2.7
+  }                                                                                 // 2.7
+  if (good > 0) {                                                                   // 2.7 still at start-up: this is the gyro's zero
+    for (int k = 0; k < 3; k++) gyro_bias[k] = gsum[k] / good;                      // 2.7
+    Serial.printf("Sensor diag: gyro zero x %.1f y %.1f z %.1f deg/s (taken off the Bluetooth readings)\n", gyro_bias[0], gyro_bias[1], gyro_bias[2]); // 2.7
+  }                                                                                 // 2.7
+  if (mySensor.magUpdate() == 0)                                                    // 2.7
+    Serial.printf("Sensor diag: compass x %.1f y %.1f z %.1f\n", mySensor.magX(), mySensor.magY(), mySensor.magZ()); // 2.7
+  else                                                                              // 2.7
+    Serial.println("Sensor diag: compass not answering (normal if the chip has none)"); // 2.7
+  Serial.printf("Sensor diag: RESULT %s\n", good == 5 ? "READINGS OK - still: total about 1.00 g, gyro near 0; spin it and the gyro should change" // 2.7
+                                                      : good > 0 ? "SOME READINGS FAILED - loose wire?" : "NO READINGS - wrong chip or wiring"); // 2.7
+  Serial.println("Sensor diag: ==========================================");        // 2.7
+}                                                                                   // 2.7
+#endif                                                                              // 2.7
+#ifdef SENSOR_DIAG                                                                  // 2.7
+// Gyro readings over Bluetooth, for testing while spinning (no USB lead).         // 2.7
+// Connect with a Bluetooth terminal app (e.g. nRF Connect: turn on notifications  // 2.7
+// on the prop's TX characteristic). Every half second it sends, in deg/s with the // 2.7
+// start-up zero taken off:                                                         // 2.7
+//   "G    x    y     z"  gyro now                                                   // 2.7
+//   "P    x    y     z"  biggest reading on each axis since start / "jr"            // 2.7
+//   "T 3.00 t/s z"       turns a second on the busiest axis now (max 5.5: 2000/360) // 2.7
+//   "A  x.x  y.y  z.z"   accelerometer in g                                         // 2.7
+// Commands (write as text): j0 stop, j1 start, jr reset the peaks, jz re-zero     // 2.7
+// jg dragon spin from the gyro, js from the speed slider (both saved), j? which.   // 2.7
+// (hold it still first). Each message is 20 characters or less.                    // 2.7
+bool gyro_ble_on = true;                                                            // 2.7
+float gyro_peak[3] = {0, 0, 0};                                                     // 2.7
+uint32_t gyro_sample_ms = 0, gyro_send_ms = 0;                                      // 2.7
+static void gyro_ble_send(const char *m)                                            // 2.7
+{                                                                                   // 2.7
+  pTxCharacteristic.setValue(String(m));                                            // 2.7
+  pTxCharacteristic.notify();                                                       // 2.7
+}                                                                                   // 2.7
+static void gyro_ble_tick()                                                         // 2.7 called often; does work at most every 20 ms
+{                                                                                   // 2.7
+  if (sensor_type != 'm' || !gyro_ble_on || !sensor_found) return;                 // 2.7 no sensor: nothing to read
+  uint32_t now = millis();                                                          // 2.7
+  if (now - gyro_sample_ms < 20) return;                                            // 2.7 50 samples a second for the peaks
+  gyro_sample_ms = now;                                                             // 2.7
+  if (mySensor.gyroUpdate() != 0) return;                                           // 2.7
+  float g[3] = { mySensor.gyroX() - gyro_bias[0], mySensor.gyroY() - gyro_bias[1], mySensor.gyroZ() - gyro_bias[2] }; // 2.7
+  for (int k = 0; k < 3; k++) if (fabsf(g[k]) > fabsf(gyro_peak[k])) gyro_peak[k] = g[k]; // 2.7
+  if (!deviceConnected || now - gyro_send_ms < 500) return;                         // 2.7 send twice a second
+  gyro_send_ms = now;                                                               // 2.7
+  char m[24];                                                                       // 2.7
+  snprintf(m, sizeof(m), "G%5d%5d%6d", (int)g[0], (int)g[1], (int)g[2]);            // 2.7
+  gyro_ble_send(m);                                                                 // 2.7
+  snprintf(m, sizeof(m), "P%5d%5d%6d", (int)gyro_peak[0], (int)gyro_peak[1], (int)gyro_peak[2]); // 2.7
+  gyro_ble_send(m);                                                                 // 2.7
+  int a = 0;                                                                        // 2.7 busiest axis now
+  for (int k = 1; k < 3; k++) if (fabsf(g[k]) > fabsf(g[a])) a = k;                // 2.7
+  snprintf(m, sizeof(m), "T%5.2f t/s %c", fabsf(g[a]) / 360.0f, "xyz"[a]);          // 2.7
+  gyro_ble_send(m);                                                                 // 2.7
+  if (mySensor.accelUpdate() == 0) {                                                // 2.7
+    snprintf(m, sizeof(m), "A%5.1f%5.1f%5.1f", mySensor.accelX(), mySensor.accelY(), mySensor.accelZ()); // 2.7
+    gyro_ble_send(m);                                                               // 2.7
+  }                                                                                 // 2.7
+}                                                                                   // 2.7
+static void gyro_ble_command(char c)                                                // 2.7 'j' commands
+{                                                                                   // 2.7
+  if (c == 'g' || c == 's') {                                                      // 2.7 jg: dragon spin from the gyro, js: from the speed slider (saved)
+    dragon_use_gyro = (c == 'g');                                                   // 2.7
+    osHoop_preferences.putBool("dragon_gyro", dragon_use_gyro);                    // 2.7 read again at start-up
+    gyro_ble_send(dragon_use_gyro ? "using gyro" : "using slider");                 // 2.7
+    Serial.println(dragon_use_gyro ? "Dragon: spin from the gyro (saved)" : "Dragon: spin from the speed slider (saved)"); // 2.7
+  }                                                                                 // 2.7
+  else if (c == '?') gyro_ble_send(dragon_use_gyro ? (dragon_gyro_dead ? "gyro on, no reply" : "using gyro") : "using slider"); // 2.7 j?: which is it now
+  else if (c == '0') gyro_ble_on = false;                                           // 2.7 was: if (c == '0')
+  else if (c == '1') gyro_ble_on = true;                                            // 2.7
+  else if (c == 'r') { for (int k = 0; k < 3; k++) gyro_peak[k] = 0; gyro_ble_send("peaks reset"); } // 2.7
+  else if (c == 'z' && !sensor_found) gyro_ble_send("no sensor");                  // 2.7
+  else if (c == 'z') {                                                              // 2.7 new zero: average of 25 readings over half a second
+    float s[3] = {0, 0, 0}; int n = 0;                                              // 2.7
+    for (int i = 0; i < 25; i++) {                                                  // 2.7
+      if (mySensor.gyroUpdate() == 0) { s[0] += mySensor.gyroX(); s[1] += mySensor.gyroY(); s[2] += mySensor.gyroZ(); n++; } // 2.7
+      delay(20);                                                                    // 2.7
+    }                                                                               // 2.7
+    if (n > 0) { for (int k = 0; k < 3; k++) { gyro_bias[k] = s[k] / n; gyro_peak[k] = 0; } gyro_ble_send("zeroed"); } // 2.7
+    else gyro_ble_send("zero failed");                                              // 2.7
+  }                                                                                 // 2.7
+}                                                                                   // 2.7
+#endif                                                                              // 2.7
+// Dragon spin from the gyro. gyro_zero() measures the gyro's still reading at      // 2.7
+// start-up (keep the staff still while it powers on). dragon_gyro_tick() reads the  // 2.7
+// spin axis every DRAGON_GYRO_MS and hands the turns a second to the dragon        // 2.7
+// drawing (Bitmap.cpp), so the image stays still whatever the speed or direction.  // 2.7
+// If the gyro stops answering, the dragon goes back to the speed slider.            // 2.7
+uint32_t dragon_gyro_ms = 0, dragon_gyro_good_ms = 0;                               // 2.7
+static float gyro_axis_now()                                                        // 2.7
+{                                                                                   // 2.7
+  return DRAGON_GYRO_AXIS == 0 ? mySensor.gyroX() : DRAGON_GYRO_AXIS == 1 ? mySensor.gyroY() : mySensor.gyroZ(); // 2.7
+}                                                                                   // 2.7
+static void gyro_zero()                                                             // 2.7 average of 50 readings (a quarter of a second)
+{                                                                                   // 2.7
+  float s[3] = {0, 0, 0}; int n = 0;                                                // 2.7
+  for (int i = 0; i < 50; i++) {                                                    // 2.7
+    if (mySensor.gyroUpdate() == 0) { s[0] += mySensor.gyroX(); s[1] += mySensor.gyroY(); s[2] += mySensor.gyroZ(); n++; } // 2.7
+    else if (i >= 2 && n == 0) break;                                               // 2.7 nothing answering
+    delay(5);                                                                       // 2.7
+  }                                                                                 // 2.7
+  if (n > 0) {                                                                      // 2.7
+    for (int k = 0; k < 3; k++) gyro_bias[k] = s[k] / n;                            // 2.7
+    Serial.printf("Dragon gyro: zero x %.1f y %.1f z %.1f deg/s, spin axis %c\n", gyro_bias[0], gyro_bias[1], gyro_bias[2], "xyz"[DRAGON_GYRO_AXIS]); // 2.7
+  } else {                                                                          // 2.7
+    dragon_gyro_dead = true;                                                        // 2.7
+    Serial.println("Dragon gyro: no readings, using the speed slider");             // 2.7
+  }                                                                                 // 2.7
+}                                                                                   // 2.7
+static void dragon_gyro_tick()                                                      // 2.7 called often; reads at most every DRAGON_GYRO_MS
+{                                                                                   // 2.7
+  if (!currentBitmap.dragon || sensor_type != 'm' || dragon_gyro_dead || !dragon_use_gyro) { dragon_gyro_ok = false; return; } // 2.7 switched off: speed slider
+  uint32_t now = millis();                                                          // 2.7
+  if (now - dragon_gyro_ms < DRAGON_GYRO_MS) return;                                // 2.7
+  dragon_gyro_ms = now;                                                             // 2.7
+  if (mySensor.gyroUpdate() == 0) {                                                 // 2.7
+    dragon_gyro_rps = DRAGON_GYRO_SIGN * (gyro_axis_now() - gyro_bias[DRAGON_GYRO_AXIS]) / 360.0f; // 2.7 deg/s -> turns/s
+    dragon_gyro_ok = true;                                                          // 2.7
+    dragon_gyro_good_ms = now;                                                      // 2.7
+  } else if (now - dragon_gyro_good_ms > 200) {                                     // 2.7 no good reading for 0.2 s
+    dragon_gyro_ok = false;                                                         // 2.7 back to the slider
+    if (now - dragon_gyro_good_ms > 2000) {                                         // 2.7 2 s of failures: give up
+      dragon_gyro_dead = true;                                                      // 2.7
+      Serial.println("Dragon gyro: stopped answering, using the speed slider");     // 2.7
+    }                                                                               // 2.7
+  }                                                                                 // 2.7
+}                                                                                   // 2.7
 void initSensors()
 {
   if(!accel.begin())
@@ -638,6 +814,7 @@ String  percentage_from_pattern_speed( int p_delay)
 
 void do_accel()
 {
+  if (sensor_type=='m' && !sensor_found) return; // 2.7 no sensor found at start-up: nothing to read
 
   if (sensor_type=='m')
   {
@@ -757,12 +934,14 @@ void process_characteristic(std::string rxValue )
     const char *chr = rxValue.c_str();
 
 #ifdef HOOP_DEBUG
+if (!incoming_pattern && !incoming_sequence) { // 2.7 not for every piece of a pattern or sequence upload (about 20 ms of printing per piece slowed uploads)
 Serial.print("Incoming BLE >");
 Serial.print(mask_message(rxValue).c_str());
 Serial.print("< ");
 Serial.print("Incoming BLE length>");
 Serial.print(rxValue.length());
 Serial.println("<");
+} // 2.7
 #endif
     // the app's reply to "update finished" - only taken while the update is waiting for it
     if (update_handle_app_reply(rxValue.data(), rxValue.length())) return;
@@ -803,17 +982,21 @@ Serial.println("<");
 
      } 
     // current_byte=current_byte+rxValue.length();
-    #ifdef HOOP_DEBUG
-     Serial.println("current_byte");
-     Serial.println(current_byte);
-     Serial.println("number_bytes");
-     Serial.println(number_bytes);
-    #endif
+    // 2.7 per-piece current_byte / number_bytes prints removed (they slowed uploads); one line at the start and end instead
+    //#ifdef HOOP_DEBUG // 2.7
+    // Serial.println("current_byte"); // 2.7
+    // Serial.println(current_byte); // 2.7
+    // Serial.println("number_bytes"); // 2.7
+    // Serial.println(number_bytes); // 2.7
+    //#endif // 2.7
 
      if (current_byte>=number_bytes && pattern_data_lost)
      {
        // part of this image arrived during an update: throw it away, save nothing
        Serial.println("Update: image ignored, it was sent during an update. Send it again.");
+       #ifdef HOOP_DEBUG // 2.7
+       Serial.printf("Upload: failed, %d bytes after %u ms\n", current_byte, (unsigned)(millis() - upload_start_ms)); // 2.7
+       #endif // 2.7
        if (stream_upload) { Serial.println("Upload: big upload failed (update running, or storage full?) - nothing saved"); stream_upload_abort(); } // 2.7
        current_byte=0;
        incoming_pattern=false;
@@ -822,6 +1005,9 @@ Serial.println("<");
      else if (current_byte>=number_bytes)
      {
        #ifdef HOOP_DEBUG
+       { uint32_t ums = millis() - upload_start_ms; // 2.7 one line for the whole upload
+         Serial.printf("Upload: finished, %d bytes in %u ms (%.1f KB/s), free memory %u, largest block %u\n", current_byte, (unsigned)ums, // 2.7
+                       ums ? current_byte / (float)ums : 0.0f, (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap()); } // 2.7
        Serial.println("Pattern Received - Writing File.");
  #endif
        // 2.7 Prop full: don't save a new pattern once MAX_PATTERNS are stored
@@ -929,16 +1115,18 @@ Serial.println(display_image_parameters);
               current_byte++;
           } 
                 // current_byte=current_byte+rxValue.length();
-                #ifdef HOOP_DEBUG
-                Serial.println("current_byte");
-                Serial.println(current_byte);
-                Serial.println("number_bytes");
-                Serial.println(number_bytes_seq);
-                #endif
+                // 2.7 per-piece current_byte / number_bytes prints removed (they slowed uploads); one line at the start and end instead
+                //#ifdef HOOP_DEBUG // 2.7
+                //Serial.println("current_byte"); // 2.7
+                //Serial.println(current_byte); // 2.7
+                //Serial.println("number_bytes"); // 2.7
+                //Serial.println(number_bytes_seq); // 2.7
+                //#endif // 2.7
 
                 if (current_byte>=number_bytes_seq)
                 {
                   #ifdef HOOP_DEBUG
+                  Serial.printf("Upload: sequence finished, %d bytes in %u ms\n", current_byte, (unsigned)(millis() - upload_start_ms)); // 2.7
                   Serial.println("Sequence Received - Writing File.");
                   #endif
                  // display_image=pattern_name;
@@ -1027,7 +1215,7 @@ Serial.println(display_image_parameters);
               
               char *number_bytes_c;
 
-              number_bytes_c = (char *)malloc(sizeof(char)*rxValue.length()-1);
+              number_bytes_c = (char *)malloc(sizeof(char)*rxValue.length()); // 2.7 was length()-1: room for the digits and the end marker
 
               #ifdef HOOP_DEBUG
               Serial.println("sizeof");
@@ -1043,7 +1231,7 @@ Serial.println(display_image_parameters);
                 #endif
               }
 
-              number_bytes_c[rxValue.length()-1]=' ';
+              number_bytes_c[rxValue.length()-1]='\0'; // 2.7 end marker (was ' ', written one past the end)
               #ifdef HOOP_DEBUG
               Serial.println("number_bytes_c");
               Serial.println(number_bytes_c);
@@ -1065,10 +1253,14 @@ Serial.println(display_image_parameters);
               #endif
               incoming_sequence=true;
               current_byte=0;
+              upload_start_ms = millis(); // 2.7
+              #ifdef HOOP_DEBUG // 2.7
+              Serial.printf("Upload: sequence started, %d bytes\n", number_bytes_seq); // 2.7
+              #endif // 2.7
               last_command=command;
               command='f';
 
-              delay(500);
+              //delay(500); // 2.7 removed: it ran inside the Bluetooth write, holding every sequence upload up by half a second
               yield();
       //printf("current free heap: %d, minimum ever free heap: %d\n", xPortGetFreeHeapSize(), xPortGetMinimumEverFreeHeapSize());
             }
@@ -1128,6 +1320,10 @@ Serial.println(display_image_parameters);
               Serial.printf("Pattern diag: upload starting, %d bytes, %s\n", number_bytes, // 2.7
                             stream_upload ? (stream_file ? "streamed straight to flash" : "streamed, but the temporary file could not be created") : "into the RAM buffer"); // 2.7
 #endif // 2.7
+              upload_start_ms = millis(); // 2.7
+              #ifdef HOOP_DEBUG // 2.7
+              Serial.printf("Upload: started, %d bytes\n", number_bytes); // 2.7
+              #endif // 2.7
               incoming_pattern=true;
               pattern_data_lost=false;
               current_byte=0;
@@ -1242,6 +1438,7 @@ Serial.println(display_image_parameters);
               osHoop_preferences.remove("power_at_start");   // back to "y" // 2.7
               osHoop_preferences.remove("c_prop_name");      // no linked multi-prop // 2.7
               osHoop_preferences.remove("connect_to_prop");  // back to "n" // 2.7
+              osHoop_preferences.remove("dragon_gyro");      // back to gyro on // 2.7
               SPIFFS.format();
               delay(250);
            //   command = 's';
@@ -1802,8 +1999,9 @@ hard_restart();
               Serial.print("Save brightness");
               #endif
 
-              char number_to_store[1];
+              char number_to_store[2]; // 2.7 was [1]: room for the end marker
               number_to_store[0]=chr[2];
+              number_to_store[1]='\0'; // 2.7 end marker, so atoi stops after the digit
 
               #ifdef HOOP_DEBUG
               Serial.println(chr[0]);
@@ -1820,10 +2018,11 @@ hard_restart();
               Serial.print("Change Pattern Speed");
               #endif
 
-              char number_to_store[2];
+              char number_to_store[3]; // 2.7 was [2]: room for the end marker
 
               number_to_store[0]=chr[1];
               number_to_store[1]=chr[2];
+              number_to_store[2]='\0'; // 2.7 end marker, so atoi stops after 2 digits
 
               #ifdef HOOP_DEBUG
               Serial.println(chr[0]);
@@ -1900,6 +2099,9 @@ hard_restart();
               osHoop_preferences.putString("hoopname",rxS);
             }
           
+#ifdef SENSOR_DIAG // 2.7
+            if (chr[0] == 'j' && rxValue.length()>1) gyro_ble_command(chr[1]); // 2.7 gyro readings over Bluetooth: j0 stop, j1 start, jr reset peaks, jz re-zero
+#endif // 2.7
             if (chr[0] == 'w' && rxValue.length()>1)      {
               #ifdef HOOP_DEBUG
               Serial.println("w > 1!!!!");
@@ -2625,7 +2827,7 @@ void writeBattery(uint16_t count)
       //leds[i].setBrightness(0);
     }
   }
-  for (int vL = 24; vL < 24 + versionMain; vL++)
+  for (int vL = 24; vL < 24 + versionMain && vL < number_leds; vL++) // 2.7 stop at the end of the strip (short strips overran the LED array)
   {
     leds[vL].red = 255;
     leds[vL].green = 255;
@@ -2636,12 +2838,15 @@ void writeBattery(uint16_t count)
    // Serial.println(vL);
   }
 
+  if (24 + versionMain < number_leds) // 2.7 only if the strip is that long
+  { // 2.7
   leds[24 + versionMain].red = 0;
   leds[24 + versionMain].green = 0;
   leds[24 + versionMain].blue = 0;
  // leds[24 + versionMain].setBrightness(0);
+  } // 2.7
 
-  for (int vL = 25 + versionMain; vL < 25 + versionMain + versionDot; vL++)
+  for (int vL = 25 + versionMain; vL < 25 + versionMain + versionDot && vL < number_leds; vL++) // 2.7 stop at the end of the strip
   {
     leds[vL].red = 0;
     leds[vL].green = 255;
@@ -5343,7 +5548,7 @@ String sFiletoPlay;
        //   const char* rndFile=jsonDoc[random(0,sequence_array_size)][0];
 
             Serial.println("Continue");
-            //if (prop_type=="f" || prop_type=="d")do_accel(); // 2.7 motion sensor reads off for now (no sensor fitted)
+            if (prop_type=="f" || prop_type=="d")do_accel(); // 2.7 motion sensor reads back on (2 Dec)
            tick=0;
            
            
@@ -5597,6 +5802,10 @@ String sFiletoPlay;
                           //      Serial.println("displaying no pattern");
                                 #endif
                               currentBitmap.displayRow(images[PATTERN_FILE_NO], tick); 
+                              #ifdef SENSOR_DIAG // 2.7
+                              gyro_ble_tick(); // 2.7 gyro readings over Bluetooth while playing
+                              #endif // 2.7
+                              dragon_gyro_tick(); // 2.7 spin rate from the gyro for the dragon
                               yield();  
                             }
                             else
@@ -5606,11 +5815,19 @@ String sFiletoPlay;
                                 
                               // Serial.println(images[atoi(mempatternno)]);
                                 currentBitmap.displayRow(images[pattno], tick);
+                                #ifdef SENSOR_DIAG // 2.7
+                                gyro_ble_tick(); // 2.7 gyro readings over Bluetooth while playing
+                                #endif // 2.7
+                                dragon_gyro_tick(); // 2.7 spin rate from the gyro for the dragon
                                  yield();
                               }
                               else
                               {
                                 currentBitmap.displayRow(sf, tick);
+                                #ifdef SENSOR_DIAG // 2.7
+                                gyro_ble_tick(); // 2.7 gyro readings over Bluetooth while playing
+                                #endif // 2.7
+                                dragon_gyro_tick(); // 2.7 spin rate from the gyro for the dragon
                                 yield();
                               }
                             }
@@ -6088,7 +6305,7 @@ Serial.print("sfile ");
           const char* rndFile=jsonDoc[random(0,sequence_array_size)][0];
 
             Serial.println("Continue");
-            //if (prop_type=="f"|| prop_type=="d")do_accel(); // 2.7 motion sensor reads off for now (no sensor fitted)
+            if (prop_type=="f"|| prop_type=="d")do_accel(); // 2.7 motion sensor reads back on (2 Dec)
            tick=0;
            
            
@@ -6361,6 +6578,10 @@ Serial.print("sfile ");
                           //      Serial.println("displaying no pattern");
                                 #endif
                               currentBitmap.displayRow(images[PATTERN_FILE_NO], tick); 
+                              #ifdef SENSOR_DIAG // 2.7
+                              gyro_ble_tick(); // 2.7 gyro readings over Bluetooth while playing
+                              #endif // 2.7
+                              dragon_gyro_tick(); // 2.7 spin rate from the gyro for the dragon
                               yield();  
                             }
                             else
@@ -6370,11 +6591,19 @@ Serial.print("sfile ");
                                 
                               // Serial.println(images[atoi(mempatternno)]);
                                 currentBitmap.displayRow(images[pattno], tick);
+                                #ifdef SENSOR_DIAG // 2.7
+                                gyro_ble_tick(); // 2.7 gyro readings over Bluetooth while playing
+                                #endif // 2.7
+                                dragon_gyro_tick(); // 2.7 spin rate from the gyro for the dragon
                                  yield();
                               }
                               else
                               {
                                 currentBitmap.displayRow(sf, tick);
+                                #ifdef SENSOR_DIAG // 2.7
+                                gyro_ble_tick(); // 2.7 gyro readings over Bluetooth while playing
+                                #endif // 2.7
+                                dragon_gyro_tick(); // 2.7 spin rate from the gyro for the dragon
                                 yield();
                               }
                             }
@@ -6411,7 +6640,7 @@ Serial.print("sfile ");
                                     Serial.println("\033[1;32mClosing File\033[0m");
                                     #endif
                           sf.close();
-                          //if (prop_type=="f" || prop_type=="d")do_accel(); // 2.7 motion sensor reads off for now (no sensor fitted)
+                          if (prop_type=="f" || prop_type=="d")do_accel(); // 2.7 motion sensor reads back on (2 Dec)
                         }
                       }
                     }
@@ -7127,6 +7356,11 @@ void setup()
   
 
   BLE.begin(hoopname);
+#ifdef BLE_SERVER_MTU // 2.7 trial: let the app use bigger pieces (up to 512 bytes) for faster uploads
+  Serial.printf("BLE MTU trial: before setMTU(%d): free memory %u, largest block %u\n", BLE_SERVER_MTU, (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap()); // 2.7
+  BLE.setMTU(BLE_SERVER_MTU); // 2.7
+  Serial.printf("BLE MTU trial: after  setMTU(%d): free memory %u, largest block %u\n", BLE_SERVER_MTU, (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap()); // 2.7
+#endif // 2.7
   #ifdef HOOP_DEBUG
 
   Serial.println("Started BLE");
@@ -7244,28 +7478,43 @@ void setup()
 
   WiFi.mode(WIFI_OFF);
   // btStop();
-// 2.7 motion sensor start-up commented out for now: no sensor fitted, and the failed I2C reads stalled the dragon
-//if (sensor_type=='m') // 2.7
-//{ // 2.7
-//    Serial.println(F("MPU9250 Sensor coming online")); Serial.println(""); // 2.7
-//  Wire.begin(MPU9250_SDA_PIN, MPU9250_SCL_PIN); // 2.7
-//  mySensor.setWire(&Wire); // 2.7
-////#endif // 2.7
-// // 2.7
-//  mySensor.beginAccel(); // 2.7
-//  mySensor.beginGyro(); // 2.7
-//  mySensor.beginMag(); // 2.7
-//} // 2.7
-//else // 2.7
-//{ // 2.7
-//  Serial.println(F("Adafruit 9 DOF Pitch/Roll/Heading Sensor coming online")); Serial.println(""); // 2.7
-// // 2.7
-//  /* Initialise the sensors */ // 2.7
-//  initSensors(); // 2.7
-// // 2.7
-//  three_spoke_test(); // 2.7
-// // 2.7
-//} // 2.7
+// 2.7 motion sensor start-up: commented out on 1 Dec while no sensor was fitted, back on 2 Dec
+if (sensor_type=='m') // 2.7 back on
+{ // 2.7 back on
+    Serial.println(F("MPU9250 Sensor coming online")); Serial.println(""); // 2.7 back on
+  Wire.begin(MPU9250_SDA_PIN, MPU9250_SCL_PIN); // 2.7 back on
+  mySensor.setWire(&Wire); // 2.7 back on
+//#endif // 2.7 back on
+  Wire.beginTransmission(0x68); // 2.7 is the MPU-9250 there? (one try, so at most one i2c error line)
+  sensor_found = (Wire.endTransmission() == 0); // 2.7
+  if (!sensor_found) { // 2.7
+    Serial.println("Motion sensor: nothing at 0x68 - sensor code switched off, dragon uses the speed slider"); // 2.7
+    dragon_gyro_dead = true; // 2.7
+  } // 2.7
+  else { // 2.7 only when the sensor answered
+
+  mySensor.beginAccel(); // 2.7 back on
+  mySensor.beginGyro(); // 2.7 back on
+  mySensor.beginMag(); // 2.7 back on
+  dragon_use_gyro = osHoop_preferences.getBool("dragon_gyro", true); // 2.7 saved switch: gyro (default) or speed slider
+  Serial.println(dragon_use_gyro ? "Dragon: spin from the gyro (switch: jg / js)" : "Dragon: spin from the speed slider (switch: jg / js)"); // 2.7
+  gyro_zero(); // 2.7 the gyro's still reading, for the dragon (keep it still while it powers on)
+  dragon_gyro_good_ms = millis(); // 2.7
+#ifdef SENSOR_DIAG // 2.7
+  sensor_diag(); // 2.7 is it there and giving sensible readings?
+#endif // 2.7
+  } // 2.7 end of "only when the sensor answered"
+} // 2.7 back on
+else // 2.7 back on
+{ // 2.7 back on
+  Serial.println(F("Adafruit 9 DOF Pitch/Roll/Heading Sensor coming online")); Serial.println(""); // 2.7 back on
+
+  /* Initialise the sensors */ // 2.7 back on
+  initSensors(); // 2.7 back on
+
+  three_spoke_test(); // 2.7 back on
+
+} // 2.7 back on
   delay(50);
 
   //show_leds();
@@ -7273,6 +7522,10 @@ void setup()
 
 void loop()
 {
+#ifdef SENSOR_DIAG // 2.7
+  gyro_ble_tick(); // 2.7 gyro readings over Bluetooth
+#endif // 2.7
+dragon_gyro_tick(); // 2.7 spin rate from the gyro for the dragon
 
 
 
@@ -7300,7 +7553,7 @@ void loop()
  
   do_ble();
 
-  //if (prop_type=="f" || prop_type=="d")do_accel(); // 2.7 motion sensor reads off for now (no sensor fitted)
+  if (prop_type=="f" || prop_type=="d")do_accel(); // 2.7 motion sensor reads back on (2 Dec)
    
   run_command();
 

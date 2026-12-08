@@ -29,6 +29,7 @@
 #include <stddef.h>
 #include <stdio.h>
 #include <stdarg.h> // 2.7
+#include <errno.h> // 2.7
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/event_groups.h"
@@ -163,6 +164,7 @@ static uint8_t s_buf[4096];
 #define LED_BRIGHT   1      // APA102 global brightness 0-31 (half of the old 2, to save power) // 2.7
 #define LED_SHOW     10     // only this many LEDs, first strip only, are ever lit // 2.7
 #define LED_DIAG     1      // 1 = print on the serial monitor how many LEDs are lit and why, 0 = off // 2.7
+#define LED_USE      0      // 0 = never touch the LED pins (testing flash faults on the new 16MB board), 1 = use the LEDs // 2.7
 
 static int  s_led_n = 0;
 static int  s_led_strips = 0;
@@ -210,6 +212,7 @@ static void led_diag(int lit, uint8_t r, uint8_t g, uint8_t b, const char *fmt, 
     va_start(ap, fmt); // 2.7
     vsnprintf(what, sizeof(what), fmt, ap); // 2.7
     va_end(ap); // 2.7
+    if (!s_led_strips) { ESP_LOGI(TAG, "LEDs: not used - %s", what); return; } // 2.7
     ESP_LOGI(TAG, "LEDs: %d lit on strip 1 (r%u g%u b%u, brightness %d/31), other %d off - %s", // 2.7
              n, (unsigned)r, (unsigned)g, (unsigned)b, LED_BRIGHT, s_led_n * s_led_strips - n, what); // 2.7
 #else // 2.7
@@ -221,6 +224,10 @@ static void led_off(void) { if (s_led_strips) led_bar(0, 0, 0, 0); }
 
 static void led_init(void)
 {
+#if !LED_USE // 2.7
+    ESP_LOGI(TAG, "LEDs: not used (LED_USE is 0) - the LED pins are left alone"); // 2.7
+    return; // 2.7
+#endif // 2.7
     int32_t n = 288;          // same default as the main firmware
     char type[8] = "h";
     nvs_handle_t h;
@@ -573,6 +580,79 @@ static bool preflight(void)
     return true;
 }
 
+// ---- Download diagnostics (serial monitor) --------------------------------- // 2.7
+// A CRC of every 4K block is kept as it arrives. Afterwards the flash is read // 2.7
+// back and compared, which shows whether the data arrived bad (server or // 2.7
+// network) or the flash copy is bad (write or read problem). // 2.7
+#define FW_DIAG 1   // 1 = check the download against the flash and print the result, 0 = off // 2.7
+#if FW_DIAG // 2.7
+#define DIAG_BLK 4096 // 2.7
+static uint32_t s_blk_crc[FW_SLOT / DIAG_BLK];   // CRC of each 4K block as it arrived // 2.7
+static uint32_t s_diag_pos, s_diag_crc;           // bytes counted, CRC of the whole file // 2.7
+#endif // 2.7
+
+static void diag_start(void) // 2.7
+{ // 2.7
+#if FW_DIAG // 2.7
+    s_diag_pos = 0; // 2.7
+    s_diag_crc = 0; // 2.7
+    memset(s_blk_crc, 0, sizeof(s_blk_crc)); // 2.7
+#endif // 2.7
+} // 2.7
+
+static void diag_add(const uint8_t *p, int n) // 2.7
+{ // 2.7
+#if FW_DIAG // 2.7
+    s_diag_crc = esp_rom_crc32_le(s_diag_crc, p, n); // 2.7
+    while (n > 0) { // 2.7
+        uint32_t b = s_diag_pos / DIAG_BLK, in = s_diag_pos % DIAG_BLK; // 2.7
+        int k = (n < (int)(DIAG_BLK - in)) ? n : (int)(DIAG_BLK - in); // 2.7
+        if (b < sizeof(s_blk_crc) / sizeof(s_blk_crc[0])) // 2.7
+            s_blk_crc[b] = esp_rom_crc32_le(in ? s_blk_crc[b] : 0, p, k); // 2.7
+        s_diag_pos += k; p += k; n -= k; // 2.7
+    } // 2.7
+#else // 2.7
+    (void)p; (void)n; // 2.7
+#endif // 2.7
+} // 2.7
+
+// Read back what was written to flash and compare it with what arrived. // 2.7
+static void diag_check(uint32_t addr, bool verified) // 2.7
+{ // 2.7
+#if FW_DIAG // 2.7
+    ESP_LOGI(TAG, "Diag: received %lu bytes, CRC32 0x%08lx (compare with the file on the PC)", // 2.7
+             (unsigned long)s_diag_pos, (unsigned long)s_diag_crc); // 2.7
+    uint32_t blocks = (s_diag_pos + DIAG_BLK - 1) / DIAG_BLK, bad = 0, read_err = 0; // 2.7
+    for (uint32_t b = 0; b < blocks; b++) { // 2.7
+        uint32_t off = b * DIAG_BLK; // 2.7
+        uint32_t n = (s_diag_pos - off < DIAG_BLK) ? s_diag_pos - off : DIAG_BLK; // 2.7
+        if (esp_flash_read(NULL, s_buf, addr + off, n) != ESP_OK) { read_err++; continue; } // 2.7
+        if (esp_rom_crc32_le(0, s_buf, n) != s_blk_crc[b]) { // 2.7
+            if (bad == 0) { // 2.7
+                ESP_LOGE(TAG, "Diag: first bad block at file offset 0x%06lx (flash 0x%06lx), its first 16 bytes on flash:", // 2.7
+                         (unsigned long)off, (unsigned long)(addr + off)); // 2.7
+                ESP_LOGE(TAG, "Diag:   %02x %02x %02x %02x %02x %02x %02x %02x  %02x %02x %02x %02x %02x %02x %02x %02x", // 2.7
+                         s_buf[0], s_buf[1], s_buf[2], s_buf[3], s_buf[4], s_buf[5], s_buf[6], s_buf[7], // 2.7
+                         s_buf[8], s_buf[9], s_buf[10], s_buf[11], s_buf[12], s_buf[13], s_buf[14], s_buf[15]); // 2.7
+            } // 2.7
+            bad++; // 2.7
+        } // 2.7
+    } // 2.7
+    if (read_err) ESP_LOGE(TAG, "Diag: %lu blocks could not be read back", (unsigned long)read_err); // 2.7
+    if (bad) ESP_LOGE(TAG, "Diag: %lu of %lu blocks on flash differ from what arrived - flash write or read problem", // 2.7
+                      (unsigned long)bad, (unsigned long)blocks); // 2.7
+    else ESP_LOGI(TAG, "Diag: all %lu blocks on flash match what arrived", (unsigned long)blocks); // 2.7
+    if (!verified) { // 2.7
+        if (bad == 0 && read_err == 0) // 2.7
+            ESP_LOGE(TAG, "Diag: flash matches the download, so the file that arrived is itself bad (server file?)"); // 2.7
+        bool again = image_len_at(addr, FW_SLOT) != 0; // 2.7
+        ESP_LOGW(TAG, "Diag: second check of the image: %s", again ? "OK - the first check misread the flash" : "still fails"); // 2.7
+    } // 2.7
+#else // 2.7
+    (void)addr; (void)verified; // 2.7
+#endif // 2.7
+} // 2.7
+
 // Download the firmware into ota_0 and check it.
 static bool download_pp(void)
 {
@@ -590,18 +670,27 @@ static bool download_pp(void)
         pp_close(c);
         return false;
     }
+    diag_start(); // 2.7
+#if FW_DIAG // 2.7
+    wifi_ap_record_t ap; // 2.7
+    if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) ESP_LOGI(TAG, "Diag: Wi-Fi signal %d dBm, channel %d", ap.rssi, ap.primary); // 2.7
+    TickType_t t0 = xTaskGetTickCount(); // 2.7
+#endif // 2.7
 
     bool ok = true, first = true;
     int64_t total = 0;
     int last_pc = -1;
     while (true) {
         int n = read_full(c, s_buf, sizeof(s_buf));
+        if (n < (int)sizeof(s_buf) && len > 0 && total + n < len) // 2.7
+            ESP_LOGE(TAG, "Diag: connection stopped early at %ld bytes (errno %d)", (long)(total + n), errno); // 2.7
         if (n < 0) { ok = false; break; }
         if (n == 0) break;
         if (first) {
             first = false;
             if (!pp_header_ok(s_buf, n)) { ok = false; break; }
         }
+        diag_add(s_buf, n); // 2.7
         if (esp_ota_write(ota, s_buf, n) != ESP_OK) { ESP_LOGE(TAG, "Write failed"); ok = false; break; }
         total += n;
         if (len > 0 && s_led_strips) {
@@ -616,10 +705,16 @@ static bool download_pp(void)
         if (len > 0 && total >= len) break;
     }
     pp_close(c);
+#if FW_DIAG // 2.7
+    uint32_t ms = (uint32_t)((xTaskGetTickCount() - t0) * portTICK_PERIOD_MS); // 2.7
+    ESP_LOGI(TAG, "Diag: %ld bytes in %lu.%lu s (%lu KB/s)", (long)total, (unsigned long)(ms / 1000), // 2.7
+             (unsigned long)((ms % 1000) / 100), (unsigned long)(ms ? total * 1000 / ms / 1024 : 0)); // 2.7
+#endif // 2.7
 
     if (ok && len > 0 && total != len) { ESP_LOGE(TAG, "Download incomplete (%ld of %ld)", (long)total, (long)len); ok = false; }
     if (!ok) { esp_ota_abort(ota); return false; }
-    if (esp_ota_end(ota) != ESP_OK) { ESP_LOGE(TAG, "Firmware did not verify"); return false; }
+    if (esp_ota_end(ota) != ESP_OK) { ESP_LOGE(TAG, "Firmware did not verify"); diag_check(ota0->address, false); return false; } // 2.7
+    diag_check(ota0->address, true); // 2.7
     ESP_LOGI(TAG, "Firmware downloaded and verified (%ld bytes)", (long)total);
     return true;
 }

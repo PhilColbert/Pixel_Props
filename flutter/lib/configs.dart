@@ -12,6 +12,7 @@ import 'package:path_provider/path_provider.dart';
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:PixelProps/constants.dart' as Constants;
+import 'package:PixelProps/pattern_backup.dart';  // 2.7
 import 'package:path/path.dart' as p;
 import 'package:flutter/services.dart';
 import 'package:network_info_plus/network_info_plus.dart';
@@ -1478,21 +1479,30 @@ class aboutHoopState extends State<aboutHoop> {
             SecondaryButton(
               icon: Icons.layers_clear_outlined,
               label: 'Remove all patterns from prop',
-              onPressed: submitHP,
+              onPressed: () async {  // 2.7 offer a backup first
+                if (await offerBackupFirst(context,  // 2.7
+                    'This removes every pattern from the prop. Your patterns on this phone stay.')) submitHP();  // 2.7
+              },  // 2.7
             ),
             const SizedBox(height: 10),
             SecondaryButton(
               icon: Icons.restart_alt_rounded,
               label: 'Reset prop',
               danger: true,
-              onPressed: submitH,
+              onPressed: () async {  // 2.7 offer a backup first
+                if (await offerBackupFirst(context,  // 2.7
+                    'Resetting the prop removes every pattern from it. Your patterns on this phone stay.')) submitH();  // 2.7
+              },  // 2.7
             ),
             const SizedBox(height: 10),
             SecondaryButton(
               icon: Icons.delete_forever_outlined,
               label: 'Reset prop and app',
               danger: true,
-              onPressed: submit,
+              onPressed: () async {  // 2.7 offer a backup first: this deletes My Patterns too
+                if (await offerBackupFirst(context,  // 2.7
+                    'This also deletes My Patterns from this phone, for good.')) submit();  // 2.7
+              },  // 2.7
             ),
           ],
         ),

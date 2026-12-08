@@ -53,6 +53,13 @@ struct OLED_Colour
 #define DRAGON_MAX_FILE  30000  // largest uploaded image copied into memory    // 2.7
 #define DRAGON_ANIM_PIECE 512   // animation: bytes of the next frame read per redraw // 2.7
 #define DRAGON_ANIM_MS_DEFAULT 100 // animation: frame time if the file gives none // 2.7
+// 2.7 Spin rate from the gyro (MPU-9250). The board lies flat in the plane the spokes
+// 2.7 turn in (x along the spin, y along the spoke), so the spin is about the gyro's z.
+#define DRAGON_GYRO_AXIS 2       // 2.7 gyro axis the staff spins about: 0 x, 1 y, 2 z
+#define DRAGON_GYRO_SIGN 1.0f    // 2.7 change to -1.0f if the image smears (turns twice as fast) instead of standing still
+#define DRAGON_GYRO_MS 5         // 2.7 read the gyro every 5 ms (200 times a second)
+extern volatile float dragon_gyro_rps; // 2.7 spin rate from the gyro, turns/s, + or - by direction (set in main.cpp)
+extern volatile bool dragon_gyro_ok;   // 2.7 true while the gyro is giving readings; otherwise the speed slider is used
 #define DRAGON_FRAME_US  100    // pause between frames in place of pattern_delay // 2.7
 #define DRAGON_IMAGE_ROTATION 90.0f // degrees; the app turns images 90 deg anticlockwise on upload, this turns them back // 2.7
 #define DRAGON_DEBUG             // serial messages while testing; comment out to turn off // 2.7

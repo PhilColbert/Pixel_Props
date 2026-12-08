@@ -119,6 +119,19 @@ class ProgressDialog {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(s.message, style: _messageStyle),
+                        if (_type == ProgressDialogType.Download) ...[  // 2.7 a progress bar as well as the %
+                          const SizedBox(height: 10),  // 2.7
+                          ClipRRect(  // 2.7
+                            borderRadius: BorderRadius.circular(4),  // 2.7
+                            child: LinearProgressIndicator(  // 2.7
+                              value: s.maxProgress <= 0 ? 0 : (s.progress / s.maxProgress).clamp(0.0, 1.0),  // 2.7
+                              minHeight: 8,  // 2.7
+                              backgroundColor: AppColors.track,  // 2.7
+                              color: AppColors.orange,  // 2.7
+                            ),  // 2.7
+                          ),  // 2.7
+                          const SizedBox(height: 4),  // 2.7
+                        ],  // 2.7
                         if (_type == ProgressDialogType.Download)
                           Align(
                             alignment: Alignment.bottomRight,

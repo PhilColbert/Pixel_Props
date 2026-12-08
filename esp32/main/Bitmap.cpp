@@ -360,6 +360,8 @@ template<typename SourceType> void Bitmap::_displayRow(SourceType &source, uint8
 
 extern int pattern_delay;                                                        // 2.7 speed set by y, in main.cpp
 
+volatile float dragon_gyro_rps = 0;                                              // 2.7
+volatile bool dragon_gyro_ok = false;                                            // 2.7
 static float dragonRps()                                                         // 2.7
 {                                                                                // 2.7
   static const int speeds[21] = {                                                // 2.7 slowest .. fastest
@@ -573,8 +575,10 @@ void Bitmap::dragonDraw(const uint8_t *img)                                     
   float dt = (now - dragon_last_us) / 1000000.0f;                                // 2.7
   if (dragon_last_us == 0 || dt > 0.5f) dt = 0;                                  // 2.7 first frame or after a pause
   dragon_last_us = now;                                                          // 2.7
-  dragon_angle += dt * dragonRps() * 2.0f * PI;                                  // 2.7
+  float rps = dragon_gyro_ok ? dragon_gyro_rps : dragonRps();                    // 2.7 the real spin from the gyro, else the slider's guess
+  dragon_angle += dt * rps * 2.0f * PI;                                          // 2.7 was dragonRps()
   if (dragon_angle >= 2.0f * PI) dragon_angle = fmodf(dragon_angle, 2.0f * PI);  // 2.7
+  if (dragon_angle < 0) dragon_angle = 2.0f * PI + fmodf(dragon_angle, 2.0f * PI); // 2.7 spinning the other way
 
   if (img == nullptr) {                                                          // 2.7 image could not be loaded: spokes off
 #ifdef DRAGON_DEBUG                                                              // 2.7
@@ -608,8 +612,8 @@ void Bitmap::dragonDraw(const uint8_t *img)                                     
   uint32_t ms = millis();                                                        // 2.7
   if (ms - dragon_dbg_ms >= DRAGON_DEBUG_MS) {                                   // 2.7
     float secs = (ms - dragon_dbg_ms) / 1000.0f;                                 // 2.7
-    Serial.printf("Dragon: angle %5.1f deg, %.2f turns/s, %.0f frames/s, image %dx%d %d-bit, scale %.2f\n", // 2.7
-      dragon_angle * 180.0f / PI, dragonRps(), dragon_dbg_ms ? dragon_dbg_frames / secs : 0.0f, width, height, bpp, scale); // 2.7
+    Serial.printf("Dragon: angle %5.1f deg, %.2f turns/s (%s), %.0f frames/s, image %dx%d %d-bit, scale %.2f\n", // 2.7
+      dragon_angle * 180.0f / PI, rps, dragon_gyro_ok ? "gyro" : "slider", dragon_dbg_ms ? dragon_dbg_frames / secs : 0.0f, width, height, bpp, scale); // 2.7 was dragonRps()
     int mid = dragon_leds / 2, last = dragon_leds - 1;                           // 2.7
     for (int s = 0; s < DRAGON_SPOKES; s++) {                                    // 2.7 hub, middle and tip LED colours
       CRGB a = dragon_spoke[s][0], b = dragon_spoke[s][mid], c = dragon_spoke[s][last]; // 2.7

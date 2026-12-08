@@ -10,6 +10,7 @@ import 'package:PixelProps/player.dart';
 import 'package:PixelProps/image_editor.dart';
 import 'package:PixelProps/preview_cache.dart';
 import 'package:PixelProps/pattern_backup.dart';  // 2.7
+import 'package:PixelProps/diagnostics.dart';  // 2.7
 import 'package:flutter_spinkit/flutter_spinkit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
@@ -225,6 +226,7 @@ class _PagesState extends State<Pages> {
       print(new String.fromCharCodes(value));
       String vString = String.fromCharCodes(value);
       Constants.propMessages.add(vString);
+      if (isDiagnosticsLine(vString)) return; // 2.7 gyro readings and their replies: only the Diagnostics page uses them
       String vMa, vMi;
 
       if (vString.startsWith("@")) {
@@ -1031,6 +1033,42 @@ dbval='5';
       print("Copying prop patterns failed: $e"); // 2.7
     } // 2.7
   } // 2.7
+  // 2.7 Asks before deleting a pattern (the bin on a pattern row). In My
+  // 2.7 Patterns the phone copy is the only one, so it offers a backup first.
+  Future<void> _confirmDelete(File pattern) async { // 2.7
+    final String name = p.basenameWithoutExtension(pattern.path); // 2.7
+    final bool mine = currentPatternDirectory == Constants.MY_PATTERNS; // 2.7
+    final choice = await showDialog<String>( // 2.7
+      context: context, // 2.7
+      builder: (context) => AlertDialog( // 2.7
+        title: const Text('Delete pattern?'), // 2.7
+        content: Text(mine // 2.7
+            ? 'Delete "$name" from this phone and the prop? It can\'t be got back unless you have a backup.' // 2.7
+            : 'Delete "$name" from this phone and the prop?'), // 2.7
+        actions: [ // 2.7
+          TextButton( // 2.7
+              onPressed: () => Navigator.of(context).pop(), // 2.7
+              child: const Text('Cancel')), // 2.7
+          if (mine) // 2.7
+            TextButton( // 2.7
+                onPressed: () => Navigator.of(context).pop('backup'), // 2.7
+                child: const Text('Back up first')), // 2.7
+          TextButton( // 2.7
+              onPressed: () => Navigator.of(context).pop('delete'), // 2.7
+              child: const Text('Delete', // 2.7
+                  style: TextStyle(color: Color(0xFFFF6B6B)))), // 2.7
+        ], // 2.7
+      ), // 2.7
+    ); // 2.7
+    if (!mounted) return; // 2.7
+    if (choice == 'backup') { // 2.7
+      await backUpMyPatterns(context); // 2.7
+      if (mounted) _confirmDelete(pattern); // 2.7 then ask again
+      return; // 2.7
+    } // 2.7
+    if (choice == 'delete') delete_pattern(pattern); // 2.7
+  } // 2.7
+
   Future<bool> delete_pattern(File pattern) async {
     String filename = pattern.path;
     print("Deleting $filename");
@@ -1107,6 +1145,20 @@ dbval='5';
   Future<bool> upload_pattern_async(File pattern) async {
     return upload_pattern(pattern);
   }
+
+  // 2.7 Android: ask for fast Bluetooth timing (short gaps between packets)
+  // 2.7 while a pattern is sent, then back to balanced. iPhones ignore this.
+  Future<void> _uploadPriority(bool fast) async { // 2.7
+    final BluetoothDevice? dev = device; // 2.7
+    if (!Platform.isAndroid || dev == null) return; // 2.7
+    try { // 2.7
+      await dev.requestConnectionPriority( // 2.7
+          connectionPriorityRequest: // 2.7
+              fast ? ConnectionPriority.high : ConnectionPriority.balanced); // 2.7
+    } catch (e) { // 2.7
+      print("Connection priority request failed: $e"); // 2.7 upload still works, just slower
+    } // 2.7
+  } // 2.7
 
   Future<bool> upload_pattern(File pattern) async {
     Uint8List? dragonBytes; // 2.7 dragon: the pattern fitted to the dragon size
@@ -1420,7 +1472,10 @@ dbval='5';
 
       //  int divs=147;
 
+      await _uploadPriority(true); // 2.7 faster Bluetooth timing while the pattern is sent (Android)
+      try { // 2.7 (finally below puts the timing back, even if sending fails)
       int divs = Constants.ble_upload_packet_size;
+      int lastShown = -1; // 2.7 progress shown so far, in percent
 
       int segments = bytes.length ~/ divs;
       int remainder = bytes.length % divs;
@@ -1442,9 +1497,12 @@ dbval='5';
           send = [];
           fileplace = 1;
           send.add(bytes.elementAt(f));
+          final int pct = (((f / segments) / divs) * 100).round(); // 2.7
+          if (pct - lastShown >= 5) { // 2.7 redraw the progress every 5%, not after every piece
+          lastShown = pct; // 2.7
           pr.update(
-            progress: (((f / segments) / divs) * 100).round().toDouble(),
-            message: "Uploading Pattern \n" + p.basename(pattern.path),
+            progress: pct.toDouble(), // 2.7
+            message: "Uploading Pattern" + _uploadBatch + "\n" + p.basename(pattern.path), // 2.7 adds e.g. (2 of 5)
             progressWidget: Container(
                 padding: EdgeInsets.all(8.0),
                 child: CircularProgressIndicator()),
@@ -1458,6 +1516,7 @@ dbval='5';
                 fontSize: 13.0,
                 fontWeight: FontWeight.w600),
           );
+          } // 2.7
         } else {
           send.add(bytes.elementAt(f));
           //print ("Adding Byte $i at $fileplace");
@@ -1507,6 +1566,9 @@ dbval='5';
           },
         );
       });
+      } finally { // 2.7
+        await _uploadPriority(false); // 2.7 back to normal Bluetooth timing
+      } // 2.7
 
       pr.update(
         message: "Pattern Uploaded Successfully\n",
@@ -1643,6 +1705,8 @@ dbval='5';
     await load_sequence();
   }
 
+  String _uploadBatch = ""; // 2.7 e.g. " (2 of 5)" while several patterns are sent together
+
   Future load_all_patterns(List patterns_to_up) async {
     List files_list_downloaded = [];
     files_list_downloaded =
@@ -1671,7 +1735,9 @@ dbval='5';
           print(toUpload.path);
 
           await Future.delayed(Duration(milliseconds: 500));
+          _uploadBatch = patterns_to_up.length > 1 ? " (${pattern + 1} of ${patterns_to_up.length})" : ""; // 2.7
           await upload_pattern(toUpload);
+          _uploadBatch = ""; // 2.7
           uploaded = true;
 
           break;
@@ -1685,7 +1751,9 @@ dbval='5';
         if (own != null) {
           print("uploading " + own.path);
           await Future.delayed(Duration(milliseconds: 500));
+          _uploadBatch = patterns_to_up.length > 1 ? " (${pattern + 1} of ${patterns_to_up.length})" : ""; // 2.7
           await upload_pattern(own);
+          _uploadBatch = ""; // 2.7
         } else {
           notFound.add(patterns_to_up.elementAt(pattern).toString());
         }
@@ -1818,7 +1886,7 @@ dbval='5';
 
     pr.show();
 
-    await Future.delayed(Duration(milliseconds: Constants.s10delay));
+    await Future.delayed(Duration(milliseconds: 50)); // 2.7 was Constants.s10delay (500 ms): just lets the dialog appear
 
     String bytessize = bytes.length.toString();
 
@@ -1898,8 +1966,7 @@ dbval='5';
       return;
     });
 
-    await Future.delayed(Duration(milliseconds: Constants.s10delay));
-    await Future.delayed(Duration(milliseconds: 2000));
+    await Future.delayed(Duration(milliseconds: 100)); // 2.7 was 500 + 2000 ms; the prop is ready once it has confirmed the size
 
     int divs = Constants.ble_upload_packet_size;
 
@@ -2784,7 +2851,7 @@ dbval='5';
 
                               GestureDetector(
                                   onTap: () {
-                                    delete_pattern(patternlist[i]);
+                                    _confirmDelete(patternlist[i]); // 2.7 was: delete_pattern() straight away
                                   },
                                   child: Container(
                                     width: 40,
@@ -3136,7 +3203,7 @@ dbval='5';
 
                                 GestureDetector(
                                     onTap: () {
-                                      delete_pattern(patternlist[i]);
+                                      _confirmDelete(patternlist[i]); // 2.7 was: delete_pattern() straight away
                                     },
                                     child: Container(
                                       width: 40,
@@ -5066,6 +5133,23 @@ dbval='5';
                               );
                             }
                           })),
+                      Card(child: ListTile( // 2.7 Diagnostics: gyro readings and a terminal
+                          leading: const Icon(Icons.monitor_heart_outlined, color: AppColors.orange), // 2.7
+                          title: Text('Diagnostics'), // 2.7
+                          subtitle: Text('Motion sensor readings and a terminal'), // 2.7
+                          trailing: const Icon(Icons.arrow_forward_ios), // 2.7
+                          onTap: () { // 2.7
+                            if (!connect) { // 2.7
+                              Constants.pleaseconnect(context); // 2.7
+                            } else { // 2.7
+                              Navigator.push( // 2.7
+                                context, // 2.7
+                                MaterialPageRoute( // 2.7
+                                    builder: (context) => // 2.7
+                                        DiagnosticsPage(bleCharacteristic)), // 2.7
+                              ); // 2.7
+                            } // 2.7
+                          })), // 2.7
                       Card(child: ListTile(
                           leading: const Icon(Icons.info_outline_rounded, color: AppColors.orange), // 2.7
                           title: Text('About prop'),

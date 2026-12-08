@@ -106,6 +106,47 @@ Future<void> backUpMyPatterns(BuildContext context) async {
   }
 }
 
+/// How many patterns are in My Patterns.  // 2.7
+Future<int> myPatternCount() async {  // 2.7
+  final dir = await myPatternsDir();  // 2.7
+  int n = 0;  // 2.7
+  await for (final e in dir.list()) {  // 2.7
+    if (e is File && e.path.toLowerCase().endsWith('.bmp')) n++;  // 2.7
+  }  // 2.7
+  return n;  // 2.7
+}  // 2.7
+
+/// Before a reset or delete: offers to back up My Patterns first. [what]  // 2.7
+/// says what is about to happen. Returns true to carry on, false to stop.  // 2.7
+/// With no patterns in My Patterns it just returns true.  // 2.7
+Future<bool> offerBackupFirst(BuildContext context, String what) async {  // 2.7
+  final n = await myPatternCount();  // 2.7
+  if (n == 0 || !context.mounted) return true;  // 2.7
+  final choice = await showDialog<String>(  // 2.7
+    context: context,  // 2.7
+    builder: (context) => AlertDialog(  // 2.7
+      title: const Text('Back up your patterns first?'),  // 2.7
+      content: Text('$what\n\nYou have $n ${n == 1 ? 'pattern' : 'patterns'} in My Patterns. '  // 2.7
+          'A backup keeps them safe, and Restore puts them back.'),  // 2.7
+      actions: [  // 2.7
+        TextButton(  // 2.7
+            onPressed: () => Navigator.of(context).pop(),  // 2.7
+            child: const Text('Cancel')),  // 2.7
+        TextButton(  // 2.7
+            onPressed: () => Navigator.of(context).pop('skip'),  // 2.7
+            child: const Text('No, carry on')),  // 2.7
+        TextButton(  // 2.7
+            onPressed: () => Navigator.of(context).pop('backup'),  // 2.7
+            child: const Text('Back up',  // 2.7
+                style: TextStyle(color: AppColors.orange))),  // 2.7
+      ],  // 2.7
+    ),  // 2.7
+  );  // 2.7
+  if (choice == null) return false;  // 2.7
+  if (choice == 'backup' && context.mounted) await backUpMyPatterns(context);  // 2.7
+  return true; // then the usual "are you sure?" question still follows  // 2.7
+}  // 2.7
+
 /// Asks for a backup .zip (from Back up, or any zip of .bmp patterns), then
 /// copies its patterns into My Patterns. If some names are already there,
 /// asks whether to keep the ones on the phone or replace them.
