@@ -272,6 +272,8 @@ Star warp: dots streaming outward from the centre, like hyperspace.....
    outside of the cap engages a matching blob/recess inside the tube; the TPU hub flexes outward
    to let the blob pass, then snaps back to hold the cap. Not designed yet - sizes TBD.
 
+any picture on the staff, choose an effect such as pulse, colour cycle, flicker, glitch or neon start-up,shatter, melt and burn  - add as filter in app
+
 
 
 
