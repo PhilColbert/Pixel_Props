@@ -274,6 +274,8 @@ Star warp: dots streaming outward from the centre, like hyperspace.....
 
 any picture on the staff, choose an effect such as pulse, colour cycle, flicker, glitch or neon start-up,shatter, melt and burn  - add as filter in app
 
+need to remove all hardcoded patterns, replace by one programatticaly done pattern and one simple sequence, the updator should install the sample patterns amd seq at boot or the main app or something ?
+
 
 
 
