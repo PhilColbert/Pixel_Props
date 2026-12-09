@@ -190,11 +190,10 @@ Keep RAM in mind (about 34K spare), and every feature must keep Wi-Fi updates wo
 
 ## My stuff
 
-- Look into animating vids
-- video into gif
-- sharpening doesnt work at all
+
+
 - run another thread that if it deosnt get to a certain point by a certain time, it reflashes the updaterprop
-- Two pieces of pla printed lengthwise and then push together, space inside for lead, so can just undo tubes pull out and then change lead position? Make spacers perhaps ? To adjust where to go?
+
 - Look into latch circuit - order parts
 - create wiring diagram for all props and build instructions
 - add acceleromoter code into poi and hoop
@@ -261,6 +260,18 @@ ai to restructure code into readable sections
 spinning fire that changed colour with speed 
 
 animations that change colour with spinning speed or maybe throws 
+
+Effects that use the spin
+
+Counter-spin spiral: looks as if it is turning backwards against the staff.
+Hypno spiral: a two-colour spiral that seems to pull inwards.
+Portal / vortex: swirling purple and blue that seems to suck inward.
+Star warp: dots streaming outward from the centre, like hyperspace.....
+
+. Fallback if the thread (items 520-540) fails testing: snap-fit instead. A blob/bump on the
+   outside of the cap engages a matching blob/recess inside the tube; the TPU hub flexes outward
+   to let the blob pass, then snaps back to hold the cap. Not designed yet - sizes TBD.
+
 
 
 
