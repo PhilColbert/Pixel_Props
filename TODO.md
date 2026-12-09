@@ -252,7 +252,11 @@ Effects that use the spin
 Counter-spin spiral: looks as if it is turning backwards against the staff.
 Hypno spiral: a two-colour spiral that seems to pull inwards.
 Portal / vortex: swirling purple and blue that seems to suck inward.
-Star warp: dots streaming outward from the centre, like hyperspace.
+Star warp: dots streaming outward from the centre, like hyperspace.....
+
+. Fallback if the thread (items 520-540) fails testing: snap-fit instead. A blob/bump on the
+   outside of the cap engages a matching blob/recess inside the tube; the TPU hub flexes outward
+   to let the blob pass, then snaps back to hold the cap. Not designed yet - sizes TBD.
 
 
 
