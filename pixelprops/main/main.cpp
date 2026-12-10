@@ -177,7 +177,7 @@ char last_command;
 
 int versionMain = 2;
 int versionDot = 7; // 2.7 was 6
-int versionBuild = 9; // 2.7 build number, shown as 2.7.009 (three digits): add 1 every time the code is changed
+int versionBuild = 10; // 2.7 build number, shown as 2.7.010 (three digits): add 1 every time the code is changed
 
 #define clockPin 12   // GPIO-PIN
 
@@ -5225,6 +5225,7 @@ void update_web()
         wifiname.toCharArray(hoopSsid, wifiname.length()+1);
         wifipasswd.toCharArray(hoopPassword,wifipasswd.length()+1);
 
+  currentBitmap.ramFree();                                                          // 2.7 give the picture's RAM copy back before the update (2.7.010)
   release_pattern_buffer();
   update_log("Update: connecting to Wi-Fi \"%s\", password %s", hoopSsid, mask_password(hoopPassword).c_str()); // 2.7
   uint32_t wifi_start_ms = millis();                                                // 2.7
@@ -5771,6 +5772,7 @@ static void image_report()                                                      
   const char *warn[3] = { nullptr, nullptr, nullptr };                                  // 2.7
   if (!spokes && w < number_leds) warn[0] = "! narrow: repeats";                        // 2.7
   if (!spokes && w > number_leds) warn[0] = "! wide: end cut off";                      // 2.7
+  if (!spokes && currentBitmap.flash_play) warn[1] = "! flash: no RAM";                 // 2.7 2.7.010: played from flash, gaps possible
   // 2.7.009: "! len N: jumps" / "cut 256" removed - pictures of any length now play in full // 2.7
   for (int i = 0; i < 2; i++) if (warn[i]) Serial.println(String("Image: ") + warn[i]); // 2.7
 #ifdef SENSOR_DIAG                                                                      // 2.7

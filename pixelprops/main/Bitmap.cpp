@@ -1,5 +1,6 @@
 #include <stdint.h>
 #include <Bitmap.h>
+#include <esp_heap_caps.h> // 2.7 free-memory checks for the RAM copy of a picture
 
 // Read a little-endian short word from a stream
 template<typename T> inline uint16_t readShort(T &s)
@@ -62,7 +63,21 @@ public:
 
 #endif
 
+// 2.7 Reads a picture's pixel rows from its RAM copy. seek() takes the same file
+// 2.7 offsets as the file (data_offs + row * row_bytes), so _displayRow is unchanged.
+class _Ram_wrapper {                                                              // 2.7
+  const uint8_t *base;                                                            // 2.7 RAM copy, starts at file offset data_offs
+  uint32_t first;                                                                 // 2.7 = data_offs
+  const uint8_t *current;                                                         // 2.7
+public:                                                                           // 2.7
+  inline _Ram_wrapper(const uint8_t *b, uint32_t off) : base(b), first(off), current(b) { } // 2.7
+  inline uint8_t read() { return *current++; }                                    // 2.7
+  inline void read(void *buf, size_t len) { memcpy(buf, current, len); current += len; } // 2.7
+  inline bool seek(uint32_t pos) { current = base + (pos - first); return true; } // 2.7
+};                                                                                // 2.7
+
 BMP_Status Bitmap::load(File &source) {
+  ramFree(); // 2.7 a new picture: drop the last one's RAM copy
   return _load(source);
 }
 
@@ -200,6 +215,7 @@ void Bitmap::nextFree() {
 //  free(palette);
   loaded = false;
   dragonFree(); // 2.7
+  ramFree(); // 2.7
 }
 
 
@@ -223,7 +239,9 @@ void Bitmap::displayRow(File &source, uint32_t tick) { // 2.7 was uint8_t tick
   }                                                        // 2.7
   if (!loaded) {
     if (load(source) != BMP_OK) { return; };
+    ramFill(source); // 2.7 whole picture into RAM if there is room (2.7.010)
   }
+  if (ram_img) { _Ram_wrapper w(ram_img, data_offs); return _displayRow(w, tick); } // 2.7 from RAM: no flash read per column (flash refills every 4 KB left a gap)
  // Serial.println("Bitmap::displayRow File");
 //  _Progmem_wrapper wrapper(pgm_addr);
   //Serial.println("Bitmap::displayRow end_return");
@@ -631,4 +649,36 @@ void Bitmap::dragonDraw(const uint8_t *img)                                     
   }                                                                              // 2.7
   dragon_dbg_end_us = micros();                                                  // 2.7 after printing, so printing is not counted
 #endif                                                                           // 2.7
+}                                                                                // 2.7
+
+// 2.7.010: copy a picture file's pixel rows into RAM so playback reads no flash.        // 2.7
+// Reading from flash went through a 4 KB buffer: every 32 rows (of a 128-wide 8-bit       // 2.7
+// picture) the next 4 KB had to be fetched, which took longer than a column and left a     // 2.7
+// dark gap. No fixed size limit: uses what the heap can spare, keeping RAM_KEEP_FREE for  // 2.7
+// Bluetooth and Wi-Fi. No room: plays from flash as before (flash_play is set).           // 2.7
+#define RAM_KEEP_FREE 40960                                                       // 2.7
+void Bitmap::ramFree()                                                           // 2.7
+{                                                                                // 2.7
+  if (ram_img != nullptr) { free(ram_img); ram_img = nullptr; }                  // 2.7
+  in_ram = false; flash_play = false; ram_bytes = 0;                             // 2.7
+}                                                                                // 2.7
+
+void Bitmap::ramFill(File &source)                                               // 2.7
+{                                                                                // 2.7
+  ramFree();                                                                     // 2.7
+  uint32_t need = (uint32_t)height * row_bytes;                                  // 2.7 all pixel rows
+  size_t free_now = heap_caps_get_free_size(MALLOC_CAP_8BIT);                    // 2.7
+  size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);            // 2.7
+  if (need > 0 && need <= largest && need + RAM_KEEP_FREE <= free_now)           // 2.7 room for it, and still enough left
+    ram_img = (uint8_t *)malloc(need);                                           // 2.7
+  if (ram_img != nullptr)                                                        // 2.7
+  {                                                                              // 2.7
+    source.seek(data_offs);                                                      // 2.7
+    if (source.read(ram_img, need) == need) { in_ram = true; ram_bytes = need; } // 2.7
+    else { free(ram_img); ram_img = nullptr; }                                   // 2.7 short read: play from flash
+  }                                                                              // 2.7
+  flash_play = !in_ram;                                                          // 2.7
+  Serial.printf("Image: %s, %lu bytes of pixels (free %u, largest block %u)\n",  // 2.7
+                in_ram ? "playing from RAM" : "playing from flash (no room in RAM)", // 2.7
+                (unsigned long)need, (unsigned)free_now, (unsigned)largest);      // 2.7
 }                                                                                // 2.7

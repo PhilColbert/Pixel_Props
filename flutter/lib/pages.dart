@@ -232,8 +232,9 @@ class _PagesState extends State<Pages> {
       Constants.addPropLog(vString.replaceAll('\u0000', '').trimRight()); // every line, for the Diagnostics terminal
       Constants.propMessages.add(vString);
       { // 2.7 firmware build, from the reply to j?: "version 2.7.007"
-        final String vl = vString.replaceAll('\u0000', '').trim(); // 2.7
-        if (vl.startsWith("version ")) Constants.propFirmware = vl.substring(8).trim(); // 2.7
+        final m = RegExp(r'version\s+(\d+\.\d+\.\d+)') // 2.7 anywhere in the packet, extra text ignored
+            .firstMatch(vString.replaceAll('\u0000', ''));
+        if (m != null) Constants.propFirmware = m.group(1); // 2.7 e.g. "2.7.009"
       } // 2.7
       if (isDiagnosticsLine(vString)) return; // 2.7 gyro readings and their replies: only the Diagnostics page uses them
       if (vString.replaceAll('\u0000', '').trimLeft().startsWith("ft ")) return; // Image Lab replies: only the Image Lab page uses them
@@ -1181,7 +1182,8 @@ dbval='5';
   }
 
   String _samplesKey() => // 2.7 remembered per prop on this phone
-      "samples_offered_" + chipid.replaceAll('\u0000', '').trim();
+      "samples_offered_" +
+      chipid.replaceAll('\u0000', '').split(RegExp(r'[\r\n]')).first.trim(); // 2.7 first line only, so the key is the same every time
 
   // 2.7 First connection to a prop: offer the sample patterns and sequence.
   Future<void> _maybeOfferSamples() async {
@@ -1192,18 +1194,17 @@ dbval='5';
     final prefs = await SharedPreferences.getInstance();
     if (prefs.getBool(_samplesKey()) == true) return;
     if (!mounted) return;
+    await prefs.setBool(_samplesKey(), true); // 2.7 asked once per prop, whatever the answer
     final String? choice = await showDialog<String>(
       context: context,
       barrierDismissible: false,
       builder: (BuildContext c) => AlertDialog(
         title: const Text('Upload sample sequence and patterns?'),
         content: const Text(
-            'This prop has only one built-in pattern. Upload the 19 sample patterns and a sample sequence?'),
+            'This prop has only one built-in pattern. Upload the 19 sample patterns and a sample sequence?\n\n'
+            "You won't be asked again for this prop. You can do it later from Settings › Upload sample patterns."), // 2.7
         actions: [
-          TextButton(
-              onPressed: () => Navigator.of(c).pop('never'),
-              child: const Text('Never for this prop')),
-          TextButton(
+          TextButton( // 2.7 "Never for this prop" and "Not now" are one button now: it only asks once
               onPressed: () => Navigator.of(c).pop('later'),
               child: const Text('Not now')),
           FilledButton(
@@ -1212,11 +1213,8 @@ dbval='5';
         ],
       ),
     );
-    if (choice == 'never') await prefs.setBool(_samplesKey(), true);
     if (choice == 'upload' && mounted) {
-      if (await _uploadSamples(withSequence: true)) {
-        await prefs.setBool(_samplesKey(), true);
-      }
+      await _uploadSamples(withSequence: true); // 2.7 already remembered above
     }
   }
 

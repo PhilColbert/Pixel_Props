@@ -93,6 +93,10 @@ public:
   uint16_t getHeight() { return height; };
   uint16_t getDepth() { return bpp; };
   bool just_loaded = false;     // 2.7 set when a picture has just been read; main.cpp reports its size once and clears it
+  void ramFree();               // 2.7 drop the RAM copy of the picture (2.7.010); also before a Wi-Fi update
+  bool in_ram = false;          // 2.7 true while a picture file plays from its RAM copy
+  bool flash_play = false;      // 2.7 true when a picture file had to play from flash (no room in RAM)
+  uint32_t ram_bytes = 0;       // 2.7 size of the RAM copy
 
 
 protected:
@@ -115,6 +119,8 @@ protected:
   CRGB *dragon_spoke[DRAGON_SPOKES] = {nullptr};  // 2.7 LED buffer for each spoke
   int dragon_leds = 0;                            // 2.7 LEDs on each spoke
   uint8_t *dragon_img = nullptr;                  // 2.7 RAM copy of an uploaded image
+  uint8_t *ram_img = nullptr;                     // 2.7 RAM copy of a picture file's pixel rows (2.7.010): no flash reads while it plays
+  void ramFill(File &source);                     // 2.7
   float dragon_angle = 0;                         // 2.7 current spoke 1 angle, radians
   uint32_t dragon_last_us = 0;                    // 2.7 time of the last frame
   uint32_t dragon_dbg_ms = 0;                     // 2.7 last debug message time
