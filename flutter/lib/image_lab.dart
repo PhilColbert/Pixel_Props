@@ -113,7 +113,7 @@ class _ImageLabCardState extends State<ImageLabCard> {
         ? 'Not available on the Pixel Dragon or fans'
         : oldFirmware
             ? 'Needs firmware 2.7.004 or later'
-            : 'Fine-tune how images look on your prop: sharpness, colour, gamma and brightness, live while it spins.';
+            : 'Fine tune your image';
     return Card(
         child: ListTile(
       enabled: enabled,

@@ -177,7 +177,7 @@ char last_command;
 
 int versionMain = 2;
 int versionDot = 7; // 2.7 was 6
-int versionBuild = 4; // 2.7 build number, shown as 2.7.004 (three digits): add 1 every time the code is changed
+int versionBuild = 5; // 2.7 build number, shown as 2.7.005 (three digits): add 1 every time the code is changed
 
 #define clockPin 12   // GPIO-PIN
 
@@ -1157,7 +1157,7 @@ static void lab_after_draw()                                                    
       if (!lab_tmp) lab_tmp = (CRGB *)malloc(n * sizeof(CRGB));                         // 2.7
       if (lab_tmp)                                                                      // 2.7
       {                                                                                 // 2.7
-        memcpy(lab_tmp, leds, w * sizeof(CRGB));                                        // 2.7
+        for (int j = 0; j < w; j++) lab_tmp[j] = leds[j];                               // 2.7 copy the row (memcpy is ambiguous with FastLED's own)
         for (int j = 0; j < n; j++) leds[j] = lab_tmp[(uint32_t)j * w / n];             // 2.7
       }                                                                                 // 2.7
     }                                                                                   // 2.7
