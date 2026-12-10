@@ -1,5 +1,40 @@
 byfree# Pixel Props: to-do list
 
+
+
+PROJECT: Pixel Props POV firmware (ESP32, ESP-IDF 6.1.1 + Arduino core 4.x, FastLED) Repo: C:\esp\pixelprops-repo (GitHub PhilColbert/Pixel_Props, public; "Claude outputs/" is gitignored) pixelprops\ = firmware, flutter\ = app (separate app chat), updateoldprop\ = Wi-Fi updater MY RULES: only change what I ask; ask before changing behaviour/settings/libraries/partitions; Wi-Fi (OTA) updating must keep working; every changed line ends with // 2.7; +1 versionBuild per firmware change; after edits list every file/change and what is untested. Only one chat edits main.cpp at a time; re-read it before editing.
+
+FIRMWARE NOW: 2.7.009 (built 10 Dec: 1,754,576 bytes, ~78.5 KB free in 1792K app slot; committed
+
+pushed as 01b299a; NOT yet flashed/tested on a prop)
+2.7.007: built-ins reduced to !00fabricbl + no-pattern logo (images.h, BUILTIN_PICTURES=1, PATTERN_FILE_NO=1). Old "!NNname" (01-19) plays file "/name", else the logo. New start sequence = fabricbl only (only when a prop has no sequence). Saved ~71 KB.
+2.7.008: dragon's 3 spokes sent in parallel (DragonSpokeLeds group 0..2, SPOKE_GROUP 3); ~2.2x faster send. Poi (single strip) unchanged. PC-tested bit-for-bit vs old driver.
+2.7.009: tick is uint32_t (main.cpp + Bitmap.h/.cpp displayRow); any picture length plays in full; pwr scan covers whole picture; "! len N: jumps/cut 256" warning removed. CHECK AFTER FLASHING: version 2.7.009; fresh prop shows fabricbl; old !05 entry -> logo then picture after upload; dragon 3 spokes all modes + DRAGON_DEBUG frames/s ~doubles; t04len100 no jump; poi OK; Wi-Fi update OK.
+
+APP CHAT HAS BEEN / NEEDS TO BE TOLD (Claude outputs\APP CHAT - firmware 2.7.007 samples.md, sample_sequence.json): first-connection prompt to upload 19 sample pictures (assets, names without .bmp) + sample sequence; manual button; only !00 built in from 2.7.007; editor grid lines washed out (_GridPainter, use black / hide zoomed out); keep exact pixels for 128-wide imports; FIND THE "over 30 KB" IMPORT CHECK and use Constants.propUploadLimit ({-u} = free storage - 8 KB). Firmware already streams >30 KB uploads to flash.
+
+FINDINGS:
+
+Photos look bad mainly from no gamma (lab gam=0). Try *ft gam=22, blk=8 on 2.7.006+.
+App speed 100% = pattern_delay 250 us -> ~0.7 ms/column (~11 repeats/turn at 1 turn/s); mid speeds (~55%) only ~2 repeats/turn (why t22mandala looked smeared).
+Bit-bang ~160 ns/bit -> ~0.7 ms per 128-LED column; at 1 turn/s pixels ~square at tip.
+Storage after reflash: ~1,600 KB on 4 MB props; 16 MB props plenty.
+Existing bug, not fixed: Bitmap.cpp 4-bit path writes px twice (px2 unused).
+Test images in Claude outputs\poi128 tests: t16bloom, t17-19 neon, t20sunmoon, t21hexstar, t22mandala (+v2, v3; 12-fold polar, needs speed 100%), t23feather4/8 (polar 4/8-fold, *ft col=700, 1 turn/s, hand gap assumed 15 cm; feather4 is 47 KB -> needs app limit fix).
+
+NEXT SESSION 1: "ORBIT MODE" (full single picture swept like the dragon) on type '1'
+
+Option B chosen: prop loads a SQUARE picture (128x128 now, 200x200 later) into RAM; per column, angle from fixed speed (later gyro); LED i at radius (hand gap + i*3.1 mm); pick pixel (reuse dragonDraw maths, 1 spoke). Settings *ft rps, *ft gap (default 15 cm, ask real value). Trigger: filename prefix "o_" (quickest). Build 2.7.010.
+Alternative A (no firmware): pre-convert full picture to polar strip, 1 turn = N columns; sweet spot ~1,000 columns (*ft col=1000) = ~129 KB; needs app limit fix. RLE8 could shrink mostly-black designs ~3x (firmware decode, later).
+Gyro will be added to the poi later: swap fixed speed for measured angle (dragon already has dragon_gyro_rps / angle tracking).
+
+NEXT SESSION 2: SPI + DMA LED driver for type '1' (use a git worktree, branch dma-spi-driver)
+
+APA102-2020 datasheet max 15 MHz; ESP32 GPIO-matrix SPI out up to 40 MHz (80/n steps). Expect 10 MHz ~0.42 ms, 13.3 MHz ~0.32 ms, 20 MHz ~0.21 ms per 128-LED column.
+New driver alongside, off by default, switch via setting; report in LED speed line.
+First get baseline "LED speed: N columns/s, show() N us" from a prop.
+Flash room now ~78.5 KB. Further savings if needed: HOOP_DEBUG off (~10-30 KB), Wi-Fi Enterprise off (~15-30 KB), ESP_ERR_TO_NAME_LOOKUP off (~5-10 KB), NimBLE (~100-150 KB, risky).
+
 Last updated: 1 December 2026. Tick a box by changing `[ ]` to `[x]`.
 
 ## 1. Housekeeping
