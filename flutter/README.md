@@ -1,5 +1,7 @@
 # Pixel Props
 
+The phone app for [Pixel Props](https://pixelprops.co.uk/) LED flow props. What it does: [Pixel Props app](https://pixelprops.co.uk/app.html).
+
 A new Flutter project.
 
 ## Getting Started

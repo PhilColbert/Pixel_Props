@@ -203,7 +203,7 @@ void Bitmap::nextFree() {
 }
 
 
-void Bitmap::displayRow(File &source, uint8_t tick) {
+void Bitmap::displayRow(File &source, uint32_t tick) { // 2.7 was uint8_t tick
  // Serial.println("Bitmap::displayRow:File");
   if (dragon) {                                            // 2.7
     if (!loaded) {                                         // 2.7
@@ -230,7 +230,7 @@ void Bitmap::displayRow(File &source, uint8_t tick) {
   return _displayRow(source, tick);
 }
 
-void Bitmap::displayRow(const uint8_t *pgm_addr, uint8_t tick) {
+void Bitmap::displayRow(const uint8_t *pgm_addr, uint32_t tick) { // 2.7 was uint8_t tick
  // Serial.println("Bitmap::displayRow");
   if (dragon) {                                            // 2.7
     if (!loaded) {                                         // 2.7
@@ -256,7 +256,7 @@ void Bitmap::displayRow(const uint8_t *pgm_addr, uint8_t tick) {
   return _displayRow(wrapper, tick);
 }
 
-template<typename SourceType> void Bitmap::_displayRow(SourceType &source, uint8_t tick)
+template<typename SourceType> void Bitmap::_displayRow(SourceType &source, uint32_t tick) // 2.7 was uint8_t tick: row = tick % height now right for any length
 {
   SourceType &f = source;
   CRGB* pixels = FastLED.leds();

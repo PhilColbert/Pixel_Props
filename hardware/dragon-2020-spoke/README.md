@@ -2,6 +2,8 @@
 
 One spoke of the Pixel Dragon: **72 × APA102-2020 LEDs at 2.5 mm spacing** (about 400 LEDs/m) on a single-sided aluminium board, **188.5 × 8.0 mm**.
 
+More Pixel Props hardware: [pixelprops.co.uk/hardware](https://pixelprops.co.uk/hardware.html).
+
 ## The board
 
 - **LED:** Led-Color **APA102-2020 SuperLED** (LCSC **C22439302**). The footprint is the LCSC/EasyEDA one, checked against the maker's datasheet drawing. Inputs (data in, clock in, GND) are on the hub side of each LED and outputs (data out, clock out, 5 V) are on the tip side.

@@ -39,6 +39,29 @@ const String DEFAULT_PROP_NAME = "my Prop";
 /// Biggest pattern upload the prop accepts, in bytes, from its prop-info  // 2.7
 /// reply ({-u<max bytes>). null until the prop sends it (then 30,000 is used).  // 2.7
 int? propUploadLimit;  // 2.7
+
+/// 2.7 True when the prop's firmware build (from j?, see propFirmware) is at
+/// least a.b.c. false when the build isn't known.
+bool propFirmwareAtLeast(int a, int b, int c) {
+  final String? v = propFirmware;
+  if (v == null) return false;
+  final p = v.split('.').map((x) => int.tryParse(x.trim()) ?? 0).toList();
+  while (p.length < 3) p.add(0);
+  if (p[0] != a) return p[0] > a;
+  if (p[1] != b) return p[1] > b;
+  return p[2] >= c;
+}
+
+/// 2.7 Biggest single pattern upload, in bytes. Firmware 2.7.009+ streams
+/// uploads over 30 KB to flash, so about 200 KB (or more if the prop's {-u
+/// says so). Older firmware: its {-u reply, or 30,000.
+int uploadLimitBytes() {
+  if (propFirmwareAtLeast(2, 7, 9)) {
+    final int u = propUploadLimit ?? 0;
+    return u > 200000 ? u : 200000;
+  }
+  return propUploadLimit ?? 30000;
+}
 /// LED count picked under "Use without a prop". null when a prop is connected
 /// (its own count, saved as number_leds, is used then).
 int? offlineLeds;
@@ -67,7 +90,7 @@ const String LIST_DIRS=PATTERN_DIRECTORY+"/count_hd_directories.php";
 const String HOOP_SPEED="100%";
 const String POI36_SPEED="65%";
 const String POI72_SPEED="80%";
-const String POI128_SPEED="85%";
+const String POI128_SPEED="100%"; // 2.7 was 85%: full speed, ready for the accelerometer
 const String SWORD_SPEED="85%";
 
 
@@ -95,6 +118,7 @@ const int FILE_SYSTEM=1144811; // 2.7 now only used if the prop does not send it
 int propFileSystem = 0; // 2.7
 /// 2.7 Number of patterns stored on the prop, from its {-f message (-1 = not heard yet).
 int propPatternCount = -1; // 2.7
+String? propFirmware; // 2.7 build from the prop's reply to j?, e.g. "2.7.007"; null = not known (cleared on {-n)
 /// 2.7 Most patterns a prop keeps (MAX_PATTERNS in the firmware).
 const int MAX_PROP_PATTERNS = 120; // 2.7
 
@@ -111,35 +135,37 @@ const int powerupdate=5;
 const int sequenceupdate=100;
 //const String SAMPLE_SEQUENCE_JSON='''[["afkrc","Rainbows/afkrc.bmp","2","5"],["firey","Psychedelics/firey.bmp","3","2"]]''';
 
+// 2.7 firmware 2.7.007: only !00fabricbl is built in. The other 19 sample pictures are
+// uploaded as files (pages.dart _uploadSamples), so the sample uses their plain names.
 const String SAMPLE_SEQUENCE_JSON='''
 [
-["!Rainbow","Specials/Rainbow.bmp","3","5","100%"],  
+["!Rainbow","Specials/Rainbow.bmp","3","5","100%"],
 ["!00fabricbl","Fabrics/fabricbl.bmp","10","5","100%"],
 ["!Fade Out","Specials/Fade Out.bmp","10","5","100%"],
-["!01spiral","Fabrics/spiral.bmp","10","5","100%"],
+["spiral","Fabrics/spiral.bmp","10","5","100%"],
 ["!Flash RGB","Specials/Flash RGB.bmp","10","5","100%"],
-["!02mooncake","Fabrics/mooncake.bmp","10","5","100%"],
-["!03SM_sine","Motion/SM_sine.bmp","10","5","100%"],
-["!04a62","Fabrics/a62.bmp","10","5","100%"],
-["!05burst_blue_sun","Psychedelics/burst_blue_sun.bmp","10","5","100%"],
+["mooncake","Fabrics/mooncake.bmp","10","5","100%"],
+["SM_sine","Motion/SM_sine.bmp","10","5","100%"],
+["a62","Fabrics/a62.bmp","10","5","100%"],
+["burst_blue_sun","Psychedelics/burst_blue_sun.bmp","10","5","100%"],
 ["!Fade In","Specials/Fade In.bmp","10","5","100%"],
-["!06flake1","Pictures/flake1.bmp","10","5","100%"],
-["!07sacred_honeycomb_teal","Textures/sacred_honeycomb_teal.bmp","10","5","100%"],
-["!08zbears2","Pictures/zbears2.bmp","10","4","100%"],
-["!09chaser_sparkle","Chasers/chaser_sparkle.bmp","10","5","100%"],
+["flake1","Pictures/flake1.bmp","10","5","100%"],
+["sacred_honeycomb_teal","Textures/sacred_honeycomb_teal.bmp","10","5","100%"],
+["zbears2","Pictures/zbears2.bmp","10","4","100%"],
+["chaser_sparkle","Chasers/chaser_sparkle.bmp","10","5","100%"],
 ["!R Rotate","Specials/R Rotate.bmp","10","5","100%"],
-["!10science_rbw_waveform","Strobes/science_rbw_waveform.bmp","10","5","100%"],
-["!11greek_rainbow_01","Rainbows/greek_rainbow_01.bmp","10","5","100%"],
+["science_rbw_waveform","Strobes/science_rbw_waveform.bmp","10","5","100%"],
+["greek_rainbow_01","Rainbows/greek_rainbow_01.bmp","10","5","100%"],
 ["!Random","Specials/Random.bmp","10","5","100%"],
-["!12element_flames_blue_2","Strobes/element_flames_blue_2.bmp","10","5","100%"],
-["!13flower_of_life_rainbow_1","Rainbows/flower_of_life_rainbow_1.bmp","10","5","100%"],
-["!14arrow_blue_green","Rainbows/arrow_blue_green.bmp","10","5","100%"],
-["!15burst_flower_rbw","Pictures/burst_flower_rbw.bmp","10","5","100%"],
-["!16cretan_meander_rbw","Rainbows/cretan_meander_rbw.bmp","10","5","100%"],
+["element_flames_blue_2","Strobes/element_flames_blue_2.bmp","10","5","100%"],
+["flower_of_life_rainbow_1","Rainbows/flower_of_life_rainbow_1.bmp","10","5","100%"],
+["arrow_blue_green","Rainbows/arrow_blue_green.bmp","10","5","100%"],
+["burst_flower_rbw","Pictures/burst_flower_rbw.bmp","10","5","100%"],
+["cretan_meander_rbw","Rainbows/cretan_meander_rbw.bmp","10","5","100%"],
 ["!Sparkles","Specials/Sparkles.bmp","10","5","100%"],
-["!17element_lightning_sunset","Strobes/element_lightning_sunset.bmp","10","5","100%"],
-["!18snowfall","Motion/snowfall.bmp","10","5","100%"],
-["!19stars_grad_sunset_sparkle","Pictures/stars_grad_sunset_sparkle.bmp","10","5","100%"],
+["element_lightning_sunset","Strobes/element_lightning_sunset.bmp","10","5","100%"],
+["snowfall","Motion/snowfall.bmp","10","5","100%"],
+["stars_grad_sunset_sparkle","Pictures/stars_grad_sunset_sparkle.bmp","10","5","100%"],
 ["!No Light","Specials/No Light.bmp","2","5","100%"]
 ]
 ''';

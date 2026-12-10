@@ -177,7 +177,7 @@ char last_command;
 
 int versionMain = 2;
 int versionDot = 7; // 2.7 was 6
-int versionBuild = 5; // 2.7 build number, shown as 2.7.005 (three digits): add 1 every time the code is changed
+int versionBuild = 9; // 2.7 build number, shown as 2.7.009 (three digits): add 1 every time the code is changed
 
 #define clockPin 12   // GPIO-PIN
 
@@ -228,7 +228,7 @@ String ble_connect_prop_name="";
 #define BRIGHTNESS4 45
 #define BRIGHTNESS5 255
 
-#define PATTERN_FILE_NO 20
+#define PATTERN_FILE_NO 1 // 2.7 was 20: the no-pattern logo is now images[1] (built-in pictures removed)
 
 String pattern_name="";
 String display_image="";
@@ -268,34 +268,10 @@ static void stream_upload_abort() // 2.7 close and delete the temporary file
   if (SPIFFS.exists(UPLOAD_TMP)) SPIFFS.remove(UPLOAD_TMP); // 2.7
   stream_upload = false; // 2.7
 } // 2.7
-unsigned char sequence_to_save[7000]="[[\"!Rainbow\",\"Specials/Rainbow.bmp\",\"3\",\"5\",\"100%\"],\
-[\"!00fabricbl\",\"Rainbows/fabricbl.bmp\",\"10\",\"5\",\"100%\"],\
-[\"!Fade Out\",\"Specials/Fade Out.bmp\",\"5\",\"5\",\"100%\"],\
-[\"!01spiral\",\"Fabrics/spiral.bmp\",\"10\",\"5\",\"100%\"],\
-[\"!Flash RGB\",\"Specials/Flash RGB.bmp\",\"10\",\"5\",\"100%\"],\
-[\"!02mooncake\",\"Rainbows/mooncake.bmp\",\"10\",\"5\",\"100%\"],\
-[\"!03SM_sine\",\"Psychedelics/SM_sine.bmp\",\"10\",\"5\",\"100%\"],\
-[\"!04a62\",\"Rainbows/a62.bmp\",\"10\", \"5\",\"100%\"],\
-[\"!05burst_blue_sun\",\"Psychedelics/burst_blue_sun.bmp\",\"10\",\"5\",\"100%\"],\
-[\"!Fade In\",\"Specials/Fade In.bmp\",\"5\",\"5\",\"100%\"],\
-[\"!06flake1\",\"Rainbows/flake1.bmp\",\"10\",\"5\",\"100%\"],\
-[\"!07sacred_honeycomb_teal\",\"Psychedelics/sacred_honeycomb_teal.bmp\",\"10\",\"5\",\"100%\"],\
-[\"!08zbears2\",\"Rainbows/zbears2.bmp\",\"10\",\"4\",\"100%\"],\
-[\"!09chaser_sparkle\",\"Psychedelics/chaser_sparkle.bmp\",\"10\",\"5\",\"100%\"],\
-[\"!Rainbow Rotate\",\"Specials/Rainbow Rotate.bmp\",\"10\",\"5\",\"100%\"],\
-[\"!10science_rbw_waveform\",\"Rainbows/science_rbw_waveform.bmp\",\"10\",\"5\",\"100%\"],\
-[\"!11greek_rainbow_01\",\"Psychedelics/greek_rainbow_01.bmp\",\"10\",\"5\",\"100%\"],\
-[\"!Random\",\"Specials/Random.bmp\",\"10\",\"5\",\"100%\"],\
-[\"!12element_flames_blue_2\",\"Rainbows/element_flames_blue_2.bmp\",\"10\",\"5\",\"100%\"],\
-[\"!13flower_of_life_rainbow_1\",\"Psychedelics/flower_of_life_rainbow_1.bmp\",\"10\",\"5\",\"100%\"],\
-[\"!14arrow_blue_green\",\"Rainbows/arrow_blue_green.bmp\",\"10\",\"5\",\"100%\"],\
-[\"!15burst_flower_rbw\",\"Psychedelics/burst_flower_rbw.bmp\",\"10\",\"5\",\"100%\"],\
-[\"!16cretan_meander_rbw\",\"Rainbows/cretan_meander_rbw.bmp\",\"10\",\"5\",\"100%\"],\
-[\"!Sparkles\",\"Specials/Sparkles.bmp\",\"10\",\"5\",\"100%\"],\
-[\"!17element_lightning_sunset\",\"Psychedelics/element_lightning_sunset.bmp\",\"10\",\"5\",\"100%\"],\
-[\"!18snowfall\",\"Rainbows/snowfall.bmp\",\"10\",\"5\",\"100%\"],\
-[\"!19stars_grad_sunset_sparkle\",\"Psychedelics/stars_grad_sunset_sparkle.bmp\",\"10\",\"5\",\"100%\"],\
-[\"!No Light\",\"Specials/No Light.bmp\",\"2\",\"5\",\"100%\"]]";
+// 2.7.007: the start sequence (written only when a prop has no sequence yet) just shows the // 2.7
+// built-in fabricbl. The app offers to upload the sample sequence and pictures on first connection. // 2.7
+// Was the 28-entry sample sequence using the removed built-in pictures !01-!19. // 2.7
+unsigned char sequence_to_save[7000]="[[\"!00fabricbl\",\"Rainbows/fabricbl.bmp\",\"10\",\"5\",\"100%\"]]"; // 2.7 buffer size unchanged (also used to receive sequences)
 
 
 #define max_incoming_time 30000
@@ -380,7 +356,7 @@ static void pattern_diag_all()                                                  
 int imageNumber = 0;
 #include "images.h"
 
-uint8_t tick = 0;
+uint32_t tick = 0; // 2.7 was uint8_t: wrapped at 256 columns, so longer pictures were cut and lengths not dividing 256 jumped. 32-bit wraps after ~35 days
 
 #define BLE_SCAN_TIME_SECONDS 2
 #define BLE_SCAN_NEXT_INTERVAL_MILLIS 20000
@@ -1026,6 +1002,8 @@ static void diag_say(const char *m)                                     // 2.7 o
 //   *ft save       keep the current values on this prop; used at every start-up     // 2.7
 //   *ft undo       go back to this prop's saved values                              // 2.7
 //   *ft reset      go back to the defaults for this prop type (not saved)          // 2.7
+// Power limit (pwr): the prop measures each picture's heaviest column while it plays // 2.7
+// and dims the whole picture evenly so that column stays under the limit.           // 2.7
 // Each prop keeps its own values. Only one-strip props (not dragon 'd' or fans 'f'). // 2.7
 // With every value at its neutral setting, playback is exactly as before.          // 2.7
 struct ImageLab {                                                                       // 2.7
@@ -1037,7 +1015,12 @@ struct ImageLab {                                                               
   uint8_t  sat;        // saturation %, 100 = unchanged                                 // 2.7
   uint8_t  blk;        // black level: colours darker than this are turned off          // 2.7
   uint8_t  dbl, b5, dith, eo, flip, fit; // switches, 0 / 1                             // 2.7
+  uint16_t pwr;        // power limit in mA for the whole strip, 0 = off (added last: older saved values still load) // 2.7
 };                                                                                      // 2.7
+#define LAB_MA_R 16    // estimated mA per LED at full red / green / blue, and when off   // 2.7
+#define LAB_MA_G 11    // (FastLED's usual figures; only an estimate for APA102-2020,    // 2.7
+#define LAB_MA_B 15    //  so treat the pwr slider as relative and set it by eye)        // 2.7
+#define LAB_MA_IDLE 1                                                                   // 2.7
 #define LAB_MAGIC 0xA7                                                                  // 2.7
 ImageLab lab;                                                                           // 2.7 the live values
 bool lab_saved = false;        // true: the values came from this prop's saved baseline   // 2.7
@@ -1047,24 +1030,29 @@ static uint8_t lab_gamma[256];                                                  
 static uint32_t lab_next_us = 0, lab_start_us = 0, lab_last_show_us = 0;                // 2.7
 static uint8_t lab_rep = 0;                                                             // 2.7 columns doubled: 0 / 1
 static CRGB *lab_tmp = nullptr;                                                         // 2.7 stretch: copy of one image row
+static uint32_t lab_pwr_max = 0;   // heaviest column of this picture so far, mA of colour at full brightness // 2.7
+static uint16_t lab_pwr_cols = 0;  // columns measured since the picture started        // 2.7
+static bool lab_pwr_told = false;  // result sent to diagnostics for this picture          // 2.7
                                                                                         // 2.7
 static void lab_type_defaults(ImageLab &L)                                              // 2.7 defaults for this prop type
 {                                                                                       // 2.7
   L.magic = LAB_MAGIC; L.col = 0; L.on = 100; L.gam = 0;                                // 2.7 every type: as before, for now
   L.r = 255; L.g = 255; L.b = 255; L.sat = 100; L.blk = 0;                              // 2.7
   L.dbl = 0; L.b5 = 0; L.dith = 1; L.eo = 0; L.flip = 0; L.fit = 0;                     // 2.7
+  L.pwr = 0;                                                                            // 2.7 off
   // tuned defaults per prop type go here later, e.g. if (prop_type == "1") { ... }     // 2.7
 }                                                                                       // 2.7
                                                                                         // 2.7
 static void lab_changed()                                                               // 2.7 after any change
 {                                                                                       // 2.7
   lab_idle = (lab.col == 0 && lab.on == 100 && lab.gam == 0 && lab.r == 255 && lab.g == 255 && lab.b == 255 && // 2.7
-              lab.sat == 100 && lab.blk == 0 && !lab.dbl && !lab.b5 && !lab.eo && !lab.flip && !lab.fit);       // 2.7
+              lab.sat == 100 && lab.blk == 0 && !lab.dbl && !lab.b5 && !lab.eo && !lab.flip && !lab.fit && lab.pwr == 0); // 2.7
   if (lab.gam)                                                                          // 2.7
     for (int i = 0; i < 256; i++) lab_gamma[i] = (uint8_t)(powf(i / 255.0f, lab.gam / 10.0f) * 255.0f + 0.5f); // 2.7
   if (lab_one_strip) FastLED.setDither(lab.dith ? BINARY_DITHER : DISABLE_DITHER);      // 2.7 dith 1 = FastLED's default, as before
   lab_rep = 0;                                                                          // 2.7
   lab_next_us = micros();                                                               // 2.7
+  lab_pwr_max = 0; lab_pwr_cols = 0; lab_pwr_told = false;                              // 2.7 measure the picture again
 }                                                                                       // 2.7
                                                                                         // 2.7
 static void lab_load()                                                                  // 2.7 at start-up and for *ft undo
@@ -1073,8 +1061,10 @@ static void lab_load()                                                          
   lab_type_defaults(lab);                                                               // 2.7
   lab_saved = false;                                                                    // 2.7
   ImageLab s;                                                                           // 2.7
-  if (osHoop_preferences.getBytesLength("imglab") == sizeof(s) &&                        // 2.7
-      osHoop_preferences.getBytes("imglab", &s, sizeof(s)) == sizeof(s) && s.magic == LAB_MAGIC) // 2.7
+  lab_type_defaults(s);                                                                 // 2.7 fields missing from older saved values keep their defaults
+  size_t len = osHoop_preferences.getBytesLength("imglab");                             // 2.7
+  if ((len == sizeof(s) || len == offsetof(ImageLab, pwr)) &&                           // 2.7 this build's size, or 2.7.004/005 (before pwr)
+      osHoop_preferences.getBytes("imglab", &s, len) == len && s.magic == LAB_MAGIC)    // 2.7
   {                                                                                     // 2.7
     lab = s;                                                                            // 2.7 this prop's saved baseline
     lab_saved = true;                                                                   // 2.7
@@ -1100,6 +1090,7 @@ static bool lab_set(const char *k, int v)                                       
   else if (!strcmp(k, "eo"))   { if (!sw) return false; lab.eo = v; }                   // 2.7
   else if (!strcmp(k, "flip")) { if (!sw) return false; lab.flip = v; }                 // 2.7
   else if (!strcmp(k, "fit"))  { if (!sw) return false; lab.fit = v; }                  // 2.7
+  else if (!strcmp(k, "pwr"))  { if (v != 0 && (v < 300 || v > 8000)) return false; lab.pwr = v; } // 2.7 mA, 0 = off
   else return false;                                                                    // 2.7
   return true;                                                                          // 2.7
 }                                                                                       // 2.7
@@ -1108,10 +1099,10 @@ static void lab_say(const char *m) { diag_say(m); delay(8); }                   
                                                                                         // 2.7
 static void lab_send_all()                                                              // 2.7 reply to *ft ?
 {                                                                                       // 2.7
-  const char *k[] = { "col", "on", "gam", "r", "g", "b", "sat", "blk", "dbl", "b5", "dith", "eo", "flip", "fit" }; // 2.7
-  int v[] = { lab.col, lab.on, lab.gam, lab.r, lab.g, lab.b, lab.sat, lab.blk, lab.dbl, lab.b5, lab.dith, lab.eo, lab.flip, lab.fit }; // 2.7
+  const char *k[] = { "col", "on", "gam", "r", "g", "b", "sat", "blk", "dbl", "b5", "dith", "eo", "flip", "fit", "pwr" }; // 2.7
+  int v[] = { lab.col, lab.on, lab.gam, lab.r, lab.g, lab.b, lab.sat, lab.blk, lab.dbl, lab.b5, lab.dith, lab.eo, lab.flip, lab.fit, lab.pwr }; // 2.7
   char m[40];                                                                           // 2.7
-  for (int i = 0; i < 14; i++) { snprintf(m, sizeof(m), "ft %s=%d", k[i], v[i]); lab_say(m); } // 2.7
+  for (int i = 0; i < 15; i++) { snprintf(m, sizeof(m), "ft %s=%d", k[i], v[i]); lab_say(m); } // 2.7
   lab_say(lab_saved ? "ft src=saved" : "ft src=type");                                  // 2.7
   lab_say("ft end");                                                                    // 2.7
 }                                                                                       // 2.7
@@ -1145,10 +1136,22 @@ static void lab_command(const char *a)                                          
   lab_say(m);                                                                           // 2.7
 }                                                                                       // 2.7
                                                                                         // 2.7
+static uint8_t lab_power_brightness(uint8_t b8)                                         // 2.7 brightness to use so the heaviest column stays under lab.pwr
+{                                                                                       // 2.7
+  if (!lab.pwr || lab_pwr_max == 0 || b8 == 0) return b8;                               // 2.7
+  uint32_t idle = LAB_MA_IDLE * number_leds;                                            // 2.7 drawn even when the LEDs are off
+  uint32_t colour = lab_pwr_max * b8 / 255;                                             // 2.7 heaviest column at this brightness
+  if (colour + idle <= lab.pwr) return b8;                                              // 2.7 under the limit: no change
+  if (lab.pwr <= idle) return 1;                                                        // 2.7
+  uint32_t use = (uint32_t)b8 * (lab.pwr - idle) / colour;                              // 2.7 dim evenly
+  return use < 1 ? 1 : (uint8_t)use;                                                    // 2.7
+}                                                                                       // 2.7
+                                                                                        // 2.7
 static void lab_after_draw()                                                            // 2.7 change leds[] after displayRow, before show
 {                                                                                       // 2.7
   if (lab_idle || !lab_one_strip || currentBitmap.dragon) return;                       // 2.7 as before
   int n = number_leds;                                                                  // 2.7
+  if (currentBitmap.just_loaded) { lab_pwr_max = 0; lab_pwr_cols = 0; lab_pwr_told = false; } // 2.7 new picture: measure it again
   if (lab.fit)                                                                          // 2.7 stretch a narrow image instead of repeating it
   {                                                                                     // 2.7
     int w = currentBitmap.getWidth();                                                   // 2.7 leds[0..w-1] hold one whole image row
@@ -1182,6 +1185,27 @@ static void lab_after_draw()                                                    
       leds[i] = c;                                                                      // 2.7
     }                                                                                   // 2.7
   if (lab.eo) for (int i = 1; i < n; i += 2) leds[i] = CRGB::Black;                     // 2.7 every other LED off
+  if (lab.pwr)                                                                          // 2.7 power limit: measure this column
+  {                                                                                     // 2.7
+    uint32_t sum = 0;                                                                   // 2.7
+    for (int i = 0; i < n; i++) sum += leds[i].r * LAB_MA_R + leds[i].g * LAB_MA_G + leds[i].b * LAB_MA_B; // 2.7
+    sum /= 255;                                                                         // 2.7 mA of colour at full brightness
+    if (sum > lab_pwr_max) lab_pwr_max = sum;                                           // 2.7 only goes up, so the dimming settles and stays even
+    uint16_t h = currentBitmap.getHeight();                                             // 2.7
+    uint16_t full = (h > 0) ? h : 256;                                                  // 2.7 columns in one pass: the whole picture (was at most 256, 8-bit tick)
+    if (!lab_pwr_told && ++lab_pwr_cols >= full)                                        // 2.7 the whole picture has been seen once
+    {                                                                                   // 2.7
+      lab_pwr_told = true;                                                              // 2.7
+      uint8_t b8 = FastLED.getBrightness();                                             // 2.7
+      uint32_t need = LAB_MA_IDLE * n + lab_pwr_max * b8 / 255;                         // 2.7 heaviest column at this brightness
+      uint32_t pct = b8 ? (uint32_t)lab_power_brightness(b8) * 100 / b8 : 100;          // 2.7
+      char m[40];                                                                       // 2.7
+      if (pct >= 100) snprintf(m, sizeof(m), "pwr %lumA ok", (unsigned long)need);      // 2.7
+      else snprintf(m, sizeof(m), "pwr %lumA->%lu%%", (unsigned long)need, (unsigned long)pct); // 2.7
+      Serial.printf("Image Lab power: heaviest column about %lu mA, limit %u mA, shown at %lu%%\n", (unsigned long)need, lab.pwr, (unsigned long)(pct > 100 ? 100 : pct)); // 2.7
+      diag_say(m);                                                                      // 2.7
+    }                                                                                   // 2.7
+  }                                                                                     // 2.7
 }                                                                                       // 2.7
                                                                                         // 2.7
 static uint32_t lab_show(uint32_t slider_us)                                            // 2.7 replaces FastLED.show(); returns the send time
@@ -1199,14 +1223,21 @@ static uint32_t lab_show(uint32_t slider_us)                                    
     lab_next_us += lab.col;                                                             // 2.7
   }                                                                                     // 2.7
   lab_start_us = micros();                                                              // 2.7
+  uint8_t b8 = FastLED.getBrightness();                                                 // 2.7 the app's brightness (or the fade)
+  uint8_t use = lab_power_brightness(b8);                                               // 2.7 lower if the power limit needs it
   if (lab.b5 && led_poi128)                                                             // 2.7 brightness by the APA102 5-bit value (fast driver only)
   {                                                                                     // 2.7
-    uint8_t b8 = FastLED.getBrightness();                                               // 2.7
-    led_global5 = (b8 * 31 + 254) / 255;                                                // 2.7
+    led_global5 = (use * 31 + 254) / 255;                                               // 2.7
     FastLED.setBrightness(255);                                                         // 2.7 colours sent at full depth
     FastLED.show();                                                                     // 2.7
     FastLED.setBrightness(b8);                                                          // 2.7
     led_global5 = 31;                                                                   // 2.7
+  }                                                                                     // 2.7
+  else if (use != b8)                                                                   // 2.7 power limit
+  {                                                                                     // 2.7
+    FastLED.setBrightness(use);                                                         // 2.7
+    FastLED.show();                                                                     // 2.7
+    FastLED.setBrightness(b8);                                                          // 2.7
   }                                                                                     // 2.7
   else FastLED.show();                                                                  // 2.7
   lab_last_show_us = micros() - lab_start_us;                                           // 2.7
@@ -3972,7 +4003,7 @@ void runpattern(uint32_t runtime, uint16_t delayms, int image_number)
 
     for (uint16_t i = 0; i < number_leds; i++)
     {
-      currentBitmap.displayRow(images[image_number], tick);
+      currentBitmap.displayRow(images[(image_number >= 0 && image_number < BUILTIN_PICTURES) ? image_number : PATTERN_FILE_NO], tick); // 2.7 was images[image_number]: removed built-ins show the no-pattern logo (no reading past the list)
       FastLED.show();
       tick++;
       delay(delayms);
@@ -5728,7 +5759,7 @@ static void led_speed_tick(uint32_t show_us)                                    
 // When a picture starts, report its size to the serial log and the diagnostics      // 2.7
 // screen, with a warning if it won't show properly on this strip:                   // 2.7
 //   narrower than the strip: it repeats along the strip; wider: the end is cut off;  // 2.7
-//   a length that doesn't divide into 256: it jumps every 256 columns (8-bit tick).  // 2.7
+//   (2.7.009: the length warning is gone - the tick is no longer 8-bit, so any length plays in full) // 2.7
 static void image_report()                                                              // 2.7
 {                                                                                       // 2.7
   if (!currentBitmap.just_loaded) return;                                               // 2.7
@@ -5738,14 +5769,9 @@ static void image_report()                                                      
   Serial.printf("Image: %d wide (along the strip), %d long, %d-bit; strip %d LEDs\n", w, h, b, number_leds); // 2.7
   char m[40];                                                                           // 2.7 lines sent are 20 characters at most
   const char *warn[3] = { nullptr, nullptr, nullptr };                                  // 2.7
-  char lenwarn[40];                                                                     // 2.7
   if (!spokes && w < number_leds) warn[0] = "! narrow: repeats";                        // 2.7
   if (!spokes && w > number_leds) warn[0] = "! wide: end cut off";                      // 2.7
-  if (!spokes && h > 0 && 256 % h != 0)                                                 // 2.7
-  {                                                                                     // 2.7
-    snprintf(lenwarn, sizeof(lenwarn), h > 256 ? "! len %d: cut 256" : "! len %d: jumps", h); // 2.7
-    warn[1] = lenwarn;                                                                  // 2.7
-  }                                                                                     // 2.7
+  // 2.7.009: "! len N: jumps" / "cut 256" removed - pictures of any length now play in full // 2.7
   for (int i = 0; i < 2; i++) if (warn[i]) Serial.println(String("Image: ") + warn[i]); // 2.7
 #ifdef SENSOR_DIAG                                                                      // 2.7
   if (!deviceConnected || !gyro_ble_on) return;                                         // 2.7 only while the app is connected and diagnostics not stopped (j0)
@@ -5820,7 +5846,10 @@ static String led_test_picture(const char *f, const char *special)              
   if (f == nullptr) return "";                                                          // 2.7
   if ((fade_out(f) || fade_in(f)) && special != nullptr) f = special;                   // 2.7
   if (f[0] == '!' && isDigit(f[1]) && isDigit(f[2]))                                    // 2.7
-    return ((f[1] - '0') * 10 + (f[2] - '0') < (int)NUM_IMAGES) ? String(f) : String(""); // 2.7
+  {                                                                                     // 2.7
+    if ((f[1] - '0') * 10 + (f[2] - '0') < BUILTIN_PICTURES) return String(f);          // 2.7 was < NUM_IMAGES
+    f += 3;                                                                             // 2.7 removed built-in: try the uploaded file of the same name
+  }                                                                                     // 2.7
   if (f[0] && SPIFFS.exists("/" + String(f))) return "/" + String(f);                   // 2.7
   return "";                                                                            // 2.7
 }                                                                                       // 2.7
@@ -5856,7 +5885,7 @@ static void led_test_one_picture(const String &pic, const uint8_t *gam)         
     led_global5 = t.global5;                                                            // 2.7
     FastLED.setDither(t.dither ? BINARY_DITHER : DISABLE_DITHER);                       // 2.7
     uint32_t on_us = (uint32_t)t.col_us * t.on_pct / 100;                               // 2.7
-    uint8_t img_col = 0, rep = 0;                                                       // 2.7
+    uint32_t img_col = 0; uint8_t rep = 0;                                              // 2.7 img_col was uint8_t (wrapped at 256 like the old tick)
     uint32_t cols = 0, late = 0, show_us = 0;                                           // 2.7
                                                                                         // 2.7
     auto draw = [&]() {                                                                 // 2.7 next column into leds[]
@@ -6306,6 +6335,16 @@ String sFiletoPlay;
       //      Serial.println(sfile);
              
           
+              if (mempattern && pattno >= BUILTIN_PICTURES)                         // 2.7 built-in picture removed in 2.7.007
+              {                                                                     // 2.7
+                if (sfile[0] == '!' && isDigit(sfile[1]) && isDigit(sfile[2]) && sfile[3]) // 2.7 e.g. "!05burst_blue_sun"
+                {                                                                   // 2.7
+                  mempattern = false;                                               // 2.7 play the uploaded file of the same name instead
+                  sFiletoPlay = "/" + String(sfile + 3);                            // 2.7 -> "/burst_blue_sun"; if missing, the no-pattern logo shows as for any missing file
+                  Serial.printf("Built-in %d removed, playing file %s\n", pattno, sFiletoPlay.c_str()); // 2.7
+                }                                                                   // 2.7
+                else pattno = PATTERN_FILE_NO;                                      // 2.7 no name to look for: the no-pattern logo (never past the end of images[])
+              }                                                                     // 2.7
               if ( !nolight)
               {  
                 if (mempattern )
@@ -7099,6 +7138,16 @@ Serial.print("sfile ");
       //      Serial.println(sfile);
              
           
+              if (mempattern && pattno >= BUILTIN_PICTURES)                         // 2.7 built-in picture removed in 2.7.007
+              {                                                                     // 2.7
+                if (sfile[0] == '!' && isDigit(sfile[1]) && isDigit(sfile[2]) && sfile[3]) // 2.7 e.g. "!05burst_blue_sun"
+                {                                                                   // 2.7
+                  mempattern = false;                                               // 2.7 play the uploaded file of the same name instead
+                  sFiletoPlay = "/" + String(sfile + 3);                            // 2.7 -> "/burst_blue_sun"; if missing, the no-pattern logo shows as for any missing file
+                  Serial.printf("Built-in %d removed, playing file %s\n", pattno, sFiletoPlay.c_str()); // 2.7
+                }                                                                   // 2.7
+                else pattno = PATTERN_FILE_NO;                                      // 2.7 no name to look for: the no-pattern logo (never past the end of images[])
+              }                                                                     // 2.7
               if ( !nolight)
               {  
                 if (mempattern )
@@ -7655,10 +7704,48 @@ void three_spoke_test()
 // FastLED still calls it for every mode, with brightness and fades applied as usual. // 2.7
 #include "soc/soc.h"                                                                    // 2.7
 #include "soc/gpio_reg.h"                                                               // 2.7
+// 2.7.008: the three dragon spokes are sent at the same time. Each spoke only prepares // 2.7
+// its bytes; when all three are ready they go out together, one bit of each spoke per // 2.7
+// clock, so a frame takes about as long as one spoke used to. Same bytes as before.  // 2.7
+// A strip on its own (poi, group -1) is sent exactly as before.                     // 2.7
+#define SPOKE_GROUP 3                                                                   // 2.7 spokes sent together
 class DragonSpokeLeds : public CPixelLEDController<BGR>                                  // 2.7 same byte order as before
 {                                                                                       // 2.7
   uint8_t data_pin, clock_pin;                                                          // 2.7
   uint32_t data_mask, clock_mask;                                                       // 2.7
+  int8_t group;                                                                         // 2.7 -1 on its own, else spoke 0..2 of the dragon group
+  uint8_t *buf = nullptr;                                                               // 2.7 this spoke's prepared bytes (group only)
+  int buf_size = 0, buf_len = 0;                                                        // 2.7
+  static inline DragonSpokeLeds *members[SPOKE_GROUP] = { nullptr, nullptr, nullptr };  // 2.7
+  static inline bool ready[SPOKE_GROUP] = { false, false, false };                      // 2.7 prepared since the last send
+  static void sendGroup()                                                               // 2.7 all prepared spokes together
+  {                                                                                     // 2.7
+    const uint8_t *p[SPOKE_GROUP]; int len[SPOKE_GROUP]; uint32_t dm[SPOKE_GROUP];      // 2.7
+    uint32_t clk = 0; int most = 0;                                                     // 2.7
+    for (int k = 0; k < SPOKE_GROUP; k++)                                               // 2.7
+    {                                                                                   // 2.7
+      DragonSpokeLeds *m = members[k];                                                  // 2.7
+      bool use = m && ready[k];                                                         // 2.7
+      p[k] = use ? m->buf : nullptr; len[k] = use ? m->buf_len : 0;                     // 2.7
+      dm[k] = use ? m->data_mask : 0; if (use) clk |= m->clock_mask;                    // 2.7
+      if (len[k] > most) most = len[k];                                                 // 2.7
+      ready[k] = false;                                                                 // 2.7
+    }                                                                                   // 2.7
+    for (int i = 0; i < most; i++)                                                      // 2.7 a shorter spoke gets extra zero bytes: more end frame, no change
+    {                                                                                   // 2.7
+      uint8_t b0 = i < len[0] ? p[0][i] : 0, b1 = i < len[1] ? p[1][i] : 0, b2 = i < len[2] ? p[2][i] : 0; // 2.7
+      for (uint8_t bit = 0x80; bit; bit >>= 1)                                          // 2.7 most significant bit first, as before
+      {                                                                                 // 2.7
+        uint32_t hi = ((b0 & bit) ? dm[0] : 0) | ((b1 & bit) ? dm[1] : 0) | ((b2 & bit) ? dm[2] : 0); // 2.7
+        uint32_t lo = (dm[0] | dm[1] | dm[2]) & ~hi;                                    // 2.7
+        if (hi) REG_WRITE(GPIO_OUT_W1TS_REG, hi);                                       // 2.7 data pins that are 1
+        if (lo) REG_WRITE(GPIO_OUT_W1TC_REG, lo);                                       // 2.7 data pins that are 0
+        REG_WRITE(GPIO_OUT_W1TS_REG, clk);                                              // 2.7 all clocks high
+        __asm__ __volatile__("nop; nop; nop; nop;");                                    // 2.7 same pulse width as before
+        REG_WRITE(GPIO_OUT_W1TC_REG, clk);                                              // 2.7 all clocks low
+      }                                                                                 // 2.7
+    }                                                                                   // 2.7
+  }                                                                                     // 2.7
   inline void sendByte(uint8_t b)                                                       // 2.7
   {                                                                                     // 2.7
     for (uint8_t bit = 0x80; bit; bit >>= 1)                                            // 2.7 most significant bit first
@@ -7670,8 +7757,9 @@ class DragonSpokeLeds : public CPixelLEDController<BGR>                         
     }                                                                                   // 2.7
   }                                                                                     // 2.7
 public:                                                                                 // 2.7
-  DragonSpokeLeds(uint8_t dpin, uint8_t cpin)                                           // 2.7
-    : data_pin(dpin), clock_pin(cpin), data_mask(1UL << dpin), clock_mask(1UL << cpin) {} // 2.7 pins are all below 32
+  DragonSpokeLeds(uint8_t dpin, uint8_t cpin, int8_t grp = -1)                          // 2.7 grp: dragon spoke 0..2, or -1 on its own (as before)
+    : data_pin(dpin), clock_pin(cpin), data_mask(1UL << dpin), clock_mask(1UL << cpin), group(grp) // 2.7 pins are all below 32
+  { if (group >= 0 && group < SPOKE_GROUP) members[group] = this; else group = -1; }    // 2.7
   void init() FL_NOEXCEPT override                                                      // 2.7
   {                                                                                     // 2.7
     pinMode(data_pin, OUTPUT);                                                          // 2.7
@@ -7681,6 +7769,35 @@ public:                                                                         
   void showPixels(PixelController<BGR> &pixels) override                                // 2.7
   {                                                                                     // 2.7
     int n = pixels.size();                                                              // 2.7
+    if (group >= 0)                                                                     // 2.7 dragon spoke: prepare the same bytes, send with the others
+    {                                                                                   // 2.7
+      int need = 4 + n * 4 + 4 + (n + 15) / 16;                                         // 2.7 start frame, LEDs, end frame
+      if (need > buf_size)                                                              // 2.7
+      {                                                                                 // 2.7
+        uint8_t *nb = (uint8_t *)realloc(buf, need);                                    // 2.7
+        if (!nb) return;                                                                // 2.7 no memory: skip this frame
+        buf = nb; buf_size = need;                                                      // 2.7
+      }                                                                                 // 2.7
+      if (ready[group]) sendGroup();                                                    // 2.7 shown twice before the others came: send what is waiting first
+      int k = 0;                                                                        // 2.7
+      for (int i = 0; i < 4; i++) buf[k++] = 0x00;                                      // 2.7 start frame
+      while (pixels.has(1))                                                             // 2.7
+      {                                                                                 // 2.7
+        uint8_t b = pixels.loadAndScale0();                                             // 2.7 blue
+        uint8_t g = pixels.loadAndScale1();                                             // 2.7 green
+        uint8_t r = pixels.loadAndScale2();                                             // 2.7 red
+        buf[k++] = 0xE0 | (led_global5 & 0x1F);                                         // 2.7 as the single-strip path
+        buf[k++] = b; buf[k++] = g; buf[k++] = r;                                       // 2.7
+        pixels.advanceData();                                                           // 2.7
+        pixels.stepDithering();                                                         // 2.7
+      }                                                                                 // 2.7
+      for (int i = 0; i < 4 + (n + 15) / 16; i++) buf[k++] = 0x00;                      // 2.7 end frame
+      buf_len = k; ready[group] = true;                                                 // 2.7
+      bool all = true;                                                                  // 2.7
+      for (int j = 0; j < SPOKE_GROUP; j++) if (members[j] && !ready[j]) all = false;   // 2.7
+      if (all) sendGroup();                                                             // 2.7 the last of the three sends all of them
+      return;                                                                           // 2.7
+    }                                                                                   // 2.7
     for (int i = 0; i < 4; i++) sendByte(0x00);                                         // 2.7 start frame
     while (pixels.has(1))                                                               // 2.7
     {                                                                                   // 2.7
@@ -7889,7 +8006,7 @@ void setup()
   lab_load();                                                                           // 2.7 Image Lab: this prop's saved values, or the type defaults
 
   if (prop_type=="d")                                                                   // 2.7
-    FastLED.addLeds(new DragonSpokeLeds(DATA_PIN_1, CLOCK_PIN_1), leds, number_leds);   // 2.7 dragon staff: fast driver
+    FastLED.addLeds(new DragonSpokeLeds(DATA_PIN_1, CLOCK_PIN_1, 0), leds, number_leds); // 2.7 dragon staff: fast driver, spoke 1 of the group (2.7.008)
   else if (prop_type=="1")                                                              // 2.7 poi 128 HD: the same fast driver, on the chosen pins
   {                                                                                     // 2.7
     FastLED.addLeds(new DragonSpokeLeds(led_data_pin, led_clock_pin), leds, number_leds); // 2.7
@@ -8058,8 +8175,8 @@ void setup()
     leds_spoke_3=( CRGB *) malloc (number_leds*4);
     if (prop_type=="d")                                                                 // 2.7
     {                                                                                   // 2.7
-      FastLED.addLeds(new DragonSpokeLeds(DATA_PIN_2, CLOCK_PIN_2), leds_spoke_2, number_leds); // 2.7 dragon staff: fast driver
-      FastLED.addLeds(new DragonSpokeLeds(DATA_PIN_3, CLOCK_PIN_3), leds_spoke_3, number_leds); // 2.7
+      FastLED.addLeds(new DragonSpokeLeds(DATA_PIN_2, CLOCK_PIN_2, 1), leds_spoke_2, number_leds); // 2.7 dragon staff: fast driver, spoke 2 of the group (2.7.008)
+      FastLED.addLeds(new DragonSpokeLeds(DATA_PIN_3, CLOCK_PIN_3, 2), leds_spoke_3, number_leds); // 2.7 spoke 3 of the group (2.7.008)
     }                                                                                   // 2.7
     else                                                                                // 2.7
     {                                                                                   // 2.7

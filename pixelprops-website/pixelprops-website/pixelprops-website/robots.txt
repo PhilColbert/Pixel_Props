@@ -1,4 +1,6 @@
 User-agent: *
 Allow: /
+Disallow: /stats/
+Disallow: /hit.php
 
 Sitemap: https://www.pixelprops.co.uk/sitemap.xml

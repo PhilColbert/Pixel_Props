@@ -25,6 +25,7 @@ import 'dart:convert';
 import 'package:PixelProps/constants.dart' as Constants;
 import 'package:PixelProps/drag_list.dart';
 import 'package:PixelProps/image_lab.dart'; // Image Lab card and page
+import 'package:PixelProps/voice.dart'; // 2.7 Voice: speak and listen (Settings > Voice)
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'dart:io' show Platform;
 import 'package:dio/dio.dart';
@@ -129,6 +130,7 @@ class _PagesState extends State<Pages> {
   final TextEditingController myController = TextEditingController();
 
   double _sliderValue = 5.0;
+  String _lastPattern = ""; // 2.7 Voice: the last pattern played (next / previous / speed)
   double _speedValue = 20.0;
 
   void _scrollListener() {
@@ -229,6 +231,10 @@ class _PagesState extends State<Pages> {
       String vString = String.fromCharCodes(value);
       Constants.addPropLog(vString.replaceAll('\u0000', '').trimRight()); // every line, for the Diagnostics terminal
       Constants.propMessages.add(vString);
+      { // 2.7 firmware build, from the reply to j?: "version 2.7.007"
+        final String vl = vString.replaceAll('\u0000', '').trim(); // 2.7
+        if (vl.startsWith("version ")) Constants.propFirmware = vl.substring(8).trim(); // 2.7
+      } // 2.7
       if (isDiagnosticsLine(vString)) return; // 2.7 gyro readings and their replies: only the Diagnostics page uses them
       if (vString.replaceAll('\u0000', '').trimLeft().startsWith("ft ")) return; // Image Lab replies: only the Image Lab page uses them
       String vMa, vMi;
@@ -270,6 +276,7 @@ class _PagesState extends State<Pages> {
       if (vString.startsWith("{-n")) {
         Constants.offlineLeds = null; // a real prop: use its own LED count
         Constants.imageLabSupported = null; // check this prop's firmware afresh
+        Constants.propFirmware = null; // 2.7 asked again with j? (see {-i)
         saveDataString("number_leds", vString.substring(3));
         _needsSetup = _defaultName &&
             vString.substring(3).trim() == Constants.DEFAULT_NUMBER_LEDS;
@@ -372,6 +379,14 @@ class _PagesState extends State<Pages> {
         chipid = vString.substring(3);
         saveDataString("chipid", vString.substring(3));
         no_pattern_directory = false;
+        Future.delayed(const Duration(seconds: 1), () { // 2.7 firmware build (j? replies "version 2.7.007")
+          if (mounted && connect) {
+            bleCharacteristic?.write('j?'.codeUnits).catchError((e) {
+              print("Could not ask the prop for its version: $e");
+            });
+          }
+        });
+        Future.delayed(const Duration(seconds: 6), _maybeOfferSamples); // 2.7 first connection: offer the samples
       }
       if (vString.startsWith("{-ps")) {
         String ppS = vString.substring(4, vString.indexOf(":"));
@@ -1109,14 +1124,14 @@ dbval='5';
     return true;
   }
 
-  Future run_pattern(String filename) async {
+  Future run_pattern(String filename, {int? bright, String? speed}) async { // 2.7 bright, speed: only voice commands pass these
     List jsonList = [];
 
     jsonList.add(filename);
     jsonList.add("dirpat");
     jsonList.add(10);
-    jsonList.add(Constants.brightness);
-    jsonList.add(Constants.defaultspeed);
+    jsonList.add(bright?.toDouble() ?? Constants.brightness); // 2.7 was always Constants.brightness (kept as a double, same as before)
+    jsonList.add(speed ?? Constants.defaultspeed); // 2.7 was always Constants.defaultspeed
 
 //      jsonList.add("p");
 
@@ -1130,6 +1145,284 @@ dbval='5';
       send.add(tosend.codeUnitAt(f));
     }
     bleCharacteristic?.write(send);
+    _lastPattern = filename; // 2.7 Voice
+    final num b = bright ?? Constants.brightness; // 2.7 Voice
+    Voice.say("Playing ${_spokenName(filename)}, brightness ${b.toInt()}, " // 2.7 Voice
+        "speed ${(speed ?? Constants.defaultspeed).replaceAll('%', ' percent')}"); // 2.7 Voice
+  }
+
+  // 2.7 Firmware 2.7.007: only !00fabricbl is built in. These 19 sample
+  // 2.7 pictures (assets/images/bmp) are uploaded as files instead, under these
+  // 2.7 names (no .bmp): the firmware plays an old "!NNname" entry from "/name".
+  static const List<String> _sampleNames = [
+    'spiral', 'mooncake', 'SM_sine', 'a62', 'burst_blue_sun', 'flake1',
+    'sacred_honeycomb_teal', 'zbears2', 'chaser_sparkle',
+    'science_rbw_waveform', 'greek_rainbow_01', 'element_flames_blue_2',
+    'flower_of_life_rainbow_1', 'arrow_blue_green', 'burst_flower_rbw',
+    'cretan_meander_rbw', 'element_lightning_sunset', 'snowfall',
+    'stars_grad_sunset_sparkle',
+  ];
+  String _samplesAskedFor = ""; // 2.7 the prop asked about on this connection
+
+  // 2.7 True for firmware 2.7.007 or later, or when the build isn't known.
+  bool _onlyFabricBuiltIn() {
+    final String? v = Constants.propFirmware;
+    if (v == null) return true;
+    final parts = v.split('.').map((x) => int.tryParse(x.trim()) ?? 0).toList();
+    while (parts.length < 3) parts.add(0);
+    if (parts[0] != 2) return parts[0] > 2;
+    if (parts[1] != 7) return parts[1] > 7;
+    return parts[2] >= 7;
+  }
+
+  bool _samplesWrongType() { // 2.7 dragon and fans use other pictures
+    final t = Constants.prop_type.replaceAll('\u0000', '').trim();
+    return t == 'd' || t == 'f';
+  }
+
+  String _samplesKey() => // 2.7 remembered per prop on this phone
+      "samples_offered_" + chipid.replaceAll('\u0000', '').trim();
+
+  // 2.7 First connection to a prop: offer the sample patterns and sequence.
+  Future<void> _maybeOfferSamples() async {
+    if (!mounted || !connect || chipid.trim().isEmpty) return;
+    if (_samplesWrongType() || _needsSetup) return; // set-up pop-up first
+    if (_samplesAskedFor == chipid) return;
+    _samplesAskedFor = chipid;
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool(_samplesKey()) == true) return;
+    if (!mounted) return;
+    final String? choice = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (BuildContext c) => AlertDialog(
+        title: const Text('Upload sample sequence and patterns?'),
+        content: const Text(
+            'This prop has only one built-in pattern. Upload the 19 sample patterns and a sample sequence?'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(c).pop('never'),
+              child: const Text('Never for this prop')),
+          TextButton(
+              onPressed: () => Navigator.of(c).pop('later'),
+              child: const Text('Not now')),
+          FilledButton(
+              onPressed: () => Navigator.of(c).pop('upload'),
+              child: const Text('Upload')),
+        ],
+      ),
+    );
+    if (choice == 'never') await prefs.setBool(_samplesKey(), true);
+    if (choice == 'upload' && mounted) {
+      if (await _uploadSamples(withSequence: true)) {
+        await prefs.setBool(_samplesKey(), true);
+      }
+    }
+  }
+
+  // 2.7 Settings > Upload sample patterns.
+  Future<void> _askUploadSamples() async {
+    if (!connect) {
+      Constants.pleaseconnect(context);
+      return;
+    }
+    if (_samplesWrongType()) return;
+    final int missing =
+        _sampleNames.where((n) => !patterns_on_hoop.contains(n)).length;
+    final String? choice = await showDialog<String>(
+      context: context,
+      builder: (BuildContext c) => AlertDialog(
+        title: const Text('Upload sample patterns'),
+        content: Text((missing == 0
+                ? 'All 19 sample patterns are already on the prop.'
+                : '$missing of the 19 sample patterns are not on the prop yet.') +
+            '\n\nThe sample sequence replaces the sequence on the prop.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(c).pop(),
+              child: const Text('Cancel')),
+          if (missing > 0)
+            TextButton(
+                onPressed: () => Navigator.of(c).pop('patterns'),
+                child: const Text('Patterns only')),
+          FilledButton(
+              onPressed: () => Navigator.of(c).pop('both'),
+              child: Text(missing > 0 ? 'Patterns and sequence' : 'Send the sequence')),
+        ],
+      ),
+    );
+    if (choice == null || !mounted) return;
+    if (await _uploadSamples(withSequence: choice == 'both')) {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_samplesKey(), true); // don't offer them again
+    }
+  }
+
+  // 2.7 Uploads the sample pictures the prop hasn't got (normal upload path,
+  // 2.7 one at a time with progress), then the sample sequence if asked.
+  // 2.7 Stops if one can't be saved (prop full). True when all went.
+  Future<bool> _uploadSamples({required bool withSequence}) async {
+    final String docs = (await getApplicationDocumentsDirectory()).path;
+    final Directory tmp = Directory(docs + "/" + Constants.TMP_DIRECTORY);
+    if (!tmp.existsSync()) tmp.createSync(recursive: true);
+    final List<String> todo =
+        _sampleNames.where((n) => !patterns_on_hoop.contains(n)).toList();
+    for (int k = 0; k < todo.length; k++) {
+      if (!mounted || !connect) return false;
+      final String name = todo[k];
+      final File f = File(tmp.path + "/" + name + ".bmp"); // the prop name is the file name without .bmp
+      try {
+        final ByteData data = await rootBundle.load('assets/images/bmp/$name.bmp');
+        f.writeAsBytesSync(
+            data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+      } catch (e) {
+        print("Sample pattern $name not in the app: $e");
+        continue;
+      }
+      await Future.delayed(const Duration(milliseconds: 500)); // same gap as Run on prop
+      _uploadBatch = " (sample ${k + 1} of ${todo.length})";
+      await upload_pattern(f);
+      _uploadBatch = "";
+      try {
+        f.deleteSync();
+      } catch (_) {}
+      if (!patterns_on_hoop.contains(name)) { // not saved: stop here
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: Text(
+                  'Sample upload stopped: "$name" could not be saved on the prop (${k} of ${todo.length} sent).')));
+        }
+        return false;
+      }
+    }
+    if (withSequence && mounted && connect) {
+      final File seq = File(tmp.path + "/sequence.tmp");
+      seq.writeAsStringSync(
+          json.encode(json.decode(Constants.SAMPLE_SEQUENCE_JSON))); // same form as Run on prop
+      await Future.delayed(const Duration(milliseconds: 500));
+      await upload_sequence(seq);
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(todo.isEmpty
+              ? (withSequence ? 'Sample sequence sent.' : 'The sample patterns are already on the prop.')
+              : 'Sent ${todo.length} sample patterns' +
+                  (withSequence ? ' and the sample sequence.' : '.'))));
+      setState(() {});
+    }
+    return true;
+  }
+
+  // 2.7 A small grey column heading (Patterns on Prop page)
+  Widget _colHead(String text, double width, {bool left = false}) => SizedBox(
+      width: width,
+      child: Text(text,
+          textAlign: left ? TextAlign.left : TextAlign.center,
+          style: const TextStyle(
+              color: AppColors.mutedText, fontSize: 11, height: 1.15)));
+
+  // 2.7 Voice: a pattern name as it should be said ("!03Cloud_5" -> "Cloud 5")
+  String _spokenName(String f) {
+    String n = p.basename(f);
+    if (n.toLowerCase().endsWith('.bmp')) n = n.substring(0, n.length - 4);
+    if (n.startsWith('!')) {
+      n = n.substring(1);
+      if (n.length > 2 && isNumeric(n.substring(0, 2))) n = n.substring(2);
+    }
+    return n.replaceAll('_', ' ');
+  }
+
+  // 2.7 Voice: listen for one spoken command (mic button) and do it
+  Future<void> _voiceCommand() async {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(const SnackBar(
+        content: Text('Listening... say a command'),
+        duration: Duration(seconds: 8)));
+    final heard = await Voice.listenOnce();
+    if (!mounted) return;
+    messenger.hideCurrentSnackBar();
+    if (heard == null || heard.trim().isEmpty) {
+      messenger.showSnackBar(const SnackBar(
+          content: Text("Didn't catch that. Tap the mic and try again.")));
+      Voice.say("Sorry, I didn't catch that");
+      return;
+    }
+    messenger.showSnackBar(SnackBar(content: Text('Heard: "$heard"')));
+    final c = VoiceCommand.parse(heard, patterns_on_hoop);
+    switch (c.kind) {
+      case 'quiet':
+        await Voice.setSpeak(false);
+        return;
+      case 'talk':
+        await Voice.setSpeak(true);
+        Voice.say("OK, I'll talk to you");
+        return;
+      case 'unknown':
+        Voice.say("Sorry, I don't know that command");
+        return;
+      case 'notFound':
+        Voice.say("I can't find a pattern called ${c.wanted} on the prop");
+        return;
+      case 'what':
+        Voice.say(_lastPattern.isEmpty
+            ? "Nothing has been played yet"
+            : "The last pattern was ${_spokenName(_lastPattern)}");
+        return;
+    }
+    if (!connect) {
+      Voice.say("Connect to a prop first");
+      Constants.pleaseconnect(context);
+      return;
+    }
+    switch (c.kind) {
+      case 'lightsOff': // same as the LEDs on/off switch
+        leds_on = false;
+        bleCharacteristic?.write([0x6F]);
+        Voice.say('Lights off');
+        break;
+      case 'lightsOn':
+        leds_on = true;
+        bleCharacteristic?.write([0x5F]);
+        Voice.say('Lights on');
+        break;
+      case 'next':
+      case 'previous':
+        if (patterns_on_hoop.isEmpty) {
+          Voice.say('There are no patterns on the prop');
+          break;
+        }
+        final int n = patterns_on_hoop.length;
+        int i = patterns_on_hoop.indexOf(_lastPattern);
+        if (c.kind == 'next') {
+          i = (i + 1) % n;
+        } else {
+          i = i <= 0 ? n - 1 : i - 1;
+        }
+        run_pattern(patterns_on_hoop[i]);
+        leds_on = true;
+        break;
+      case 'play':
+        run_pattern(c.pattern!,
+            bright: c.brightness,
+            speed: c.speed == null ? null : '${c.speed}%');
+        leds_on = true;
+        break;
+      case 'bright': // same as the Brightness slider
+        _sliderValue = c.brightness!.toDouble();
+        sendData("b${c.brightness}");
+        Voice.say('Brightness ${c.brightness}');
+        break;
+      case 'speed': // play the last pattern again at this speed
+        if (_lastPattern.isEmpty) {
+          Voice.say('Play a pattern first, then change its speed');
+          break;
+        }
+        run_pattern(_lastPattern, bright: c.brightness, speed: '${c.speed}%');
+        leds_on = true;
+        break;
+    }
+    if (mounted) setState(() {});
   }
 
   Future<bool> remove_file_from_patterns_on_hoop(String file) async {
@@ -1715,6 +2008,9 @@ dbval='5';
         "/" +
         "sequence.tmp");
     tmp_sequence.writeAsStringSync(json.encode(sequence));
+    Voice.say("Sending sequence " // 2.7 Voice
+        "${current_sequence_filename.isEmpty ? '' : p.basenameWithoutExtension(current_sequence_filename).replaceAll('_', ' ')}, "
+        "${sequence.length} ${sequence.length == 1 ? 'pattern' : 'patterns'}");
     upload_sequence(tmp_sequence);
   }
 
@@ -1883,6 +2179,43 @@ dbval='5';
     print(bytes.length);
 
     // need to check for space on drive first.
+    // 2.7 Not enough room left on the prop to save the sequence: say so and
+    // 2.7 offer to go and remove a pattern first. A file takes at least one 4 KB block.
+    final int seqNeeds = bytes.length + 4096; // 2.7
+    if (drive_space < seqNeeds && mounted) { // 2.7
+      final String? choice = await showDialog<String>( // 2.7
+        context: context,
+        barrierDismissible: false,
+        builder: (BuildContext c) => AlertDialog(
+          title: const Text("The prop's storage is full"),
+          content: Text(
+              "There isn't room on the prop to save this sequence "
+              "(about ${(seqNeeds / 1024).ceil()} KB needed, ${drive_space ~/ 1024} KB free).\n\n"
+              "Remove a pattern from the prop first: Patterns › Patterns on Prop, "
+              "then switch a pattern off or delete it. Then press Run on prop again."),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(c).pop('anyway'),
+                child: const Text('Send anyway')),
+            TextButton(
+                onPressed: () => Navigator.of(c).pop('cancel'),
+                child: const Text('Cancel')),
+            FilledButton(
+                onPressed: () => Navigator.of(c).pop('remove'),
+                child: const Text('Remove a pattern')),
+          ],
+        ),
+      ); // 2.7
+      if (choice != 'anyway') { // 2.7
+        Constants.sequence_changed = true; // 2.7 not on the prop yet
+        if (choice == 'remove' && mounted) { // 2.7 open Patterns on Prop
+          onTabTapped(0);
+          currentPatternDirectory = Constants.PATTERNS_ON_HOOP;
+          setState(() {});
+        }
+        return false; // 2.7
+      } // 2.7
+    } // 2.7
 
     ProgressDialog pr;
     //  pr = new ProgressDialog(context);
@@ -2260,6 +2593,7 @@ dbval='5';
     // We can't mark this method as async because of the @override
 
     _controller = ScrollController(initialScrollOffset: 0);
+    Voice.load(); // 2.7 Voice: read the Speak / Listen switches
     _controller.addListener(_scrollListener);
     //ScrollController();
 
@@ -2289,6 +2623,7 @@ dbval='5';
       } else if (state == BluetoothConnectionState.disconnected &&
           _propConnected) {
         setState(() => _propConnected = false);
+        _samplesAskedFor = ""; // 2.7 "Not now": ask again on the next connection
         if (!_reconnecting && !Constants.updateInProgress) _showDisconnectedDialog(); // 2.7 not while an update is finishing
       }
     });
@@ -2717,7 +3052,7 @@ dbval='5';
                     imageslist[18] = "snowfall";
                     imageslist[19] = "stars_grad_sunset_sparkle";
 
-                    var imagelistloc = List<dynamic>.filled(20, null);
+                    var imagelistloc = List<dynamic>.filled(20, null); // 2.7 cut to fabricbl only below, for firmware 2.7.007+
 
                     imagelistloc[0] = "Fabrics/fabricbl.bmp";
                     imagelistloc[1] = "Fabrics/spiral.bmp";
@@ -2740,6 +3075,10 @@ dbval='5';
                     imagelistloc[17] = "Strobes/element_lightning_sunset.bmp";
                     imagelistloc[18] = "Motion/snowfall.bmp";
                     imagelistloc[19] = "Pictures/stars_grad_sunset_sparkle.bmp";
+                    if (_onlyFabricBuiltIn()) { // 2.7 firmware 2.7.007+: only !00fabricbl is built in
+                      imageslist = imageslist.sublist(0, 1);
+                      imagelistloc = imagelistloc.sublist(0, 1);
+                    }
 
                     //      current_sequence_json = json.decode(sequenceJson);
 
@@ -2749,6 +3088,19 @@ dbval='5';
                         child: Text(""),
                       ),
                     ]));
+
+                    if (currentPatternDirectory == Constants.PATTERNS_ON_HOOP && // 2.7 say what each column does
+                        patternlist.isNotEmpty) {
+                      rowlist.add(Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Row(children: [
+                            _colHead('Pattern\n(tap to play)', 80, left: true),
+                            _colHead('', 64),
+                            _colHead('On prop\n(off removes)', 60),
+                            _colHead('Delete', 40),
+                            _colHead('Add to\nseq', 40),
+                          ])));
+                    }
 
                     //list_dir.list(recursive: true, followLinks: false)
                     //  .listen((FileSystemEntity entity)
@@ -3277,6 +3629,11 @@ dbval='5';
 
                                           bleCharacteristic?.write(send);
 
+                                          if (currentPatternDirectory == // 2.7 no longer on the prop:
+                                              Constants.PATTERNS_ON_HOOP) { // 2.7 take it off this page now
+                                            patternlist.remove(patternlist[i]); // 2.7
+                                          } // 2.7
+
                                           patterns_on_hoop
                                               .remove(p.basename(filename));
                                           //       saveStringList("patterns_on_hoop",patterns_on_hoop);
@@ -3393,6 +3750,12 @@ dbval='5';
                       ]));
                     }
                     if (currentPatternDirectory == Constants.PATTERNS_ON_HOOP) {
+                      rowlist.add(Padding( // 2.7 say what each column does
+                          padding: const EdgeInsets.only(top: 6, bottom: 4),
+                          child: Row(children: [
+                            _colHead('Built-in patterns\n(tap to play)', 144, left: true),
+                            _colHead('Add to\nseq', 40),
+                          ])));
                       for (int i = 0; i < imageslist.length; i++) {
                         rowlist.add(new Row(
                             //  mainAxisAlignment: MainAxisAlignment.center,
@@ -4011,11 +4374,11 @@ dbval='5';
                             )),
                         const SizedBox(width: 6),
                         Expanded(
-                            flex: 3,
+                            flex: 4, // 2.7 was 3: room for "10" and up
                             child: ButtonTheme(
                                 alignedDropdown: true, child: timeDB[i])),
                         Expanded(
-                            flex: 3,
+                            flex: 2, // 2.7 was 3: only ever 1-5
                             child: ButtonTheme(
                                 alignedDropdown: true, child: brightness[i])),
                         Expanded(
@@ -4209,30 +4572,35 @@ dbval='5';
                                         );
                                       };
 
-                    // Pick a pattern from any folder (with previews) and add it
-                    // to the end of the sequence
+                    // Pick one or more patterns from any folders (with previews)  // 2.7 several
+                    // and add them to the end of the sequence, in the order ticked
                     final Function addPatternAction = () async {
-                      final File? f =
-                          await pickPatternFile(context, title: 'Add a pattern');
-                      if (f == null || !mounted) return;
+                      final List<File>? picked =  // 2.7
+                          await pickPatternFiles(context, title: 'Add patterns');  // 2.7
+                      if (picked == null || picked.isEmpty || !mounted) return;  // 2.7
                       final docs = await getApplicationDocumentsDirectory();
                       final String patternsBase =
                           docs.path + "/" + Constants.PATTERN_DIRECTORY + "/";
                       final String docsBase = docs.path + "/";
-                      // Same path form as adding from the Patterns tab
-                      final String rel = f.path.startsWith(patternsBase)
-                          ? f.path.substring(patternsBase.length)
-                          : (f.path.startsWith(docsBase)
-                              ? f.path.substring(docsBase.length)
-                              : p.basename(f.path));
-                      final String name = p.basenameWithoutExtension(f.path);
-                      sequence.add(
-                          [name, rel, "10", "5", Constants.defaultspeed]);
+                      String name = "";  // 2.7
+                      for (final File f in picked) {  // 2.7
+                        // Same path form as adding from the Patterns tab
+                        final String rel = f.path.startsWith(patternsBase)
+                            ? f.path.substring(patternsBase.length)
+                            : (f.path.startsWith(docsBase)
+                                ? f.path.substring(docsBase.length)
+                                : p.basename(f.path));
+                        name = p.basenameWithoutExtension(f.path);
+                        sequence.add(
+                            [name, rel, "10", "5", Constants.defaultspeed]);
+                      }  // 2.7
                       Constants.sequence_changed = true;
                       if (!mounted) return;
                       setState(() {});
                       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                          content: Text('Added "$name" to the sequence')));
+                          content: Text(picked.length == 1  // 2.7
+                              ? 'Added "$name" to the sequence'
+                              : 'Added ${picked.length} patterns to the sequence')));
                     };
 
                     final Function brightnessAction = () {
@@ -4715,11 +5083,11 @@ dbval='5';
                                             textAlign: TextAlign.center)),
                                     SizedBox(width: 6),
                                     Expanded(
-                                        flex: 3,
+                                        flex: 4, // 2.7 was 3, same as the rows
                                         child: Text('TIME (S)',
                                             textAlign: TextAlign.center)),
                                     Expanded(
-                                        flex: 3,
+                                        flex: 2, // 2.7 was 3, same as the rows
                                         child: Text('BRIGHT',
                                             textAlign: TextAlign.center)),
                                     Expanded(
@@ -5216,6 +5584,19 @@ dbval='5';
                             }
                           })),
                       ImageLabCard(bleCharacteristic, connect), // fine-tune images, live (firmware 2.7.004+)
+                      const VoiceCard(), // 2.7 Voice: speak and listen
+                      Card(child: ListTile( // 2.7 the 19 sample pictures + sample sequence
+                          enabled: !(connect && _samplesWrongType()),
+                          leading: Icon(Icons.collections_rounded,
+                              color: (connect && _samplesWrongType())
+                                  ? AppColors.mutedText
+                                  : AppColors.orange),
+                          title: const Text('Upload sample patterns'),
+                          subtitle: Text((connect && _samplesWrongType())
+                              ? 'Not for the Pixel Dragon or fans'
+                              : 'The 19 sample patterns and the sample sequence'),
+                          trailing: const Icon(Icons.arrow_forward_ios),
+                          onTap: () => _askUploadSamples())),
                       // Custom command tile removed: the Diagnostics page has a terminal
                       Card(child: ListTile( // 2.7 Diagnostics: gyro readings and a terminal
                           leading: const Icon(Icons.monitor_heart_outlined, color: AppColors.orange), // 2.7
@@ -5348,6 +5729,22 @@ dbval='5';
         */
           //body: _children[_currentIndex],
           body: _tabbedPages1(bleCharacteristic, _currentIndex),
+          floatingActionButton: ValueListenableBuilder<bool>( // 2.7 Voice: mic button, only when Listen is on
+            valueListenable: Voice.listenOn,
+            builder: (context, on, _) => !on
+                ? const SizedBox.shrink()
+                : ValueListenableBuilder<bool>(
+                    valueListenable: Voice.listening,
+                    builder: (context, hearing, _) => FloatingActionButton.small(
+                      heroTag: 'voiceMic',
+                      tooltip: 'Voice command',
+                      backgroundColor: hearing ? Colors.red : AppColors.orange,
+                      foregroundColor: Colors.black,
+                      onPressed: hearing ? null : () => _voiceCommand(),
+                      child: Icon(hearing ? Icons.mic_rounded : Icons.mic_none_rounded),
+                    ),
+                  ),
+          ),
           bottomNavigationBar: BottomNavigationBar(
             currentIndex:
                 _currentIndex, // this will be set when a new tab is tapped

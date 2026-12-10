@@ -1733,7 +1733,7 @@ class UploadSequenceState extends State<UploadSequence> {
 
     okfile = true;
 
-    if (image.lengthSync() > 30000) {
+    if (image.lengthSync() > Constants.uploadLimitBytes()) { // 2.7 was 30000; ~200 KB on firmware 2.7.009+
       okfile = false;
       showDialog(
         context: context,
@@ -1742,7 +1742,7 @@ class UploadSequenceState extends State<UploadSequence> {
           return AlertDialog(
             title: new Text("Warning"),
             content: new Text(
-                "This pattern is over 30 KB, too big for the prop. Try a smaller one, or save it as an 8-bit BMP."),  // 2.7
+                "This pattern is over ${(Constants.uploadLimitBytes() / 1000).round()} KB, too big for the prop. Try a smaller one, or save it as an 8-bit BMP."),  // 2.7 limit was always 30 KB
             actions: <Widget>[
               // usually buttons at the bottom of the dialog
               new FlatButton(
@@ -2153,7 +2153,7 @@ class UploadPatternState extends State<UploadPattern> {
 
     okfile = true;
 
-    if (image.lengthSync() > 30000) {
+    if (image.lengthSync() > Constants.uploadLimitBytes()) { // 2.7 was 30000; ~200 KB on firmware 2.7.009+
       okfile = false;
       showDialog(
         context: context,
@@ -2162,7 +2162,7 @@ class UploadPatternState extends State<UploadPattern> {
           return AlertDialog(
             title: new Text("Warning"),
             content: new Text(
-                "This pattern is over 30 KB, too big for the prop. Try a smaller one, or save it as an 8-bit BMP."),  // 2.7
+                "This pattern is over ${(Constants.uploadLimitBytes() / 1000).round()} KB, too big for the prop. Try a smaller one, or save it as an 8-bit BMP."),  // 2.7 limit was always 30 KB
             actions: <Widget>[
               // usually buttons at the bottom of the dialog
               new FlatButton(
@@ -2396,7 +2396,7 @@ showDialog(
               SectionCard(
                 title: '1. Choose an image',
                 icon: Icons.photo_library_outlined,
-                subtitle: 'A BMP image from your phone, up to 30 KB.',
+                subtitle: 'A BMP image from your phone, up to ${(Constants.uploadLimitBytes() / 1000).round()} KB.', // 2.7 was always 30 KB
                 children: [
                   if (_image != null)
                     Container(

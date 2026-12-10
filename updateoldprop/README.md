@@ -1,5 +1,7 @@
 # updateoldprop: the Pixel Props updater
 
+Part of [Pixel Props](https://pixelprops.co.uk/), firmware and an app for LED flow props. Firmware overview: [Pixel Props firmware](https://pixelprops.co.uk/firmware.html).
+
 A small Wi-Fi updater (about 553K) that lives permanently in its own slot. **Every firmware update goes through it.** The main firmware restarts into the updater, which downloads `/downloads/pixel_props.bin` into the firmware slot and starts it.
 
 ## Layout

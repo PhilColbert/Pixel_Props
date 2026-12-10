@@ -8,6 +8,8 @@
 
 The firmware is built with **ESP-IDF** and uses **Arduino-ESP32 as an ESP-IDF component**. The app is built with **Flutter**.
 
+**Website:** [pixelprops.co.uk](https://pixelprops.co.uk/) – props, videos, the app, firmware and hardware notes.
+
 More photos and project history: [ledhoop.co.uk](http://www.ledhoop.co.uk/)
 
 <p align="center">
@@ -45,7 +47,7 @@ Photos from [ledhoop.co.uk](http://www.ledhoop.co.uk/).
 
 ## The Pixel Props app
 
-The Pixel Props app (`flutter/`) runs on **Android and iPhone** and talks to the props over Bluetooth Low Energy.
+The Pixel Props app (`flutter/`) runs on **Android and iPhone** and talks to the props over Bluetooth Low Energy. More on the website: [Pixel Props app](https://pixelprops.co.uk/app.html).
 
 - **Find your prop** – scans for nearby props and shows each one with an icon for its type. You can also run the app without a prop connected.
 - **Patterns** – browse pattern folders (Rainbows, Psychedelics, Fabrics, Specials and My Patterns) and send any pattern to the prop. Change speed and brightness, and save the brightness for each pattern.
@@ -88,6 +90,8 @@ The Pixel Props app (`flutter/`) runs on **Android and iPhone** and talks to the
 
 ## Supported props
 
+Photos and details of each prop: [Pixel Props LED props](https://pixelprops.co.uk/props.html).
+
 | Prop | Type letter |
 |---|---|
 | Hoop | `h` |
@@ -114,6 +118,8 @@ The Pixel Props app (`flutter/`) runs on **Android and iPhone** and talks to the
 - **Settings saved in NVS** – prop name, Wi-Fi name and password, LED count, brightness, prop type and start-up behaviour.
 
 ## Hardware
+
+More hardware notes and PCB photos: [Pixel Props hardware](https://pixelprops.co.uk/hardware.html).
 
 | Item | Details |
 |---|---|
@@ -239,6 +245,8 @@ Each bundled library and font keeps its own licence in its folder.
 ## Contributing
 
 Issues and pull requests are welcome – bug reports, new prop types, new patterns and hardware notes all help.
+
+To see what's being worked on, read [Now & next](https://pixelprops.co.uk/now-and-next.html) on the website.
 
 ## Licence
 

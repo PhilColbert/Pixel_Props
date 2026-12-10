@@ -1,0 +1,12 @@
+# Pixel Props stats: ask for a password (Apache).
+# Create the password file first:  sudo htpasswd -c /etc/apache2/.htpasswd-pixelprops phil
+# The password file must stay OUTSIDE the website folder.
+AuthType Basic
+AuthName "Pixel Props stats"
+AuthUserFile /etc/apache2/.htpasswd-pixelprops
+Require valid-user
+
+# Only index.php is opened directly.
+<FilesMatch "^(config|lib)\.php$">
+    Require all denied
+</FilesMatch>

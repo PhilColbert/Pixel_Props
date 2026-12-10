@@ -2043,8 +2043,11 @@ class _GridPainter extends CustomPainter {
     final width = viewCols * (cw + 1) + 1;
     final fill = Paint();
 
-    // Lines between the pixels
-    canvas.drawRect(Rect.fromLTWH(0, top, width, gridH), fill..color = _gridLines);
+    // Lines between the pixels. Zoomed out (small cells) they are black, like
+    // LEDs that are off, so pictures don't look washed out; zoomed in they stay
+    // grey so each pixel can be seen.  // 2.7 was always _gridLines
+    final Color lines = (cw < 8 || ch < 8) ? Colors.black : _gridLines; // 2.7
+    canvas.drawRect(Rect.fromLTWH(0, top, width, gridH), fill..color = lines); // 2.7
 
     int selIdx = -1;
     for (int i = 0; i < viewCols; i++) {
@@ -2952,9 +2955,17 @@ Future<File?> pickPatternFile(BuildContext context, {String title = 'Copy a patt
     Navigator.of(context).push<File>(
         MaterialPageRoute(builder: (_) => _PatternPickerPage(title: title)));
 
+/// The same picker, but several patterns can be ticked (from any folders) and  // 2.7
+/// added together with the Add button. Returns them in the order they were  // 2.7
+/// ticked, or null if nothing was added. Used by the sequence editor.  // 2.7
+Future<List<File>?> pickPatternFiles(BuildContext context, {String title = 'Add patterns'}) =>  // 2.7
+    Navigator.of(context).push<List<File>>(  // 2.7
+        MaterialPageRoute(builder: (_) => _PatternPickerPage(title: title, multi: true)));  // 2.7
+
 class _PatternPickerPage extends StatefulWidget {
-  const _PatternPickerPage({this.title = 'Copy a pattern'});
+  const _PatternPickerPage({this.title = 'Copy a pattern', this.multi = false}); // 2.7 multi added
   final String title;
+  final bool multi; // 2.7 true: tick several, then Add
 
   @override
   State<_PatternPickerPage> createState() => _PatternPickerPageState();
@@ -2965,6 +2976,9 @@ class _PatternPickerPageState extends State<_PatternPickerPage> {
   int sel = 0;
   List<File> files = [];
   bool loading = true;
+  final List<File> picked = []; // 2.7 multi: ticked patterns, in the order ticked
+
+  int _pickedAt(File f) => picked.indexWhere((x) => x.path == f.path); // 2.7
 
   @override
   void initState() {
@@ -3064,6 +3078,12 @@ class _PatternPickerPageState extends State<_PatternPickerPage> {
               child: Text('Shown the way the editor shows them: LEDs top to bottom, the spin left to right.',
                   style: TextStyle(color: AppColors.subtitleText, fontSize: 12.5)),
             ),
+            if (widget.multi) // 2.7
+              const Padding( // 2.7
+                padding: EdgeInsets.fromLTRB(14, 0, 14, 8), // 2.7
+                child: Text('Tap patterns to tick them (from any folders), then Add. They go in the order you tick them.', // 2.7
+                    style: TextStyle(color: AppColors.subtitleText, fontSize: 12.5)), // 2.7
+              ), // 2.7
             Expanded(
               child: loading
                   ? const Center(child: CircularProgressIndicator())
@@ -3082,19 +3102,35 @@ class _PatternPickerPageState extends State<_PatternPickerPage> {
                           itemCount: files.length,
                           itemBuilder: (context, i) {
                             final f = files[i];
+                            final int at = widget.multi ? _pickedAt(f) : -1; // 2.7
                             return InkWell(
                               borderRadius: BorderRadius.circular(8),
-                              onTap: () => Navigator.of(context).pop(f),
+                              onTap: () { // 2.7 multi: tick / untick
+                                if (!widget.multi) {
+                                  Navigator.of(context).pop(f);
+                                  return;
+                                }
+                                setState(() {
+                                  if (at >= 0) {
+                                    picked.removeAt(at);
+                                  } else {
+                                    picked.add(f);
+                                  }
+                                });
+                              },
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
                                   Expanded(
-                                    child: Container(
+                                    child: Stack(fit: StackFit.expand, children: [ // 2.7 room for the tick number
+                                    Container(
                                       padding: const EdgeInsets.all(4),
                                       decoration: BoxDecoration(
                                         color: Colors.black,
                                         borderRadius: BorderRadius.circular(8),
-                                        border: Border.all(color: AppColors.border),
+                                        border: at >= 0 // 2.7 ticked: orange border
+                                            ? Border.all(color: AppColors.orange, width: 2.5)
+                                            : Border.all(color: AppColors.border),
                                       ),
                                       // Turned a quarter clockwise: the file's first row
                                       // (played first) ends up on the left
@@ -3111,6 +3147,21 @@ class _PatternPickerPageState extends State<_PatternPickerPage> {
                                         ),
                                       ),
                                     ),
+                                    if (at >= 0) // 2.7 its place in the order
+                                      Positioned(
+                                        top: 4,
+                                        right: 4,
+                                        child: CircleAvatar(
+                                          radius: 11,
+                                          backgroundColor: AppColors.orange,
+                                          child: Text('${at + 1}',
+                                              style: const TextStyle(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: Colors.black)),
+                                        ),
+                                      ),
+                                    ]), // 2.7
                                   ),
                                   const SizedBox(height: 4),
                                   Text(_nameOf(f),
@@ -3124,6 +3175,35 @@ class _PatternPickerPageState extends State<_PatternPickerPage> {
                           },
                         ),
             ),
+            if (widget.multi) // 2.7 how many are ticked, Clear and Add
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
+                child: Row(children: [
+                  Expanded(
+                      child: Text(
+                          picked.isEmpty
+                              ? 'None ticked'
+                              : '${picked.length} ticked',
+                          style: const TextStyle(color: AppColors.text))),
+                  TextButton(
+                      onPressed: picked.isEmpty
+                          ? null
+                          : () => setState(() => picked.clear()),
+                      child: const Text('Clear')),
+                  const SizedBox(width: 6),
+                  FilledButton(
+                      style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.orange,
+                          foregroundColor: Colors.black),
+                      onPressed: picked.isEmpty
+                          ? null
+                          : () => Navigator.of(context)
+                              .pop(List<File>.from(picked)),
+                      child: Text(picked.isEmpty
+                          ? 'Add'
+                          : 'Add ${picked.length}')),
+                ]),
+              ),
           ],
         ),
       ),

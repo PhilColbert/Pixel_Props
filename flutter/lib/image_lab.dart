@@ -13,6 +13,9 @@
 //   ft saved / ft undone / ft reset
 //   ft err <text>    bad key or value (value not changed)
 //   ft err type      prop is dragon/fans (followed by ft end)
+// Firmware 2.7.006 adds pwr (power limit, 0 = off or 300-8000 mA): "*ft ?" sends
+// "ft pwr=N" after ft fit. After a picture has played once the prop also sends
+// "pwr 5504mA->25%" or "pwr 900mA ok" (not an "ft " line), shown under the slider.
 // Each prop keeps its own values; this page always shows the connected prop's.
 
 import 'dart:async';
@@ -34,6 +37,7 @@ const Map<String, int> _defaults = {
   'col': 0, 'on': 100, 'gam': 0, 'r': 255, 'g': 255, 'b': 255,
   'sat': 100, 'blk': 0, 'dbl': 0, 'b5': 0, 'dith': 1, 'eo': 0,
   'flip': 0, 'fit': 0,
+  'pwr': 0, // 2.7.006 power limit in mA, 0 = off
 };
 
 // ---------------------------------------------------------------- Settings card
@@ -160,6 +164,11 @@ class _ImageLabPageState extends State<ImageLabPage> {
   // Column time used when Auto is turned off
   int _colManual = 700;
 
+  // Power limit (firmware 2.7.006+)
+  bool _hasPwr = false; // the prop sent "ft pwr=": it has the power limit
+  int _pwrManual = 2000; // used when the limit is turned on
+  String? _pwrInfo; // from "pwr 5504mA->25%": what the last picture drew
+
   // Slider sending: at most one message per key every 200 ms while moving,
   // and always the final value when the finger lifts.
   static const Duration _gap = Duration(milliseconds: 200);
@@ -211,6 +220,19 @@ class _ImageLabPageState extends State<ImageLabPage> {
   void _onMessage(String raw) {
     if (!mounted) return;
     final s = raw.replaceAll('\u0000', '').trim();
+    final pw = RegExp(r'^pwr\s+(\d+)\s*mA\s*(?:->\s*(\d+)\s*%|ok)',
+            caseSensitive: false)
+        .firstMatch(s); // e.g. "pwr 5504mA->25%" or "pwr 900mA ok"
+    if (pw != null) {
+      final ma = int.parse(pw[1]!);
+      final amps = ma >= 1000
+          ? 'about ${(ma / 1000).toStringAsFixed(1)} A'
+          : 'about $ma mA';
+      setState(() => _pwrInfo = pw[2] == null
+          ? 'This picture: $amps, shown at full brightness'
+          : 'This picture: $amps, shown at ${pw[2]}%');
+      return;
+    }
     if (!s.startsWith('ft ')) return;
     final body = s.substring(3).trim();
     if (body == 'end') {
@@ -252,10 +274,12 @@ class _ImageLabPageState extends State<ImageLabPage> {
     }
     final n = int.tryParse(value);
     if (n == null || !_defaults.containsKey(key)) return;
+    if (key == 'pwr') _hasPwr = true;
     if (key == _dragging) return; // the finger is still on that slider
     setState(() {
       _v[key] = n;
       if (key == 'col' && n > 0) _colManual = n;
+      if (key == 'pwr' && n > 0) _pwrManual = n;
     });
   }
 
@@ -301,7 +325,12 @@ class _ImageLabPageState extends State<ImageLabPage> {
   // ------------------------------------------------------------ widgets
 
   Widget _slider(String key, String label, String help,
-      {required int min, required int max, String Function(int)? show}) {
+      {required int min,
+      required int max,
+      String Function(int)? show,
+      int? step}) { // step: snap to this (power limit); null = any value, as before
+    int snap(double d) =>
+        step == null ? d.round() : min + ((d - min) / step).round() * step;
     final v = (_v[key] ?? min).clamp(min, max);
     final text = show != null ? show(v) : '$v';
     return Padding(
@@ -323,8 +352,9 @@ class _ImageLabPageState extends State<ImageLabPage> {
           value: v.toDouble(),
           min: min.toDouble(),
           max: max.toDouble(),
-          onChanged: _loaded ? (d) => _slide(key, d.round()) : null,
-          onChangeEnd: _loaded ? (d) => _slideEnd(key, d.round()) : null,
+          divisions: step == null ? null : (max - min) ~/ step,
+          onChanged: _loaded ? (d) => _slide(key, snap(d)) : null,
+          onChangeEnd: _loaded ? (d) => _slideEnd(key, snap(d)) : null,
         ),
       ]),
     );
@@ -360,6 +390,37 @@ class _ImageLabPageState extends State<ImageLabPage> {
       if (!auto)
         _slider('col', 'Column time', 'How long each image column is shown.',
             min: 300, max: 2000, show: (v) => '$v µs'),
+    ]);
+  }
+
+  // Power limit (firmware 2.7.006+): a switch (off = 0) plus 300-8000 mA
+  Widget _powerLimit() {
+    if (!_hasPwr) {
+      return const Text('Needs firmware 2.7.006 or later.',
+          style: TextStyle(color: AppColors.mutedText, fontSize: 12.5));
+    }
+    final on = (_v['pwr'] ?? 0) != 0;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Power limit', style: TextStyle(fontSize: 14.5)),
+        subtitle: const Text(
+            "Dims bright pictures evenly so the strip's heaviest column stays under this. Lower it if full-colour images look muddy or flicker; 0 = off.",
+            style: TextStyle(color: AppColors.mutedText, fontSize: 12.5)),
+        value: on,
+        onChanged: _loaded
+            ? (v) => _set('pwr', v ? _pwrManual.clamp(300, 8000) : 0)
+            : null,
+      ),
+      if (on)
+        _slider('pwr', 'Limit', '',
+            min: 300, max: 8000, step: 100, show: (v) => '$v mA'),
+      if (_pwrInfo != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(_pwrInfo!,
+              style: const TextStyle(color: AppColors.cyan, fontSize: 13)),
+        ),
     ]);
   }
 
@@ -454,6 +515,11 @@ class _ImageLabPageState extends State<ImageLabPage> {
                   'Colours darker than this are turned off.',
                   min: 0, max: 64),
             ],
+          ),
+          SectionCard(
+            title: 'Power',
+            icon: Icons.bolt_rounded,
+            children: [_powerLimit()],
           ),
           SectionCard(
             title: 'LEDs',

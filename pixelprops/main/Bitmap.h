@@ -84,10 +84,10 @@ public:
   BMP_Status load(const uint8_t *pgm_addr);
   void next();
   void nextFree();
-  void displayRow(const uint8_t *pgm_addr, uint8_t tick);
+  void displayRow(const uint8_t *pgm_addr, uint32_t tick); // 2.7 was uint8_t tick (tick change, 2.7.009: pictures of any length)
 
   BMP_Status load(File &source);
-  void displayRow(File &source, uint8_t tick);
+  void displayRow(File &source, uint32_t tick); // 2.7 was uint8_t tick
 
   uint16_t getWidth() { return width; };
   uint16_t getHeight() { return height; };
@@ -110,7 +110,7 @@ protected:
   
 
   template<typename SourceType> BMP_Status _load(SourceType &source);
-  template<typename SourceType> void _displayRow(SourceType &source, uint8_t tick);
+  template<typename SourceType> void _displayRow(SourceType &source, uint32_t tick); // 2.7 was uint8_t tick
 
   CRGB *dragon_spoke[DRAGON_SPOKES] = {nullptr};  // 2.7 LED buffer for each spoke
   int dragon_leds = 0;                            // 2.7 LEDs on each spoke
