@@ -276,6 +276,8 @@ any picture on the staff, choose an effect such as pulse, colour cycle, flicker,
 
 need to remove all hardcoded patterns, replace by one programatticaly done pattern and one simple sequence, the updator should install the sample patterns amd seq at boot or the main app or something ?
 
+- add acceleromter code to poi/hoop etc
+
 
 
 
