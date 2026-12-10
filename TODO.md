@@ -282,6 +282,25 @@ need to remove all hardcoded patterns, replace by one programatticaly done patte
 
 
 
+DONE 10 Dec (no firmware/app changes):
+- Test images added to Claude outputs\poi128 tests\ (128x128 8-bit, 17,462 B):
+  t16bloom (flat flowers), t17swirl, t18flame, t19lace (neon), t20sunmoon (detailed,
+  shaded). Each has a _preview.png; t20 also _spun.png (simulated spin).
+- Finding: flat saturated art looks great, photos awful -> most likely no gamma
+  (lab gam=0 default). Ignis 300 HD shows shaded art works when gamma is right.
+  First test on 2.7.006: *ft gam=22, blk=8, pwr; compare t16bloom vs t12flower.
+- Existing bug (not fixed): Bitmap.cpp 4-bit path writes px twice, px2 unused.
+- App idea: "Poster" converter button (k-means 6-9 colours, boldify, background->black
+  option). Prototype worked well on t11/t13, OK on t12. Not given to app chat yet.
+
+NEXT PROJECT: SPI+DMA driver (branch dma-spi-driver, use a git worktree).
+- Bit-bang now ~160 ns/bit -> ~0.7 ms per 128-LED column (= current column time).
+- APA102-2020 datasheet max 15 MHz; ESP32 GPIO-matrix SPI out up to 40 MHz.
+  Expect 10 MHz ~0.42 ms (1.7x), 13.3 MHz ~0.32 ms (2.2x), 20 MHz ~0.21 ms (3.3x).
+- Plan: new driver alongside, off by default, switch via setting; LED speed line.
+- First: get "LED speed ... show() N us" baseline; check flash room (~17K free).
+
+
 
 
 
