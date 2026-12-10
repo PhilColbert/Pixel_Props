@@ -184,6 +184,20 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
   }
   bool get _isDragon => Constants.prop_type == 'd'; // 2.7 dragon: fixed square images
 
+  /// Bytes sent to the prop for this image, the way upload_pattern sends it:
+  /// dragon animation: the animation file; dragon and Poi 128 (type '1'):
+  /// 8-bit BMP (1,078-byte header and colour table); other props: the
+  /// 24-bit BMP as saved. File rows are columns, each row is the LEDs.
+  int get _uploadBytes {
+    if (_animating) return _animHeaderBytes + _animFrameBytes * _frames!.length;
+    if (_isDragon || Constants.prop_type == '1') {
+      return 1078 + ((g.leds + 3) & ~3) * g.cols;
+    }
+    return 54 + ((g.leds * 3 + 3) & ~3) * g.cols;
+  }
+
+  String get _uploadKb => '${(_uploadBytes / 1024).toStringAsFixed(1)} KB';
+
   Future<void> _loadProp() async {
     // The prop sends its LED count when it connects; the app keeps it.
     final prefs = await SharedPreferences.getInstance();
@@ -1601,7 +1615,7 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: heading(size: 16, colour: AppColors.text)),
-                      Text('$propLabel · ${g.leds} × ${g.cols}',
+                      Text('$propLabel · ${g.leds} × ${g.cols} · upload $_uploadKb', // was without the upload size
                           style: const TextStyle(
                               color: AppColors.subtitleText, fontSize: 12.5)),
                     ],

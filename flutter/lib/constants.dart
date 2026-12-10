@@ -42,6 +42,9 @@ int? propUploadLimit;  // 2.7
 /// LED count picked under "Use without a prop". null when a prop is connected
 /// (its own count, saved as number_leds, is used then).
 int? offlineLeds;
+/// Whether the connected prop's firmware has Image Lab (answers "*ft ?"):
+/// null = not checked yet this connection. Cleared when a prop connects.
+bool? imageLabSupported;
 const String DEFAULT_NUMBER_LEDS = "288";
 const String DEFAULT_PROP_TYPE = "h";
 

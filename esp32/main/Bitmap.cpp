@@ -178,6 +178,7 @@ template<typename SourceType> BMP_Status Bitmap::_load(SourceType &source)
     }
   }
   loaded = true;
+  just_loaded = true; // 2.7 main.cpp reports the picture's size once
   return BMP_OK;
 }
 

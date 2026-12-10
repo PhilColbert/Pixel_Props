@@ -60,6 +60,7 @@ class _MyAppBarState extends State<MyAppBar> {
   @override
   Widget build(BuildContext context) {
     return AppBar(
+        centerTitle: true, // title in the middle (was on the left)
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -888,7 +889,8 @@ final directory = await getApplicationDocumentsDirectory();
           ),
         ),
       ),
-      // Bottom right: open the app without a prop, then search / stop.
+      // Bottom centre (was bottom right): open the app without a prop, then search / stop.
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
       floatingActionButton: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

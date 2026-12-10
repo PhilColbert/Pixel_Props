@@ -1,0 +1,509 @@
+// Image Lab: fine-tune how images look on the prop, live while it spins.
+// Needs prop firmware 2.7.004 or later. Not for the dragon ('d') or fans ('f').
+//
+// Commands (app -> prop, plain text on the normal command characteristic):
+//   *ft ?            the prop replies with every value
+//   *ft KEY=VALUE    set one value; shows at once; NOT saved
+//   *ft save         save the current values on this prop (used at start-up)
+//   *ft undo         back to this prop's saved values
+//   *ft reset        back to the firmware defaults for this prop type (not saved)
+// Replies (one line each, 20 characters or less, all start "ft "):
+//   after *ft ?:     ft col=0 ... ft fit=0, then ft src=saved|type, then ft end
+//   after KEY=VALUE: the same line echoed back, e.g. "ft col=700"
+//   ft saved / ft undone / ft reset
+//   ft err <text>    bad key or value (value not changed)
+//   ft err type      prop is dragon/fans (followed by ft end)
+// Each prop keeps its own values; this page always shows the connected prop's.
+
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_blue_plus/flutter_blue_plus.dart';
+
+import 'package:PixelProps/app_theme.dart';
+import 'package:PixelProps/appbar.dart';
+import 'package:PixelProps/ui_kit.dart';
+import 'package:PixelProps/constants.dart' as Constants;
+
+/// Image Lab isn't offered on these prop types.
+bool imageLabWrongType() =>
+    Constants.prop_type == 'd' || Constants.prop_type == 'f';
+
+/// Firmware defaults (used until the prop's own values arrive).
+const Map<String, int> _defaults = {
+  'col': 0, 'on': 100, 'gam': 0, 'r': 255, 'g': 255, 'b': 255,
+  'sat': 100, 'blk': 0, 'dbl': 0, 'b5': 0, 'dith': 1, 'eo': 0,
+  'flip': 0, 'fit': 0,
+};
+
+// ---------------------------------------------------------------- Settings card
+
+/// The Image Lab card on the Settings page. Once per connection it sends
+/// "*ft ?" to see whether the prop's firmware has Image Lab; with no "ft "
+/// reply within 2 s the card is greyed out. Greyed out too on dragon/fans.
+class ImageLabCard extends StatefulWidget {
+  const ImageLabCard(this.bleCharacteristic, this.connect, {super.key});
+  final BluetoothCharacteristic? bleCharacteristic;
+  final bool connect;
+
+  @override
+  State<ImageLabCard> createState() => _ImageLabCardState();
+}
+
+class _ImageLabCardState extends State<ImageLabCard> {
+  static bool _probing = false;
+  StreamSubscription<String>? _sub;
+  Timer? _timeout;
+
+  @override
+  void initState() {
+    super.initState();
+    _probeIfNeeded();
+  }
+
+  void _probeIfNeeded() {
+    if (!widget.connect || imageLabWrongType()) return;
+    if (Constants.imageLabSupported != null || _probing) return;
+    _probing = true;
+    _sub = Constants.propMessages.stream.listen((raw) {
+      final s = raw.replaceAll('\u0000', '').trim();
+      if (!s.startsWith('ft ')) return;
+      _finish(s != 'ft err type'); // any other "ft " line: it has Image Lab
+    });
+    _timeout = Timer(const Duration(seconds: 2), () => _finish(false));
+    widget.bleCharacteristic?.write('*ft ?'.codeUnits).catchError((e) {
+      print("Image Lab: could not ask the prop: $e");
+    });
+  }
+
+  void _finish(bool supported) {
+    if (!_probing) return;
+    _probing = false;
+    _timeout?.cancel();
+    _sub?.cancel();
+    _sub = null;
+    Constants.imageLabSupported = supported;
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void didUpdateWidget(ImageLabCard old) {
+    super.didUpdateWidget(old);
+    _probeIfNeeded(); // e.g. the prop has just connected
+  }
+
+  @override
+  void dispose() {
+    // Stop a check that is still running; it runs again next time
+    if (_probing && _sub != null) {
+      _timeout?.cancel();
+      _sub?.cancel();
+      _probing = false;
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final wrongType = widget.connect && imageLabWrongType();
+    final oldFirmware =
+        widget.connect && !wrongType && Constants.imageLabSupported == false;
+    final enabled = !wrongType && !oldFirmware;
+    final subtitle = wrongType
+        ? 'Not available on the Pixel Dragon or fans'
+        : oldFirmware
+            ? 'Needs firmware 2.7.004 or later'
+            : 'Fine-tune how images look on your prop: sharpness, colour, gamma and brightness, live while it spins.';
+    return Card(
+        child: ListTile(
+      enabled: enabled,
+      leading: Icon(Icons.science_rounded,
+          color: enabled ? AppColors.orange : AppColors.mutedText),
+      title: const Text('Image Lab'),
+      subtitle: Text(subtitle),
+      trailing: const Icon(Icons.arrow_forward_ios),
+      onTap: () {
+        if (!widget.connect) {
+          Constants.pleaseconnect(context);
+          return;
+        }
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+              builder: (context) => ImageLabPage(widget.bleCharacteristic)),
+        );
+      },
+    ));
+  }
+}
+
+// ---------------------------------------------------------------- the page
+
+class ImageLabPage extends StatefulWidget {
+  const ImageLabPage(this.bleCharacteristic, {super.key});
+  final BluetoothCharacteristic? bleCharacteristic;
+
+  @override
+  State<ImageLabPage> createState() => _ImageLabPageState();
+}
+
+class _ImageLabPageState extends State<ImageLabPage> {
+  final Map<String, int> _v = Map.of(_defaults);
+  StreamSubscription<String>? _sub;
+  bool _loaded = false; // "ft end" arrived
+  bool _noReply = false; // nothing within 3 s of asking
+  bool _wrongType = false; // "ft err type"
+  String? _src; // "saved" or "type"
+  bool _unsaved = false;
+  Timer? _replyTimer;
+
+  // Column time used when Auto is turned off
+  int _colManual = 700;
+
+  // Slider sending: at most one message per key every 200 ms while moving,
+  // and always the final value when the finger lifts.
+  static const Duration _gap = Duration(milliseconds: 200);
+  final Map<String, DateTime> _lastSent = {};
+  final Map<String, Timer> _pending = {};
+  String? _dragging; // the slider being moved: ignore its echoes meanwhile
+
+  @override
+  void initState() {
+    super.initState();
+    _sub = Constants.propMessages.stream.listen(_onMessage);
+    _askAll();
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    _replyTimer?.cancel();
+    for (final t in _pending.values) {
+      t.cancel();
+    }
+    super.dispose();
+  }
+
+  Future<void> _write(String text) async {
+    try {
+      await widget.bleCharacteristic?.write(text.codeUnits);
+    } catch (e) {
+      print('Image Lab: could not send "$text": $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Could not send to the prop: $e')));
+      }
+    }
+  }
+
+  void _askAll() {
+    setState(() {
+      _loaded = false;
+      _noReply = false;
+    });
+    _replyTimer?.cancel();
+    _replyTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted && !_loaded) setState(() => _noReply = true);
+    });
+    _write('*ft ?');
+  }
+
+  void _onMessage(String raw) {
+    if (!mounted) return;
+    final s = raw.replaceAll('\u0000', '').trim();
+    if (!s.startsWith('ft ')) return;
+    final body = s.substring(3).trim();
+    if (body == 'end') {
+      _replyTimer?.cancel();
+      setState(() {
+        _loaded = true;
+        _noReply = false;
+      });
+      return;
+    }
+    if (body == 'err type') {
+      setState(() => _wrongType = true);
+      return;
+    }
+    if (body.startsWith('err')) {
+      // Value not changed on the prop: show its message, then re-read
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Prop: ${body.substring(3).trim()}')));
+      _askAll();
+      return;
+    }
+    if (body == 'saved') {
+      setState(() {
+        _unsaved = false;
+        _src = 'saved';
+      });
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Saved. This prop will start with these settings.')));
+      return;
+    }
+    if (body == 'undone' || body == 'reset') return; // followed by our *ft ?
+    final eq = body.indexOf('=');
+    if (eq <= 0) return;
+    final key = body.substring(0, eq);
+    final value = body.substring(eq + 1);
+    if (key == 'src') {
+      setState(() => _src = value);
+      return;
+    }
+    final n = int.tryParse(value);
+    if (n == null || !_defaults.containsKey(key)) return;
+    if (key == _dragging) return; // the finger is still on that slider
+    setState(() {
+      _v[key] = n;
+      if (key == 'col' && n > 0) _colManual = n;
+    });
+  }
+
+  /// Sends one value at once (switches, chips, final slider values).
+  void _set(String key, int value) {
+    _pending.remove(key)?.cancel();
+    _lastSent[key] = DateTime.now();
+    setState(() {
+      _v[key] = value;
+      _unsaved = true;
+    });
+    _write('*ft $key=$value');
+  }
+
+  /// While a slider moves: shows the value, sends at most every 200 ms.
+  void _slide(String key, int value) {
+    _dragging = key;
+    setState(() {
+      _v[key] = value;
+      _unsaved = true;
+    });
+    final last = _lastSent[key];
+    final now = DateTime.now();
+    if (last == null || now.difference(last) >= _gap) {
+      _pending.remove(key)?.cancel();
+      _lastSent[key] = now;
+      _write('*ft $key=$value');
+    } else {
+      _pending[key]?.cancel();
+      _pending[key] = Timer(_gap - now.difference(last), () {
+        _pending.remove(key);
+        _lastSent[key] = DateTime.now();
+        _write('*ft $key=${_v[key]}');
+      });
+    }
+  }
+
+  void _slideEnd(String key, int value) {
+    _dragging = null;
+    _set(key, value);
+  }
+
+  // ------------------------------------------------------------ widgets
+
+  Widget _slider(String key, String label, String help,
+      {required int min, required int max, String Function(int)? show}) {
+    final v = (_v[key] ?? min).clamp(min, max);
+    final text = show != null ? show(v) : '$v';
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Expanded(
+              child: Text(label,
+                  style: const TextStyle(
+                      fontSize: 14.5, fontWeight: FontWeight.w600))),
+          Text(text,
+              style: const TextStyle(color: AppColors.cyan, fontSize: 14)),
+        ]),
+        if (help.isNotEmpty)
+          Text(help,
+              style:
+                  const TextStyle(color: AppColors.mutedText, fontSize: 12.5)),
+        Slider(
+          value: v.toDouble(),
+          min: min.toDouble(),
+          max: max.toDouble(),
+          onChanged: _loaded ? (d) => _slide(key, d.round()) : null,
+          onChangeEnd: _loaded ? (d) => _slideEnd(key, d.round()) : null,
+        ),
+      ]),
+    );
+  }
+
+  Widget _switch(String key, String label, String help) {
+    return SwitchListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text(label, style: const TextStyle(fontSize: 14.5)),
+      subtitle: help.isEmpty
+          ? null
+          : Text(help,
+              style:
+                  const TextStyle(color: AppColors.mutedText, fontSize: 12.5)),
+      value: (_v[key] ?? 0) != 0,
+      onChanged: _loaded ? (on) => _set(key, on ? 1 : 0) : null,
+    );
+  }
+
+  Widget _columnTime() {
+    final auto = (_v['col'] ?? 0) == 0;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Column time: Auto', style: TextStyle(fontSize: 14.5)),
+        subtitle: const Text('Use the speed slider. Turn off to set it here.',
+            style: TextStyle(color: AppColors.mutedText, fontSize: 12.5)),
+        value: auto,
+        onChanged: _loaded
+            ? (on) => _set('col', on ? 0 : _colManual.clamp(300, 2000))
+            : null,
+      ),
+      if (!auto)
+        _slider('col', 'Column time', 'How long each image column is shown.',
+            min: 300, max: 2000, show: (v) => '$v µs'),
+    ]);
+  }
+
+  Widget _gamma() {
+    final v = _v['gam'] ?? 0;
+    final steps = <int>[0, 18, 22, 26];
+    if (!steps.contains(v)) steps.add(v); // a value set some other way
+    String name(int g) => g == 0 ? 'Off' : (g / 10).toStringAsFixed(1);
+    return Padding(
+      padding: const EdgeInsets.only(top: 8, bottom: 4),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const Text('Gamma',
+            style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
+        const Text('Makes dark and mid colours look more natural on LEDs.',
+            style: TextStyle(color: AppColors.mutedText, fontSize: 12.5)),
+        const SizedBox(height: 8),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final g in steps)
+            choiceChip(
+              label: name(g),
+              selected: v == g,
+              onTap: _loaded ? () => _set('gam', g) : () {},
+            ),
+        ]),
+      ]),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final status = _src == 'saved'
+        ? "Using this prop's saved baseline"
+        : _src == 'type'
+            ? 'Using type defaults (not tuned yet)'
+            : '';
+    return SettingsPage(
+      title: 'Image Lab',
+      appBar: PagesAppBar(doleading: true, ptitle: 'Image Lab'),
+      children: [
+        if (status.isNotEmpty || _unsaved)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10, left: 4),
+            child: Text(
+              [if (status.isNotEmpty) status, if (_unsaved) 'unsaved changes']
+                  .join(' · '),
+              style: TextStyle(
+                  color: _unsaved ? AppColors.orange : AppColors.subtitleText,
+                  fontSize: 13.5),
+            ),
+          ),
+        const NoteBox(
+            'Play a pattern, then adjust while it spins. Changes show straight away, but are only kept after Save as baseline.',
+            icon: Icons.play_circle_outline_rounded),
+        if (_wrongType)
+          const NoteBox('Image Lab is not available on this prop type.',
+              icon: Icons.block_rounded)
+        else if (_noReply)
+          NoteBox(
+              'No reply from the prop. Image Lab needs firmware 2.7.004 or later.',
+              icon: Icons.portable_wifi_off_rounded)
+        else if (!_loaded)
+          const Padding(
+            padding: EdgeInsets.all(16),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+        if (_loaded && !_wrongType) ...[
+          SectionCard(
+            title: 'Sharpness',
+            icon: Icons.blur_off_rounded,
+            children: [
+              _columnTime(),
+              _slider('on', 'On-time', 'LEDs lit for this % of each column.',
+                  min: 10, max: 100, show: (v) => '$v %'),
+              _switch('dbl', 'Columns doubled',
+                  'Each image column is shown twice.'),
+              _switch('fit', 'Stretch narrow images',
+                  'Fill the strip instead of repeating the image.'),
+            ],
+          ),
+          SectionCard(
+            title: 'Colour',
+            icon: Icons.palette_outlined,
+            children: [
+              _gamma(),
+              _slider('r', 'Red', 'Lower one colour to warm or cool the white.',
+                  min: 0, max: 255),
+              _slider('g', 'Green', '', min: 0, max: 255),
+              _slider('b', 'Blue', '', min: 0, max: 255),
+              _slider('sat', 'Saturation', '', min: 0, max: 200,
+                  show: (v) => '$v %'),
+              _slider('blk', 'Black level',
+                  'Colours darker than this are turned off.',
+                  min: 0, max: 64),
+            ],
+          ),
+          SectionCard(
+            title: 'LEDs',
+            icon: Icons.light_mode_outlined,
+            children: [
+              if (Constants.prop_type == '1')
+                _switch('b5', '5-bit brightness',
+                    'Finer control of dim colours (fast driver).'),
+              _switch('dith', 'Dithering', 'Smooths steps between dim colours.'),
+              _switch('eo', 'Every other LED', ''),
+              _switch('flip', 'Flip tip / handle', ''),
+            ],
+          ),
+          PrimaryButton(
+            label: 'Save as baseline',
+            icon: Icons.save_rounded,
+            onPressed: () => _write('*ft save'),
+          ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(4, 6, 4, 14),
+            child: Text('This prop will start with these settings.',
+                style: TextStyle(color: AppColors.mutedText, fontSize: 12.5)),
+          ),
+          Row(children: [
+            Expanded(
+              child: SecondaryButton(
+                label: 'Undo changes',
+                icon: Icons.undo_rounded,
+                onPressed: () async {
+                  setState(() => _unsaved = false);
+                  await _write('*ft undo');
+                  if (mounted) _askAll();
+                },
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: SecondaryButton(
+                label: 'Type defaults',
+                icon: Icons.restart_alt_rounded,
+                onPressed: () async {
+                  setState(() => _unsaved = true); // not saved until Save
+                  await _write('*ft reset');
+                  if (mounted) _askAll();
+                },
+              ),
+            ),
+          ]),
+        ],
+      ],
+    );
+  }
+}

@@ -92,6 +92,7 @@ public:
   uint16_t getWidth() { return width; };
   uint16_t getHeight() { return height; };
   uint16_t getDepth() { return bpp; };
+  bool just_loaded = false;     // 2.7 set when a picture has just been read; main.cpp reports its size once and clears it
 
 
 protected:

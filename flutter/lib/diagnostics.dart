@@ -447,12 +447,18 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
 
   @override
   Widget build(BuildContext context) {
+    // While the keyboard is open, hide the panels above the terminal, so the
+    // terminal and the command box fit above the keyboard (they were pushed
+    // under it). The panels come back when the keyboard closes.
+    final bool typing = MediaQuery.viewInsetsOf(context).bottom > 0;
     return Scaffold(
       appBar: PagesAppBar(doleading: true, ptitle: 'Diagnostics'),
       body: Column(children: [
-        _gyroPanel(),
-        _spinSource(),  // 2.7 every prop type
-        _buttons(),
+        if (!typing) ...[
+          _gyroPanel(),
+          _spinSource(),  // 2.7 every prop type
+          _buttons(),
+        ],
         Expanded(child: _terminal()),
         _sendBox(),
       ]),

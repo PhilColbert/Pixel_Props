@@ -1197,6 +1197,9 @@ class aboutHoopState extends State<aboutHoop> {
 
   StreamSubscription<String>? _infoSub; // 2.7
   bool _refreshing = false; // 2.7
+  // Full prop software version with build number, e.g. "2.7.002", from the
+  // prop's "version 2.7.002" reply to j?. null: no reply (older firmware).
+  String? _propVersionFull;
 
   // 2.7 Ask the prop for fresh details ("qp": storage, total, pattern count)
   // every time this page opens, as patterns may have been added or deleted.
@@ -1205,6 +1208,12 @@ class aboutHoopState extends State<aboutHoop> {
     super.initState(); // 2.7
     _infoSub = Constants.propMessages.stream.listen((msg) { // 2.7
       if (!mounted) return; // 2.7
+      final line = msg.replaceAll('\u0000', '').trim();
+      if (line.startsWith("version ")) { // reply to j?: "version 2.7.002"
+        final v = line.substring(8).trim();
+        if (v.isNotEmpty) setState(() => _propVersionFull = v);
+        return;
+      }
       if (msg.startsWith("{-s")) { // 2.7 free space
         final int? v = int.tryParse(msg.substring(3).trim()); // 2.7
         if (v != null) setState(() => drive_space = v); // 2.7
@@ -1216,6 +1225,13 @@ class aboutHoopState extends State<aboutHoop> {
     bleCharacteristic?.write([0x71, 0x70]).catchError((e) { // 2.7 'qp' = send prop details
       print("About prop: could not ask the prop for its details: $e"); // 2.7
     }); // 2.7
+    // Also ask "j?" (as Diagnostics does): its reply includes "version 2.7.002"
+    Future.delayed(const Duration(milliseconds: 250), () {
+      if (!mounted) return;
+      bleCharacteristic?.write('j?'.codeUnits).catchError((e) {
+        print("About prop: could not ask the prop for its version: $e");
+      });
+    });
     Future.delayed(const Duration(seconds: 5), () { // 2.7 stop showing "checking" if no reply
       if (mounted && _refreshing) setState(() => _refreshing = false); // 2.7
     }); // 2.7
@@ -1547,7 +1563,9 @@ class aboutHoopState extends State<aboutHoop> {
             InfoRow('Prop ID', chipid.isEmpty ? '-' : chipid),
             InfoRow('App version',
                 '${Constants.VERSIONMAJOR}.${Constants.VERSIONMINOR}'),
-            if (Constants.propvMa != null)
+            if (_propVersionFull != null) // with build number, e.g. 2.7.002
+              InfoRow('Prop software', _propVersionFull!)
+            else if (Constants.propvMa != null)
               InfoRow('Prop software',
                   '${Constants.propvMa}.${Constants.propvMi ?? "0"}'),
           ],

@@ -8,6 +8,7 @@ import 'package:PixelProps/configs.dart';
 import 'package:PixelProps/sequences.dart';
 import 'package:PixelProps/player.dart';
 import 'package:PixelProps/image_editor.dart';
+import 'package:PixelProps/pattern_bmp.dart' as pbmp show dragonBmp8; // Poi 128: send as 8-bit
 import 'package:PixelProps/preview_cache.dart';
 import 'package:PixelProps/pattern_backup.dart';  // 2.7
 import 'package:PixelProps/diagnostics.dart';  // 2.7
@@ -23,6 +24,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'dart:convert';
 import 'package:PixelProps/constants.dart' as Constants;
 import 'package:PixelProps/drag_list.dart';
+import 'package:PixelProps/image_lab.dart'; // Image Lab card and page
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'dart:io' show Platform;
 import 'package:dio/dio.dart';
@@ -228,6 +230,7 @@ class _PagesState extends State<Pages> {
       Constants.addPropLog(vString.replaceAll('\u0000', '').trimRight()); // every line, for the Diagnostics terminal
       Constants.propMessages.add(vString);
       if (isDiagnosticsLine(vString)) return; // 2.7 gyro readings and their replies: only the Diagnostics page uses them
+      if (vString.replaceAll('\u0000', '').trimLeft().startsWith("ft ")) return; // Image Lab replies: only the Image Lab page uses them
       String vMa, vMi;
 
       if (vString.startsWith("@")) {
@@ -266,6 +269,7 @@ class _PagesState extends State<Pages> {
       }  // 2.7
       if (vString.startsWith("{-n")) {
         Constants.offlineLeds = null; // a real prop: use its own LED count
+        Constants.imageLabSupported = null; // check this prop's firmware afresh
         saveDataString("number_leds", vString.substring(3));
         _needsSetup = _defaultName &&
             vString.substring(3).trim() == Constants.DEFAULT_NUMBER_LEDS;
@@ -1231,6 +1235,20 @@ dbval='5';
       );
     });
     if (dragonBytes != null) bytes = dragonBytes; // 2.7 dragon: send the fitted version
+    // Poi 128 (type '1'): send BMP patterns as 8-bit, like the dragon: about a
+    // third of the 24-bit size, so 128 x 128 fits the prop's 30 KB buffer.
+    // Exact colours up to 256, otherwise reduced to 256. The file on the phone
+    // is not changed. If it can't be converted, the original is sent as before.
+    if (Constants.prop_type == '1' &&
+        dragonBytes == null &&
+        bytes.length > 2 &&
+        bytes[0] == 0x42 && bytes[1] == 0x4D) { // "BM": BMP files only
+      final Uint8List? b8 = await pbmp.dragonBmp8(bytes);
+      if (b8 != null) {
+        print("Poi 128: sending as 8-bit, ${bytes.length} -> ${b8.length} bytes");
+        bytes = b8;
+      }
+    }
     print("file size is");
     print(bytes.length);
 
@@ -4047,6 +4065,26 @@ dbval='5';
                         return to < 80;
                       },
                       dragElevation: 8.0,
+                      // Drag a row onto the bin to remove it from the
+                      // sequence (the pattern file itself is not deleted)
+                      onDelete: (index) {
+                        if (index < 0 || index >= sequence.length) return;
+                        final removed = sequence.removeAt(index);
+                        setState(() {}); // rows are rebuilt from sequence
+                        final name = removed[0].toString();
+                        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                          content: Text('Removed "$name" from the sequence'),
+                          action: SnackBarAction(
+                            label: 'Undo',
+                            onPressed: () {
+                              if (!mounted) return;
+                              setState(() => sequence.insert(
+                                  index.clamp(0, sequence.length), removed));
+                            },
+                          ),
+                        ));
+                      },
                     );
 
                     display_sequence = false;
@@ -5177,6 +5215,7 @@ dbval='5';
                               );
                             }
                           })),
+                      ImageLabCard(bleCharacteristic, connect), // fine-tune images, live (firmware 2.7.004+)
                       // Custom command tile removed: the Diagnostics page has a terminal
                       Card(child: ListTile( // 2.7 Diagnostics: gyro readings and a terminal
                           leading: const Icon(Icons.monitor_heart_outlined, color: AppColors.orange), // 2.7

@@ -13,6 +13,10 @@ void update_hoopfx(bool pixel_props_live);
 /* 2.7 Restart into the updater if the prop has one (does not return then).
    Returns false, having changed nothing, if there is no updater. */
 bool update_via_updater(void); // 2.7
+/* 2.7 Replace the updater over Wi-Fi if the server's hoopfx.bin differs from the one in the // 2.7
+   prop's updater slot (or that one is damaged). Firmware untouched; safe if the power goes. */ // 2.7
+void update_refresh_updater(void); // 2.7
+bool update_has_updater_slot(void); // 2.7 converted prop (has the updater slot)?
 
 #include <stddef.h>
 
@@ -24,6 +28,9 @@ bool update_app_connected(void);
 void update_send_to_app(const char *message);
 /* 2.7 Update diagnostics: prints a line on the serial monitor and sends it to the app as {-ouL<text>. */
 void update_log(const char *fmt, ...); // 2.7
+/* 2.7 Old download route LEDs: spoke 1 LEDs 1 and 7 purple, LEDs 2-6 green progress (filled 0-5), // 2.7
+   every other LED off. With blink, the next unlit green blinks every 250 ms. */ // 2.7
+void update_leds(int filled, bool blink); // 2.7
 
 
 #endif /* OTA_H */
