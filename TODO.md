@@ -340,3 +340,11 @@ NEXT PROJECT: SPI+DMA driver (branch dma-spi-driver, use a git worktree).
 
 
 
+Dragon
+Image picker needs zoom, 
+Way of stretching image to fit in pixel display
+
+
+
+
+
