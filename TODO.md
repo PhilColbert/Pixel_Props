@@ -37,28 +37,18 @@ Flash room now ~78.5 KB. Further savings if needed: HOOP_DEBUG off (~10-30 KB), 
 
 Last updated: 1 December 2026. Tick a box by changing `[ ]` to `[x]`.
 
-## 1. Housekeeping
-- [ ] Commit and push the latest app changes (`flutter/lib/pages.dart` differed from GitHub on 28 Nov). Run `git status` first.
-- [ ] Work only in `pixelprops-repo`. Treat the older project folders as backups, and delete them only when you're sure.
-- [ ] Keep any flash backups private, as they may contain passwords.
-- [ ] Check the public repo for anything private. `flutter_native_integration.env` is on GitHub; it is a generated file that held local folder paths when last checked.
-- [ ] Check whether the old public repo `PhilColbert/pixelprops` should stay public (its contents haven't been checked).
+
 
 ## Next tests on the prop (changes from 1 December)
-- [ ] Commit and push `flutter/lib/preview_cache.dart` (the animated thumbnail fix).
-- [ ] A normal pattern upload to any prop still works (uploads up to 30,000 bytes still go through the RAM buffer).
+
 - [ ] Send an animated GIF to the dragon. On the serial monitor look for `streamed straight to flash` (if it's over 30K), then `OK (animation, N frames ...)`, then `Dragon: animation ...` when it plays.
 - [ ] Colour table now 256 entries: check an 8-bit pattern (e.g. a dragon upload or the cat) and a 4-bit one (e.g. the atom) still look right.
-- [ ] Animated thumbnails in My Patterns no longer jump about.
+
 
 ## 2. To decide (don't change without a clear yes)
 - [ ] Reduce the colour table: `CRGB palette[3000]` to `[256]` in `Bitmap.h`. Saves 8,232 bytes of RAM.
-- [ ] After an update the app shows "Done" and says to restart the app. Decide whether you still want a "Restart app" pop-up.
 - [ ] Speed up Wi-Fi updates (Bluetooth stays on).
-- [ ] Secure the updates. They use plain HTTP, and no check that the file is genuine was found.
-- [ ] More image space: try an 8MB or 16MB board.
 - [ ] More image space: line compression for BMPs.
-- [ ] Smaller update-only program: build a test one and measure it.
 
 ## 3. Known code issues (not fixed)
 - [ ] Line counter `tick` stops at 255: lines after 256 aren't reached in continuous playback, and some shorter images can jump when it wraps.
