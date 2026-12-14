@@ -371,6 +371,9 @@ Flashing on and off?
 look into gpio wake with current usb dev board
 
 Web
+
+Https plus we need to make autoupdate on teh server or my pc
+
 Look at seo website
 build a web flasher
 Add flutter to website, stalls on second page? - it pairs the prop ? so can we not work with that to make web version working then i can just install on iphone pwa - or go to wifi ?
