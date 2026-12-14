@@ -363,12 +363,13 @@ upload pattern for dragon greyed out ?
 
 esp32
 Runtime from new 
-last session stats, speeds , accelerometer info?  - on other cpu?
+last session stats, speeds , accelerometer info?  - on other cpu, maybe save as we go and then on next connection open and transfer to app, app stores dates, times used, all info.
 Angle of spokes - later
 Test battery voltage against adac thingy and confirm , think we need two resistors.cant remember 
 Standby dragon pauses 
 Flashing on and off?
 look into gpio wake with current usb dev board
+
 
 Web
 
