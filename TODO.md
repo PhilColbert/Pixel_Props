@@ -346,5 +346,42 @@ Way of stretching image to fit in pixel display
 
 
 
+App
+
+Share seq to ppl
+Share pattern to ppl
+Read whats on prop and upload back to app
+Check if need to save seq when closing app if haven't 
+Check before reset to save seq and my patterns
+mage editor, add banner, so text that fills the space and length and colour and font , scroll bar on bottom of pixels to move
+Zoom in and out
+Add fans to dragon selector
+Add startup asking what size of dragon or fans    , hownmant pixels and size of black circle
+Shows size in KB of image
+When you press save on a pattern it loads the last one
+upload pattern for dragon greyed out ?
+
+esp32
+Runtime from new 
+last session stats, speeds , accelerometer info?  - on other cpu?
+Angle of spokes - later
+Test battery voltage against adac thingy and confirm , think we need two resistors.cant remember 
+Standby dragon pauses 
+Flashing on and off?
+look into gpio wake with current usb dev board
+
+Web
+Look at seo website
+build a web flasher
+Add flutter to website, stalls on second page? - it pairs the prop ? so can we not work with that to make web version working then i can just install on iphone pwa - or go to wifi ?
+
+Misc
+Upload all designs so far
+
+
+
+
+
+
 
 
