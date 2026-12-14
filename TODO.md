@@ -384,6 +384,10 @@ Upload all designs so far
 
 
 
+Hardware
+
+Battery cap so wire is bent from wire entrance back on itself and then uncoils as we take the lid off, knotted both at botton of hub and inside the cap, ask ai for more ideas ?
+
 
 
 
