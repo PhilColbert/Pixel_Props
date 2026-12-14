@@ -39,28 +39,13 @@ Last updated: 1 December 2026. Tick a box by changing `[ ]` to `[x]`.
 
 
 
-## Next tests on the prop (changes from 1 December)
+**ESP32**
 
 - [ ] Send an animated GIF to the dragon. On the serial monitor look for `streamed straight to flash` (if it's over 30K), then `OK (animation, N frames ...)`, then `Dragon: animation ...` when it plays.
 - [ ] Colour table now 256 entries: check an 8-bit pattern (e.g. a dragon upload or the cat) and a 4-bit one (e.g. the atom) still look right.
-
-
-## 2. To decide (don't change without a clear yes)
 - [ ] Reduce the colour table: `CRGB palette[3000]` to `[256]` in `Bitmap.h`. Saves 8,232 bytes of RAM.
 - [ ] Speed up Wi-Fi updates (Bluetooth stays on).
-- [ ] More image space: line compression for BMPs.
-
-## 3. Known code issues (not fixed)
-- [ ] Line counter `tick` stops at 255: lines after 256 aren't reached in continuous playback, and some shorter images can jump when it wraps.
-- [ ] Number of LEDs: the text from the app has no end marker before it is converted to a number.
-- [ ] Wi-Fi name and password buffers on the prop are 32 characters. The update form limits entry to 31, but the prop itself doesn't check.
-- [ ] If an update stops early, the prop can keep retrying.
-- [ ] A changed Wi-Fi name is only loaded when the prop starts.
-
-## 4. Dragon staff: animated GIFs
-
-The app turns the GIF into frames and the prop plays one frame at a time, so the animation runs while the IMU keeps the picture still.
-
+- [ ] More image space: line compression for BMPs. ------------------!
 - [ ] Try first (quick): the app turns the GIF into one tall 8-bit BMP, with 71x71 frames stacked top to bottom. The prop sees a dragon image that is a whole number of 71-pixel frames tall and draws one frame at a time on a timer. Uses the existing upload, storage and BMP reader. Limited by the 30K upload buffer: about 5 frames at 8-bit, or 11 at 4-bit.
 - [ ] Then (longer animations): use a proper animation file: a small header (size, frame count, one shared palette, the delay for each frame), then the frames. The prop writes it to flash as it arrives instead of collecting it in RAM, so it is only limited by storage: about 300 8-bit frames on a 4MB prop. Play by reading one frame (about 5K, about 1.3 ms) into a second buffer while the current frame is drawn.
 - [ ] In the app, convert GIF to frames with the Dart `image` package: read the frames and delays, resize to 71x71, crop to the circle, and make one palette for all frames so colours don't flicker.
@@ -98,16 +83,7 @@ More flash storage doesn't give more RAM. Only about 34K is spare in normal use 
 
 ## 6. New hardware (ESP32-S3)
 
-Moving from the ESP32 to the ESP32-S3: built-in USB, 8MB PSRAM, more flash. The firmware needs porting (S3 build, new pin numbers, PSRAM on, check the bit-bang LED driver on the S3).
-
-- [ ] Buy to test: M5Stack AtomS3R Proto Kit without Screen (AtomS3R Ext, C126-EXT), about £15.80 at The Pi Hut. ESP32-S3-PICO-1-N8R8 (8MB flash + 8MB PSRAM), BMI270 + BMM150 motion sensor built in, 14 usable pins (G3/G4/G9/G10/G11/G12/G13/G14/G17/G21/G40/G42/G46/G48), USB-C straight to the S3. Get 2-3: one per dragon end plus one for the bench. Top pick for electronics in the hub.
-- [ ] Other options: Seeed XIAO ESP32-S3 Plus (16MB/8MB, 21x17.8mm, fits inside the 20mm tube, but only 100mA charging, U.FL antenna); Unexpected Maker OMGS3 (25x10mm, charger and fuel gauge, 8MB/2MB, no IMU).
-- [ ] Power for the AtomS3R: no battery charger and it runs from 5V, so add a lithium charger + 5V boost board for the 16650 (Wi-Fi peaks at 350mA, plus the LEDs).
-- [ ] Pins the current firmware uses (for the port): LEDs 4/12, 25/27, 21/23; IMU SDA 5 / SCL 18; battery 34 and 35 (reads both, uses the higher); random seed reads 14 (use esp_random() on the S3).
-- [ ] On the S3: LED pins numbered under 32 (the bit-bang driver uses one 32-bit register); battery on ADC1 (GPIO1-10), as ADC2 doesn't work while Wi-Fi is on; keep GPIO19/20 for USB; avoid the strapping pins 0, 3, 45, 46; GPIO26 and 33-37 are used by the PSRAM.
 - [ ] Battery divider: the S3 reads up to about 3.1V, but the current 183/150 divider gives about 3.4V at 4.2V. Change it (for example two equal resistors) and the number in getBattery().
-- [ ] Antenna must be outside the carbon tube (carbon blocks radio): put it in the hub or end cap.
-- [ ] Replaces the ESP32-PICO-V3-02 / ItsyBitsy idea (the S3 has built-in USB and more PSRAM).
 
 ## 7. USB on the props (no more taking them apart)
 - [ ] Future props: wire the USB socket's data lines to the board, not just charging. On the S3, D- goes to GPIO19 and D+ to GPIO20 (no extra chip). On a classic ESP32 you need a USB-serial chip plus the auto-reset transistors.
