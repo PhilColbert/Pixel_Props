@@ -6,7 +6,6 @@ Last updated: 15 December 2026, checked against the code.
 - `[ ]` = still to do
 - **Part done** = some of it works; the note says what is left
 
-Contents: [Test next](#test-next) · [Next projects](#next-projects) · [Firmware](#firmware) · [Free up RAM](#free-up-ram) · [Starter patterns](#starter-patterns) · [App](#app) · [Website](#website) · [Hardware](#hardware) · [Feature ideas](#feature-ideas) · [Needs explaining](#needs-explaining) · [Done](#done)
 
 ## Test next
 
@@ -112,7 +111,6 @@ Starter patterns held by the app instead of the firmware. **Part done.**
 - [ ] Before a reset, check whether to save the sequence and My Patterns. **Part done:** it offers a patterns backup, but not the sequence.
 - [ ] When you press save on a pattern it loads the last one.
 - [ ] Upload pattern for dragon greyed out?
-- [ ] Guess the name for a new pattern from the filename.
 
 ### Image editor
 
@@ -185,10 +183,6 @@ An "SD NAND" chip is a soldered-on chip that works exactly like an SD card: no s
 - [ ] If they are ever sold: a board using the bare chip needs its own radio certification. A pre-certified module (for example ESP32-S3-WROOM-1-N16R8) avoids most of that.
 - [ ] 8MB of flash is enough for the 120-pattern limit (about 5.7MB of storage after the 576K updater and the 1792K firmware). Use SD NAND for long animations rather than a bigger flash chip.
 
-## Feature ideas
-
-Keep RAM in mind (about 34K spare), and every feature must keep Wi-Fi updates working.
-
 ### Community and location
 
 - [ ] Spinners nearby on a map: opt-in "I'm out spinning" check-in sent to a small server (for example on ledhoop.co.uk). Show only a rough area, expire check-ins after about an hour, one tap to hide. Tap a dot to ask to join.
@@ -256,7 +250,6 @@ Keep RAM in mind (about 34K spare), and every feature must keep Wi-Fi updates wo
 
 - [ ] Tilt colours: each end changes colour or pattern depending on whether it is tilted up or down (or level). One end goes up as the other goes down, so the two ends naturally show different colours, e.g. fire red going up and ice blue going down, or a different pattern for each.
   - How: use the accelerometer axis that points **along the staff** on each end, so it reads gravity as the staff tilts (about +1 g pointing up, -1 g down, 0 level). The spinning doesn't affect it. With the sensor as fitted now the staff spins about **y**, so that is the axis to use (it was planned as z).
-  - The faulty sensor (x stuck at 16 g) was replaced on 15 December, and the new one reads correctly. Check the axis changes from about -1 to +1 as an end is tilted.
   - Ideas: blend smoothly between two colours with the tilt; switch pattern past a set angle; each end has its own setting (ties in with the left / right end settings).
 
 ### Effects that react to the spin
@@ -271,11 +264,6 @@ These four are made as animated GIFs in `images/dragon`. They don't react to the
 - [x] Portal / vortex: swirling purple and blue that seems to suck inward.
 - [x] Star warp: dots streaming outward from the centre, like hyperspace.
 
-## Needs explaining
-
-Left exactly as written, because I wasn't sure what was meant:
-
-- [ ] Flashing on and off?
 
 ## Done
 
