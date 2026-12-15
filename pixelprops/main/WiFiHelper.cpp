@@ -47,8 +47,10 @@ void WiFi_setup()
 {
 
 
+  update_busy_blink(); // 2.7 2.7.029 flashing light while connecting
   WiFi.mode(WIFI_OFF);
   delay(500);
+  update_busy_blink(); // 2.7
 
 
   //v1.15
@@ -90,6 +92,7 @@ delay(100);
 
     while (WiFi.status() != WL_CONNECTED) {
       delay(500);
+      update_busy_blink(); // 2.7 2.7.029
       timeout++;
       attempts++;
 

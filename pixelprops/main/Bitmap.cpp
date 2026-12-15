@@ -198,6 +198,7 @@ template<typename SourceType> BMP_Status Bitmap::_load(SourceType &source)
 }
 
 void Bitmap::next() {
+  fail_said = false;                                                                 // 2.7 2.7.023 a new picture may report again
   #ifdef HOOP_DEBUG
    Serial.println("Not Freeing palette");
    #endif
@@ -208,6 +209,7 @@ void Bitmap::next() {
 }
 
 void Bitmap::nextFree() {
+  fail_said = false;                                                                 // 2.7 2.7.023 a new picture may report again
   #ifdef HOOP_DEBUG
    Serial.println("Freeing palette ");
    #endif
@@ -219,15 +221,29 @@ void Bitmap::nextFree() {
 }
 
 
+void Bitmap::failNote(File &source, uint8_t why)                                     // 2.7 2.7.023 once per picture: what is wrong with the file, for the diagnostics screen
+{                                                                                    // 2.7
+  if (fail_said) return;                                                             // 2.7
+  fail_said = true;                                                                  // 2.7
+  fail_why = why;                                                                    // 2.7
+  fail_len = source.size();                                                          // 2.7
+  for (int i = 0; i < 4; i++) fail_start[i] = 0;                                     // 2.7
+  source.seek(0);                                                                    // 2.7
+  source.read(fail_start, 4);                                                        // 2.7
+  fail_new = true;                                                                   // 2.7
+}                                                                                    // 2.7
 void Bitmap::displayRow(File &source, uint32_t tick) { // 2.7 was uint8_t tick
  // Serial.println("Bitmap::displayRow:File");
   if (dragon) {                                            // 2.7
     if (!loaded) {                                         // 2.7
       BMP_Status st = load(source);                        // 2.7 status kept for the diagnostics
+      dragon_pic++;                                        // 2.7 2.7.028
       if (st == BMP_OK && !dragonAnimStart(source)) dragonLoadFile(source); // 2.7 animation, else the whole image into memory
 #ifdef DRAGON_DIAG                                         // 2.7
       if (!dragon_diag_said) { dragonDiag(source, st); dragon_diag_said = true; } // 2.7 once per pattern
 #endif                                                     // 2.7
+      if (st != BMP_OK) failNote(source, st);                                        // 2.7 2.7.023
+      else if (!dragon_anim && dragon_img == nullptr) failNote(source, 100);         // 2.7 2.7.023 header fine, but nothing to draw
       if (st != BMP_OK) { return; };                       // 2.7
     }                                                      // 2.7
     if (dragon_anim) {                                     // 2.7 animation: load the next frame a piece at a time
@@ -238,7 +254,8 @@ void Bitmap::displayRow(File &source, uint32_t tick) { // 2.7 was uint8_t tick
     return;                                                // 2.7
   }                                                        // 2.7
   if (!loaded) {
-    if (load(source) != BMP_OK) { return; };
+    BMP_Status st = load(source);                                                    // 2.7 2.7.023 status kept for the diagnostics screen
+    if (st != BMP_OK) { failNote(source, st); return; }                              // 2.7 2.7.023
     ramFill(source); // 2.7 whole picture into RAM if there is room (2.7.010)
   }
   if (ram_img) { _Ram_wrapper w(ram_img, data_offs); return _displayRow(w, tick); } // 2.7 from RAM: no flash read per column (flash refills every 4 KB left a gap)
@@ -253,6 +270,7 @@ void Bitmap::displayRow(const uint8_t *pgm_addr, uint32_t tick) { // 2.7 was uin
   if (dragon) {                                            // 2.7
     if (!loaded) {                                         // 2.7
       if (load(pgm_addr) != BMP_OK) { return; };           // 2.7
+      dragon_pic++;                                        // 2.7 2.7.028
     }                                                      // 2.7
 #ifdef DRAGON_DEBUG                                                              // 2.7
     if (!dragon_dbg_builtin_said) {                                              // 2.7 once per pattern (speed test check removed)
@@ -381,6 +399,9 @@ extern int pattern_delay;                                                       
 
 volatile float dragon_gyro_rps = 0;                                              // 2.7
 volatile bool dragon_gyro_ok = false;                                            // 2.7
+volatile float dragon_used_rps = 0, dragon_used_deg = 0;                             // 2.7 2.7.012 report only, see Bitmap.h
+volatile uint32_t dragon_draws = 0;                                                  // 2.7 2.7.012
+bool dragon_up_set = false;                                                          // 2.7 2.7.016 see Bitmap.h
 static float dragonRps()                                                         // 2.7
 {                                                                                // 2.7
   static const int speeds[21] = {                                                // 2.7 slowest .. fastest
@@ -413,6 +434,7 @@ void Bitmap::dragonFree()                                                       
   for (int k = 0; k < 2; k++)                                                    // 2.7 animation buffers
     if (dragon_anim_buf[k] != nullptr) { free(dragon_anim_buf[k]); dragon_anim_buf[k] = nullptr; } // 2.7
   dragon_anim = false;                                                           // 2.7
+  dragon_fire = false;                                                               // 2.7 2.7.027
   dragon_dbg_builtin_said = false;                                               // 2.7 next pattern may print again
   dragon_diag_said = false;                                                      // 2.7 next pattern prints its diagnostics
 }                                                                                // 2.7
@@ -523,6 +545,12 @@ bool Bitmap::dragonAnimStart(File &source)                                      
     dragonFree();                                                                // 2.7 spokes go black
     return true;                                                                 // 2.7 still an animation: don't load it whole
   }                                                                              // 2.7
+  bool fire = false;                                                                 // 2.7 2.7.027 a fire file holds FIRE in the unused "important colours" field
+  if (bpp == 8)                                                                      // 2.7
+  {                                                                                  // 2.7
+    source.seek(50);                                                                 // 2.7
+    fire = (source.read(hb, 4) == 4 && hb[0] == 'F' && hb[1] == 'I' && hb[2] == 'R' && hb[3] == 'E'); // 2.7
+  }                                                                                  // 2.7
   source.seek(data_offs);                                                        // 2.7 frame 0
   if (source.read(dragon_anim_buf[0], fb) != fb) {                               // 2.7
     Serial.println("Dragon: animation read failed");                             // 2.7
@@ -530,6 +558,7 @@ bool Bitmap::dragonAnimStart(File &source)                                      
     return true;                                                                 // 2.7
   }                                                                              // 2.7
   dragon_anim = true;                                                            // 2.7
+  dragon_fire = dragon_fire_fresh = fire;                                            // 2.7 2.7.027
   dragon_anim_frames = n;                                                        // 2.7
   dragon_anim_ms = (ms >= 20) ? ms : DRAGON_ANIM_MS_DEFAULT;                     // 2.7
   dragon_anim_frame_bytes = fb;                                                  // 2.7
@@ -566,9 +595,11 @@ void Bitmap::dragonAnimStep(File &source)                                       
   dragon_anim_buf[1] = t;                                                        // 2.7
   dragon_anim_next = (dragon_anim_next + 1) % dragon_anim_frames;                // 2.7
   dragon_anim_got = 0;                                                           // 2.7
-  dragon_anim_due_ms += dragon_anim_ms;                                          // 2.7 steady timing
-  if ((int32_t)(now - dragon_anim_due_ms) > (int32_t)dragon_anim_ms)             // 2.7 far behind (e.g. after a pause)
-    dragon_anim_due_ms = now + dragon_anim_ms;                                   // 2.7
+  int ms = dragon_anim_ms;                                                       // 2.7 2.7.030 time this frame is shown
+  if (dragon_fire) { ms = ms * 100 / constrain(fire_rate, 25, 300); if (ms < 20) ms = 20; } // 2.7 2.7.030 Fire Dragon: its own speed
+  dragon_anim_due_ms += ms;                                                      // 2.7 steady timing (2.7.030: was dragon_anim_ms, 3 places)
+  if ((int32_t)(now - dragon_anim_due_ms) > ms)                                  // 2.7 far behind (e.g. after a pause)
+    dragon_anim_due_ms = now + ms;                                               // 2.7
 }                                                                                // 2.7
 // Colour of one image pixel. x left to right, y bottom to top (BMP row order).  // 2.7
 CRGB Bitmap::dragonPixel(const uint8_t *img, int x, int y)                       // 2.7
@@ -576,13 +607,71 @@ CRGB Bitmap::dragonPixel(const uint8_t *img, int x, int y)                      
   if (x < 0 || y < 0 || x >= width || y >= dragon_h) return CRGB::Black;        // 2.7 was height
   const uint8_t *row = img + dragon_pix_offs + (uint32_t)y * row_bytes;          // 2.7 was data_offs
   switch (bpp) {                                                                 // 2.7
-    case 8:  return palette[row[x]];                                             // 2.7
-    case 4:  return palette[(x & 1) ? (row[x >> 1] & 0x0F) : (row[x >> 1] >> 4)]; // 2.7
-    case 24: return CRGB(row[x * 3 + 2], row[x * 3 + 1], row[x * 3]);            // 2.7 stored as B,G,R
-    case 1:  return palette[(row[x >> 3] & (0x80 >> (x & 7))) ? 1 : 0];          // 2.7
+    case 8:  return dragon_pal[row[x]];                                          // 2.7 2.7.028 was palette
+    case 4:  return dragon_pal[(x & 1) ? (row[x >> 1] & 0x0F) : (row[x >> 1] >> 4)]; // 2.7
+    case 24: {                                                                   // 2.7 2.7.028 no colour table: each pixel's colour is changed
+      CRGB c(row[x * 3 + 2], row[x * 3 + 1], row[x * 3]);                        // 2.7 stored as B,G,R
+      return dragon_tint ? lab_dragon_colour(c) : c;                             // 2.7
+    }                                                                            // 2.7
+    case 1:  return dragon_pal[(row[x >> 3] & (0x80 >> (x & 7))) ? 1 : 0];          // 2.7
     default: return CRGB::Black;                                                 // 2.7 16-bit not supported
   }                                                                              // 2.7
 }                                                                                // 2.7
+// 2.7.027 Fire Dragon. Each pixel's colour number is its heat (0 = black, 255 = hottest), so // 2.7
+// the whole animation is recoloured by rewriting palette[256]. Written by the app chat. // 2.7
+FireCol fire_col[4] = { {20,100,0}, {120,100,10}, {215,100,20}, {290,100,30} };      // 2.7
+int  fire_n = 4;                                                                     // 2.7
+int  fire_rate = 100;                                                                // 2.7 2.7.030 *fd rate
+bool fire_spin = false;                                                              // 2.7
+static float fire_hue = 20, fire_sat = 100;                                          // 2.7 shown now; they glide to the chosen colour
+static int  fire_pick = 0;                                                           // 2.7
+static void fire_hsv(float h, float s, float v, uint8_t *r, uint8_t *g, uint8_t *b)  // 2.7
+{                                                                                    // 2.7 plain HSV, the same sums as the app's preview (not FastLED's "rainbow" hues)
+  h = fmodf(h, 360.0f); if (h < 0) h += 360.0f;                                      // 2.7
+  float c = v * s, x = c * (1 - fabsf(fmodf(h / 60.0f, 2.0f) - 1)), m = v - c, R = 0, G = 0, B = 0; // 2.7
+  switch ((int)(h / 60.0f)) { case 0: R=c; G=x; break; case 1: R=x; G=c; break; case 2: G=c; B=x; break; // 2.7
+                              case 3: G=x; B=c; break; case 4: R=x; B=c; break; default: R=c; B=x; } // 2.7
+  *r = lroundf((R + m) * 255); *g = lroundf((G + m) * 255); *b = lroundf((B + m) * 255); // 2.7
+}                                                                                    // 2.7
+static void fire_palette(CRGB *pal, float hue, float sat)                            // 2.7 entry 0 = black, 255 = hottest
+{                                                                                    // 2.7
+  static const float at[7]  = { 0, 0.10f, 0.30f, 0.52f, 0.74f, 0.92f, 1 };           // 2.7
+  static const float off[7] = { -23, -23, -18, 0, 16, 29, 32 };                      // 2.7 hot parts lean to a brighter hue
+  static const float st[7]  = { 1, 1, 1, 1, 1, 0.85f, 0.42f };                       // 2.7
+  static const float val[7] = { 0, 0.35f, 0.84f, 1, 1, 1, 1 };                       // 2.7
+  float lean = sinf(hue * 3.0f * (float)M_PI / 180.0f);                              // 2.7
+  for (int i = 0, k = 0; i < 256; i++) {                                             // 2.7
+    float p = i / 255.0f;                                                            // 2.7
+    while (k < 5 && p > at[k + 1]) k++;                                              // 2.7
+    float t = (p - at[k]) / (at[k + 1] - at[k]);                                     // 2.7
+    fire_hsv(hue + lean * (off[k] + (off[k + 1] - off[k]) * t), (st[k] + (st[k + 1] - st[k]) * t) * sat / 100.0f, // 2.7
+             val[k] + (val[k + 1] - val[k]) * t, &pal[i].r, &pal[i].g, &pal[i].b);   // 2.7
+  }                                                                                  // 2.7
+}                                                                                    // 2.7
+static bool fire_step(CRGB *pal, float rps, float dt, bool fresh)                    // 2.7 once per drawn frame; true = colours rebuilt
+{                                                                                    // 2.7
+  static float speed = 0, last_h = -999, last_s = -999, wait = 0;                    // 2.7
+  rps = fabsf(rps);                                                                  // 2.7
+  if (fresh) { speed = rps; last_h = -999; }                                         // 2.7
+  if (dt > 0.1f) dt = 0.1f;                                                          // 2.7
+  speed += (rps - speed) * (1 - expf(-dt / 0.15f));                                  // 2.7 smooth the gyro a little
+  int n = constrain(fire_n, 1, 4), best = 0;                                         // 2.7
+  if (fire_pick >= n) fire_pick = 0;                                                 // 2.7
+  for (int i = 1; i < n; i++) {                                                      // 2.7 highest start speed reached
+    float from = fire_col[i].from / 10.0f - (i == fire_pick ? 0.15f : 0);            // 2.7 0.15 slack: no flicking at the edge
+    if (speed >= from && fire_col[i].from >= fire_col[best].from) best = i;          // 2.7
+  }                                                                                  // 2.7
+  fire_pick = best;                                                                  // 2.7
+  float d = fmodf(fire_col[best].hue - fire_hue + 540.0f, 360.0f) - 180.0f;          // 2.7 shortest way round the colours
+  float k = fresh ? 1 : 1 - expf(-dt / 0.25f);                                       // 2.7 most of the way in half a second
+  fire_hue = fmodf(fire_hue + d * k + 360.0f, 360.0f);                               // 2.7
+  fire_sat += (fire_col[best].sat - fire_sat) * k;                                   // 2.7
+  wait += dt;                                                                        // 2.7
+  if (!fresh && (wait < 0.02f || (fabsf(fire_hue - last_h) < 0.5f && fabsf(fire_sat - last_s) < 0.5f))) return false; // 2.7
+  wait = 0; last_h = fire_hue; last_s = fire_sat;                                    // 2.7
+  fire_palette(pal, fire_hue, fire_sat);                                             // 2.7
+  return true;                                                                       // 2.7
+}                                                                                    // 2.7
 
 void Bitmap::dragonDraw(const uint8_t *img)                                      // 2.7
 {                                                                                // 2.7
@@ -592,12 +681,23 @@ void Bitmap::dragonDraw(const uint8_t *img)                                     
   if (dragon_dbg_end_us) dragon_dbg_other_us += now - dragon_dbg_end_us;         // 2.7 time spent outside drawing
 #endif                                                                           // 2.7
   float dt = (now - dragon_last_us) / 1000000.0f;                                // 2.7
-  if (dragon_last_us == 0 || dt > 0.5f) dt = 0;                                  // 2.7 first frame or after a pause
+  if (dragon_last_us == 0 || dt > ((dragon_up_set && dragon_gyro_ok) ? 3.0f : 0.5f)) dt = 0; // 2.7 2.7.016 upright set: keep turning through the gap between pictures (was always 0.5); first frame or after a pause
   dragon_last_us = now;                                                          // 2.7
   float rps = dragon_gyro_ok ? dragon_gyro_rps : dragonRps();                    // 2.7 the real spin from the gyro, else the slider's guess
   dragon_angle += dt * rps * 2.0f * PI;                                          // 2.7 was dragonRps()
   if (dragon_angle >= 2.0f * PI) dragon_angle = fmodf(dragon_angle, 2.0f * PI);  // 2.7
   if (dragon_angle < 0) dragon_angle = 2.0f * PI + fmodf(dragon_angle, 2.0f * PI); // 2.7 spinning the other way
+  dragon_used_rps = rps; dragon_used_deg = dragon_angle * 180.0f / PI; dragon_draws = dragon_draws + 1; // 2.7 2.7.012 for the Bluetooth report, nothing is changed
+  lab_dragon_tick();                                                                 // 2.7 2.7.028 Image Lab settings changed from the app
+  bool recolour = (dragon_pal_pic != dragon_pic || dragon_pal_lab != dragon_lab_count); // 2.7 2.7.028 new picture or new settings
+  if (dragon_fire) { recolour |= fire_step(palette, rps, dt, dragon_fire_fresh); dragon_fire_fresh = false; } // 2.7 2.7.027 colour the fire for this speed (2.7.028: true = palette rewritten)
+  if (recolour)                                                                      // 2.7
+  {                                                                                  // 2.7
+    dragon_pal_pic = dragon_pic; dragon_pal_lab = dragon_lab_count;                  // 2.7
+    if (dragon_tint && bpp <= 8) for (int i = 0; i < 256; i++) shown[i] = lab_dragon_colour(palette[i]); // 2.7 always from the picture's own colours
+    dragon_pal = dragon_tint ? shown : palette;                                      // 2.7 neutral: exactly as before
+  }                                                                                  // 2.7
+  bool with_spokes = dragon_fire && fire_spin;                                       // 2.7 2.7.027 the fire turns with the staff: each spoke always reads the same line of it
 
   if (img == nullptr) {                                                          // 2.7 image could not be loaded: spokes off
 #ifdef DRAGON_DEBUG                                                              // 2.7
@@ -615,11 +715,12 @@ void Bitmap::dragonDraw(const uint8_t *img)                                     
   float scale = half / (DRAGON_HUB_GAP + (dragon_leds - 1) + DRAGON_LED_HALF);   // 2.7 image edge at the last LED's outer edge; was DRAGON_HUB_GAP + dragon_leds
 
   for (int s = 0; s < DRAGON_SPOKES; s++) {                                      // 2.7
-    float a = dragon_angle + s * (2.0f * PI / DRAGON_SPOKES)                     // 2.7 spoke angle
+    float a = (with_spokes ? 0 : dragon_angle) + s * (2.0f * PI / DRAGON_SPOKES) // 2.7 spoke angle 2.7.027 fire can turn with the spokes
               + DRAGON_IMAGE_ROTATION * PI / 180.0f;                             // 2.7 undo the app's turn
     float c = cosf(a), sn = sinf(a);                                             // 2.7
     for (int i = 0; i < dragon_leds; i++) {                                      // 2.7 LED 0 is at the hub end
-      float r = (DRAGON_HUB_GAP + i) * scale;                                    // 2.7
+      if (dragon_eo && (i & 1)) { dragon_spoke[s][i] = CRGB::Black; continue; }  // 2.7 2.7.028 Image Lab: every other LED off
+      float r = (DRAGON_HUB_GAP + (dragon_flip ? dragon_leds - 1 - i : i)) * scale; // 2.7 2.7.028 flip: hub and tip swapped (was i)
       int x = (int)lroundf(cx + r * c);                                          // 2.7
       int y = (int)lroundf(cy + r * sn);                                         // 2.7
       dragon_spoke[s][i] = dragonPixel(img, x, y);                               // 2.7

@@ -114,8 +114,12 @@ class LoadSaveSequenceState extends State<LoadSaveSequence> {
       }
     }
 
-    current_sequence = await loadDataString(Constants.CURRENT_SEQUENCE) ??
-        Constants.SAMPLE_SEQUENCE_FILENAME;
+    // 2.7 The sequence on screen. Was always the last one loaded, so after New or
+    // Save as, Save wrote over that older sequence.
+    current_sequence = sequence_file_name.isNotEmpty // 2.7
+        ? sequence_file_name // 2.7
+        : await loadDataString(Constants.CURRENT_SEQUENCE) ??
+            Constants.SAMPLE_SEQUENCE_FILENAME;
 
     return true;
   }
@@ -152,6 +156,7 @@ class LoadSaveSequenceState extends State<LoadSaveSequence> {
     print(jsonList);
     print(json.encode(jsonList));
     f.writeAsStringSync(json.encode(jsonList));
+    saveDataString(Constants.CURRENT_SEQUENCE, f.path); // 2.7 the one to open next time, as Load does
 
     //   Navigator.of(context).pop();
 
@@ -213,6 +218,7 @@ class LoadSaveSequenceState extends State<LoadSaveSequence> {
                   SaveFile(sequencenamecontroller.text);
                 }
                 Navigator.pop(context, sf);
+                Navigator.pop(this.context, sf); // 2.7 back to the sequence, now with its new name (as Load does)
               },
             ),
           ],

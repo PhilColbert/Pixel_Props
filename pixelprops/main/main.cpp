@@ -177,7 +177,7 @@ char last_command;
 
 int versionMain = 2;
 int versionDot = 7; // 2.7 was 6
-int versionBuild = 10; // 2.7 build number, shown as 2.7.010 (three digits): add 1 every time the code is changed
+int versionBuild = 32; // 2.7 build number, shown as 2.7.027 (three digits): add 1 every time the code is changed
 
 #define clockPin 12   // GPIO-PIN
 
@@ -200,6 +200,10 @@ int versionBuild = 10; // 2.7 build number, shown as 2.7.010 (three digits): add
 int led_pins = 1;                    // 2.7
 uint8_t led_data_pin = DATA_PIN_1;   // 2.7 also used by writeByte() (tracer patterns t4 and t5)
 uint8_t led_clock_pin = CLOCK_PIN_1; // 2.7
+// Dragon only: typing *dpins in the diagnostics screen swaps the pins of spokes 2 and 3 // 2.7
+// (for a staff wired the wrong way round); typing it again swaps them back. Saved as // 2.7
+// "dragon_swap23" and used from the next start-up.                                  // 2.7
+bool dragon_swap23 = false;                                                          // 2.7 false = spoke 2 on 25/27, spoke 3 on 21/23, as before
 uint8_t led_global5 = 31;            // 2.7 APA102 5-bit brightness sent by the fast driver (31 = full, as before); only the LED test changes it
 bool led_poi128 = false;             // 2.7 true when prop type '1' uses the fast driver (set in setup)
 volatile bool led_test_seq = false;     // 2.7 true after *cpatt: test each sequence pattern in turn
@@ -268,6 +272,68 @@ static void stream_upload_abort() // 2.7 close and delete the temporary file
   if (SPIFFS.exists(UPLOAD_TMP)) SPIFFS.remove(UPLOAD_TMP); // 2.7
   stream_upload = false; // 2.7
 } // 2.7
+// 2.7.031 An upload that stops part way (phone gone, or nothing received for UPLOAD_QUIET_MS) is
+// dropped, and what was playing before it is put back. Before, the prop went on waiting for the// 2.7
+// rest: the LEDs stayed stopped and everything the app sent next was taken as picture data.// 2.7
+#define UPLOAD_QUIET_MS 10000                                                         // 2.7
+static SemaphoreHandle_t upload_lock = nullptr; // one of the Bluetooth task and loop() at a time// 2.7
+static int rx_conn = -1;                        // connection the message being handled came from// 2.7
+static bool upload_wait = false;                // a name or size has arrived and the upload isn't finished// 2.7
+static bool upload_sized = false;               // the size has arrived too, so data is expected// 2.7
+static int upload_conn = -1;                    // connection that is sending it      // 2.7
+static char upload_back = 's';                  // command that was running before it // 2.7
+static uint32_t upload_data_ms = 0;             // when something last arrived from that connection// 2.7
+static int upload_piece = 0;                    // bytes in its first piece; all but the last are this long// 2.7
+static int upload_skip = 0;                     // after giving up with the phone still connected: bytes it may yet send// 2.7
+static bool upload_skip_seq = false;            // those bytes are a sequence, not a picture// 2.7
+static void upload_begin(bool sized)            // call before command is changed     // 2.7
+{                                                                                     // 2.7
+  if (!upload_wait || (command != 'z' && command != 'f')) upload_back = command; // the name sets 'z' and the size 'f': keep what was there before// 2.7
+  upload_wait = true; upload_sized = sized;                                           // 2.7
+  upload_conn = rx_conn; upload_data_ms = millis();                                   // 2.7
+  upload_piece = 0; upload_skip = 0;                                                  // 2.7
+}                                                                                     // 2.7
+static void upload_drop(bool connected)         // with upload_lock held. Saves nothing// 2.7
+{                                                                                     // 2.7
+  Serial.printf("Upload: stopped part way (%s), %d bytes received - nothing saved\n", connected ? "nothing more arrived" : "phone disconnected", (incoming_pattern || incoming_sequence) ? current_byte : 0);// 2.7
+  int left = incoming_pattern ? number_bytes - current_byte : (incoming_sequence ? number_bytes_seq - current_byte : 0);// 2.7
+  upload_skip = connected ? left : 0; upload_skip_seq = incoming_sequence;            // 2.7
+  if (stream_upload) stream_upload_abort();                                           // 2.7
+  incoming_pattern = false; incoming_sequence = false;                                // 2.7
+  current_byte = 0; pattern_data_lost = false;                                        // 2.7
+  upload_wait = false;                                                                // 2.7
+  if (command == 'z' || command == 'f')         // still stopped by the upload        // 2.7
+  {                                                                                   // 2.7
+    char back = (upload_back == 0 || strchr("fmvu_", upload_back)) ? 's' : upload_back; // a flash or an update isn't something to go back to: play the sequence// 2.7
+    last_command = back;                        // first: the green flash ends with command = last_command// 2.7
+    command = back;                                                                   // 2.7
+  }                                                                                   // 2.7
+}                                                                                     // 2.7
+// If the phone carries on sending after the prop gave up, its pieces must not be taken as       // 2.7
+// commands (a piece starting with 'i' would reset the prop's settings). true = ignore this one. // 2.7
+static bool upload_late_piece(int conn, const uint8_t *d, int len)                               // 2.7
+{                                                                                                // 2.7
+  static std::string held;                      // an ignored message that could have been a name as long as a piece // 2.7
+  if (upload_skip <= 0 || conn != upload_conn) { held.clear(); return false; }                   // 2.7
+  if ((d[0] == '>' || d[0] == '=') && len >= 2 && len <= 8) // a new upload's size: only digits  // 2.7
+  {                                                                                              // 2.7
+    bool digits = true;                                                                          // 2.7
+    for (int i = 1; i < len; i++) if (d[i] < '0' || d[i] > '9') digits = false;                  // 2.7
+    if (digits)                                                                                  // 2.7
+    {                                                                                            // 2.7
+      if (d[0] == '>' && !held.empty()) pattern_name = held.c_str(); // so that one was its name // 2.7
+      held.clear(); upload_skip = 0;                                                             // 2.7
+      return false;                                                                              // 2.7
+    }                                                                                            // 2.7
+  }                                                                                              // 2.7
+  bool piece = upload_piece ? (len == upload_piece || len == upload_skip) // the same length as the others, or exactly the end // 2.7
+                            : (upload_skip_seq ? d[0] == '[' : (len >= 2 && d[0] == 'B' && d[1] == 'M')); // none had arrived yet: how the file starts // 2.7
+  if (!piece || len > upload_skip) return false; // an ordinary command                          // 2.7
+  if (d[0] == '?') held.assign((const char *)d + 1, len - 1); else held.clear();                 // 2.7
+  if (!upload_piece) upload_piece = len;                                                         // 2.7
+  upload_skip -= len;                                                                            // 2.7
+  return true;                                                                                   // 2.7
+}                                                                                                // 2.7
 // 2.7.007: the start sequence (written only when a prop has no sequence yet) just shows the // 2.7
 // built-in fabricbl. The app offers to upload the sample sequence and pictures on first connection. // 2.7
 // Was the 28-entry sample sequence using the removed built-in pictures !01-!19. // 2.7
@@ -373,9 +439,8 @@ unsigned long ble_scan_start;
 // "{-l<count>" first, then "{-w/name1/name2..." (several names per message),      // 2.7
 // then "{-e<count>" so the app can check nothing was lost.                         // 2.7
 #define PATTERN_LIST_CHUNK 60 // 2.7 most name characters in one message
-static void send_pattern_list() // 2.7
+static void send_pattern_list(int n) // 2.7 2.7.032 n: how many patterns, already counted by the caller
 { // 2.7
-  int n = count_pattern_files(); // 2.7
   String msg = "{-l" + String(n); // 2.7 start, with how many to expect
   pTxCharacteristic.setValue(msg); // 2.7
   pTxCharacteristic.notify(); // 2.7
@@ -390,7 +455,7 @@ static void send_pattern_list() // 2.7
         String p = String(f.path()); // 2.7 starts with '/', which also separates the names
         if (!p.startsWith("/se")) { // 2.7 same test as count_pattern_files
           if (chunk.length() > 0 && chunk.length() + p.length() > PATTERN_LIST_CHUNK) { // 2.7 full: send it
-            pTxCharacteristic.setValue("{-w" + chunk); // 2.7
+            pTxCharacteristic.setValue(String("{-w" + chunk)); // 2.7 2.7.024 String(): without it raw memory was sent, not the names
             pTxCharacteristic.notify(); // 2.7
             delay(50); // 2.7
             chunk = ""; // 2.7
@@ -403,7 +468,7 @@ static void send_pattern_list() // 2.7
     } // 2.7
   } // 2.7
   if (chunk.length() > 0) { // 2.7 the last part
-    pTxCharacteristic.setValue("{-w" + chunk); // 2.7
+    pTxCharacteristic.setValue(String("{-w" + chunk)); // 2.7 2.7.024 String(): without it raw memory was sent, not the names
     pTxCharacteristic.notify(); // 2.7
     delay(50); // 2.7
   } // 2.7
@@ -565,7 +630,12 @@ static void sensor_diag()                                                       
 // Commands (write as text): j0 stop, j1 start, jr reset the peaks, jz re-zero     // 2.7
 // jg dragon spin from the gyro, js from the speed slider (both saved), j? which.   // 2.7
 // (hold it still first). Each message is 20 characters or less.                    // 2.7
-bool gyro_ble_on = true;                                                            // 2.7
+// 2.7.032 These lines are sent by the loop that draws the LEDs. The Bluetooth queue has no // 2.7
+// time limit, so if it ever fills (the prop busy answering the app) the LEDs stop for good. // 2.7
+// So: off until the diagnostics screen asks (j1), and none while a message is being handled. // 2.7
+bool gyro_ble_on = false;                                                           // 2.7 2.7.032 was true: they started as soon as a phone connected
+static bool image_ble_on = true;                                                    // 2.7 2.7.032 the once-per-picture lines ("img ..."): as before
+static volatile bool ble_answering = false;                                         // 2.7 2.7.032 true while a message from the app is being handled
 float gyro_peak[3] = {0, 0, 0};                                                     // 2.7
 uint32_t gyro_sample_ms = 0, gyro_send_ms = 0;                                      // 2.7
 static void gyro_ble_send(const char *m)                                            // 2.7
@@ -582,7 +652,7 @@ static void gyro_ble_tick()                                                     
   if (mySensor.gyroUpdate() != 0) return;                                           // 2.7
   float g[3] = { mySensor.gyroX() - gyro_bias[0], mySensor.gyroY() - gyro_bias[1], mySensor.gyroZ() - gyro_bias[2] }; // 2.7
   for (int k = 0; k < 3; k++) if (fabsf(g[k]) > fabsf(gyro_peak[k])) gyro_peak[k] = g[k]; // 2.7
-  if (!deviceConnected || now - gyro_send_ms < 500) return;                         // 2.7 send twice a second
+  if (!deviceConnected || ble_answering || now - gyro_send_ms < 500) return;                        // 2.7 send twice a second
   gyro_send_ms = now;                                                               // 2.7
   char m[24];                                                                       // 2.7
   snprintf(m, sizeof(m), "G%5d%5d%6d", (int)g[0], (int)g[1], (int)g[2]);            // 2.7
@@ -598,6 +668,7 @@ static void gyro_ble_tick()                                                     
     gyro_ble_send(m);                                                               // 2.7
   }                                                                                 // 2.7
 }                                                                                   // 2.7
+static void dragon_up_say();                                                         // 2.7 2.7.017 defined further down, with *dup
 static void gyro_ble_command(char c)                                                // 2.7 'j' commands
 {                                                                                   // 2.7
   if (c == 'g' || c == 's') {                                                      // 2.7 jg: dragon spin from the gyro, js: from the speed slider (saved)
@@ -612,14 +683,15 @@ static void gyro_ble_command(char c)                                            
     gyro_ble_send(m);                                                               // 2.7
     snprintf(m, sizeof(m), "type %s, %d LEDs", prop_type.c_str(), number_leds);     // 2.7 prop type and LED count as at start-up
     gyro_ble_send(m);                                                               // 2.7
-    if (prop_type == "d" || prop_type == "f") snprintf(m, sizeof(m), "pins: 3 spokes"); // 2.7
+    if (prop_type == "d" || prop_type == "f") snprintf(m, sizeof(m), dragon_swap23 ? "pins: 2-3 swapped" : "pins: 3 spokes"); // 2.7 2.7.011: says if *dpins has swapped them
     else snprintf(m, sizeof(m), "pins%d data%d clk%d", led_pins, led_data_pin, led_clock_pin); // 2.7 which pins the strip is on
     gyro_ble_send(m);                                                               // 2.7
     if (prop_type == "1") gyro_ble_send(led_poi128 ? "fast driver on" : "fast driver off");  // 2.7
     gyro_ble_send(dragon_use_gyro ? (dragon_gyro_dead ? "gyro on, no reply" : "using gyro") : "using slider"); // 2.7 was the only reply: which spin source
+    if (prop_type == "d") dragon_up_say();                                           // 2.7 2.7.017 also for the app's About prop page
   }                                                                                 // 2.7
-  else if (c == '0') gyro_ble_on = false;                                           // 2.7 was: if (c == '0')
-  else if (c == '1') gyro_ble_on = true;                                            // 2.7
+  else if (c == '0') gyro_ble_on = image_ble_on = false;                                           // 2.7 was: if (c == '0')
+  else if (c == '1') gyro_ble_on = image_ble_on = true;                                            // 2.7
   else if (c == 'r') { for (int k = 0; k < 3; k++) gyro_peak[k] = 0; gyro_ble_send("peaks reset"); } // 2.7
   else if (c == 'z' && !sensor_found) gyro_ble_send("no sensor");                  // 2.7
   else if (c == 'z') {                                                              // 2.7 new zero: average of 25 readings over half a second
@@ -639,10 +711,13 @@ static void gyro_ble_command(char c)                                            
 // drawing (Bitmap.cpp), so the image stays still whatever the speed or direction.  // 2.7
 // If the gyro stops answering, the dragon goes back to the speed slider.            // 2.7
 uint32_t dragon_gyro_ms = 0, dragon_gyro_good_ms = 0;                               // 2.7
-static float gyro_axis_now()                                                        // 2.7
-{                                                                                   // 2.7
-  return DRAGON_GYRO_AXIS == 0 ? mySensor.gyroX() : DRAGON_GYRO_AXIS == 1 ? mySensor.gyroY() : mySensor.gyroZ(); // 2.7
-}                                                                                   // 2.7
+static float dragon_up_trim = 1;                                                     // 2.7 2.7.016 the gyro's speed error (a few percent), learned from gravity while spinning
+static volatile int dragon_spin_axis = DRAGON_GYRO_AXIS;                             // 2.7 2.7.014 gyro axis the dragon spins about: 0 x, 1 y, 2 z; chosen by *dx / *dy / *dz, saved as "dragon_axis"
+static float gyro_axis_now()                                                         // 2.7 2.7.014 the chosen axis, zero taken off
+{                                                                                    // 2.7
+  int a = dragon_spin_axis;                                                          // 2.7 read once: a command can change it at any time
+  return a == 0 ? mySensor.gyroX() - gyro_bias[0] : a == 1 ? mySensor.gyroY() - gyro_bias[1] : mySensor.gyroZ() - gyro_bias[2]; // 2.7
+}                                                                                    // 2.7
 static void gyro_zero()                                                             // 2.7 average of 50 readings (a quarter of a second)
 {                                                                                   // 2.7
   float s[3] = {0, 0, 0}; int n = 0;                                                // 2.7
@@ -653,7 +728,7 @@ static void gyro_zero()                                                         
   }                                                                                 // 2.7
   if (n > 0) {                                                                      // 2.7
     for (int k = 0; k < 3; k++) gyro_bias[k] = s[k] / n;                            // 2.7
-    Serial.printf("Dragon gyro: zero x %.1f y %.1f z %.1f deg/s, spin axis %c\n", gyro_bias[0], gyro_bias[1], gyro_bias[2], "xyz"[DRAGON_GYRO_AXIS]); // 2.7
+    Serial.printf("Dragon gyro: zero x %.1f y %.1f z %.1f deg/s, spin axis %c\n", gyro_bias[0], gyro_bias[1], gyro_bias[2], "xyz"[dragon_spin_axis]); // 2.7
   } else {                                                                          // 2.7
     dragon_gyro_dead = true;                                                        // 2.7
     Serial.println("Dragon gyro: no readings, using the speed slider");             // 2.7
@@ -666,7 +741,7 @@ static void dragon_gyro_tick()                                                  
   if (now - dragon_gyro_ms < DRAGON_GYRO_MS) return;                                // 2.7
   dragon_gyro_ms = now;                                                             // 2.7
   if (mySensor.gyroUpdate() == 0) {                                                 // 2.7
-    dragon_gyro_rps = DRAGON_GYRO_SIGN * (gyro_axis_now() - gyro_bias[DRAGON_GYRO_AXIS]) / 360.0f; // 2.7 deg/s -> turns/s
+    dragon_gyro_rps = DRAGON_GYRO_SIGN * gyro_axis_now() / 360.0f * (dragon_up_set ? dragon_up_trim : 1.0f); // 2.7 2.7.016 speed error learned from gravity; 2.7.013 zero already taken off; deg/s -> turns/s
     dragon_gyro_ok = true;                                                          // 2.7
     dragon_gyro_good_ms = now;                                                      // 2.7
   } else if (now - dragon_gyro_good_ms > 200) {                                     // 2.7 no good reading for 0.2 s
@@ -677,6 +752,164 @@ static void dragon_gyro_tick()                                                  
     }                                                                               // 2.7
   }                                                                                 // 2.7
 }                                                                                   // 2.7
+static void diag_say(const char *m);                                                 // 2.7 2.7.016 defined further down
+// 2.7.016 Upright pictures (gyro mode, disc held upright like a wheel). *dup lights spoke 1 // 2.7
+// green: point it straight up and hold still, and the direction of gravity is saved as // 2.7
+// "dragon_up". After that gravity is averaged over whole turns, so the pull of the spin // 2.7
+// cancels out, and the picture is steered to vertical. Nothing happens until *dup has been // 2.7
+// done, with the speed slider, or with the disc lying nearly flat (no up or down to feel). // 2.7
+static volatile uint32_t dragon_up_cal_ms = 0;                                       // 2.7 when *dup was typed, 0 = not measuring
+static volatile int dragon_trim = 0;                                                 // 2.7 2.7.021 fine adjustment of upright, degrees, + = picture clockwise seen from the side it reads correctly; *dtrim=N, saved as "dragon_trim"
+static float dragon_up_off = 0;                                                      // 2.7 saved: picture angle less gravity angle, radians
+static void dragon_up_say()                                                          // 2.7 2.7.017 "upright 137 deg" (how the sensor sits compared with spoke 1) or "upright not set"
+{                                                                                    // 2.7
+  char m[32];                                                                        // 2.7
+  int deg = !dragon_up_set ? 0 : (int)lroundf(DRAGON_GYRO_SIGN * (dragon_up_off - PI / 2) * 180.0f / PI); // 2.7 the gravity angle measured with spoke 1 straight up
+  if (dragon_up_set) snprintf(m, sizeof(m), "upright %d deg", ((deg % 360) + 360) % 360); // 2.7 0 to 359
+  else snprintf(m, sizeof(m), "upright not set");                                    // 2.7
+  diag_say(m);                                                                       // 2.7
+  snprintf(m, sizeof(m), "trim %d deg", (int)dragon_trim);                           // 2.7 2.7.021
+  diag_say(m);                                                                       // 2.7 2.7.021
+}                                                                                    // 2.7
+static volatile uint32_t dragon_up_done_ms = 0;                                      // 2.7 2.7.018 when *dup finished well: spoke 1 flashes white twice
+static float dragon_up_ex = 0, dragon_up_ey = 0;                                     // 2.7 2.7.018 gravity as the picture sees it, long average in g: ey = 0 and ex = 1 when upright
+static uint32_t dragon_up_gap_us = 0, dragon_up_reads = 0;                           // 2.7 2.7.019 longest pause between readings and how many, for the diagnostics line
+static bool dragon_up_bad = false;                                                   // 2.7 2.7.020 true while an accelerometer axis is at its limit (16 g): stuck or overloaded
+static void dragon_up_tick(const float *a, const float *g, uint32_t t_us)            // 2.7 called from dragon_rest_tick() with its readings, about 50 times a second
+{                                                                                    // 2.7
+  static float sx = 0, sy = 0, secs = 0, turns = 0, went = 0;                        // 2.7 this measurement so far
+  static float ux = 0, uy = 0, sc = 0, ss = 0, u4 = 0, n = 0;                        // 2.7 2.7.019 also needed to tell gravity from the pull of the spin
+  static float p00 = 0.5f, p01 = 0, p11 = 0.01f;                                     // 2.7 how unsure the angle and the gyro speed error are
+  static float seen = 0;                                                             // 2.7 seconds in the long average
+  static uint32_t last_us = 0;                                                       // 2.7
+  static bool was_slow = false;                                                      // 2.7
+  static int cal_n = 0; static bool cal_moved = false;                               // 2.7
+  static float cal_g = 0;                                                            // 2.7 2.7.020 total pull while measuring: about 1 g when the sensor is healthy
+  dragon_up_bad = fabsf(a[0]) > 15.9f || fabsf(a[1]) > 15.9f || fabsf(a[2]) > 15.9f; // 2.7 2.7.020
+  static int trim_now = 0;                                                           // 2.7 2.7.021 the adjustment the picture has now
+  int trim = dragon_trim;                                                            // 2.7 read once: a command can change it at any time
+  if (trim != trim_now)                                                              // 2.7 2.7.021 changed: turn the picture straight away
+  {                                                                                  // 2.7
+    if (dragon_up_set && dragon_gyro_ok) currentBitmap.dragonTurn((trim - trim_now) * PI / 180.0f); // 2.7
+    trim_now = trim;                                                                 // 2.7
+  }                                                                                  // 2.7
+  int k = dragon_spin_axis;                                                          // 2.7
+  float cx = a[(k + 2) % 3], cy = a[(k + 1) % 3];                                    // 2.7 the two directions across the spin axis
+  if (dragon_up_cal_ms != 0)                                                         // 2.7
+  {                                                                                  // 2.7
+    uint32_t t = millis() - dragon_up_cal_ms;                                        // 2.7
+    secs = 0; last_us = 0; seen = 0; dragon_up_ex = dragon_up_ey = 0; p00 = 0.5f; p01 = 0; dragon_up_done_ms = 0;                                              // 2.7
+    if (t < DRAGON_UP_WAIT_MS) { sx = sy = 0; cal_n = 0; cal_g = 0; cal_moved = false; return; } // 2.7
+    sx += cx; sy += cy; cal_n++;                                                     // 2.7
+    cal_g += sqrtf(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);                         // 2.7 2.7.020
+    for (int i = 0; i < 3; i++) if (fabsf(g[i]) > 20) cal_moved = true;              // 2.7
+    if (t < DRAGON_UP_WAIT_MS + DRAGON_UP_READ_MS) return;                           // 2.7
+    dragon_up_cal_ms = 0;                                                            // 2.7
+    float pull = sqrtf(sx * sx + sy * sy) / cal_n;                                   // 2.7
+    if (cal_moved) diag_say("up: keep it still");                                    // 2.7
+    else if (cal_g / cal_n < 0.7f || cal_g / cal_n > 1.4f) diag_say("up: sensor fault"); // 2.7 2.7.020 held still it must feel 1 g, or the accelerometer is wrong: nothing is saved
+    else if (pull < 0.7f) diag_say("up: stand disc up");                             // 2.7 lying too flat, or the wrong axis
+    else                                                                             // 2.7
+    {                                                                                // 2.7
+      dragon_up_off = PI / 2 + DRAGON_GYRO_SIGN * atan2f(sy, sx);                    // 2.7 spoke 1 straight up is 90 degrees in the picture
+      dragon_trim = 0;                                                               // 2.7 2.7.021 a new calibration starts with no adjustment
+      osHoop_preferences.putInt("dragon_trim", 0);                                   // 2.7 2.7.021
+      dragon_up_set = true;                                                          // 2.7
+      osHoop_preferences.putFloat("dragon_up", dragon_up_off);                       // 2.7
+      diag_say("upright saved");                                                     // 2.7
+      dragon_up_done_ms = millis();                                                  // 2.7 2.7.018 white flashes
+      dragon_up_say();                                                               // 2.7 2.7.017 and the angle
+    }                                                                                // 2.7
+    sx = sy = 0;                                                                     // 2.7
+    return;                                                                          // 2.7
+  }                                                                                  // 2.7
+  if (dragon_up_bad) { last_us = 0; seen = 0; dragon_up_ex = dragon_up_ey = 0; return; } // 2.7 2.7.020 never steer the picture by a stuck sensor: the gyro carries on alone
+  float rps = dragon_gyro_rps;                                                       // 2.7
+  bool slow = fabsf(rps) < 0.25f;                                                    // 2.7
+  float dt = (t_us - last_us) / 1000000.0f;                                          // 2.7
+  if (last_us != 0 && t_us - last_us > dragon_up_gap_us) dragon_up_gap_us = t_us - last_us; // 2.7
+  dragon_up_reads++;                                                                 // 2.7
+  bool restart = (last_us == 0 || dt > 0.6f || slow != was_slow);                    // 2.7 2.7.019 was 0.1 s: shorter pauses in the play loop stopped every measurement from finishing
+  last_us = t_us; was_slow = slow;                                                   // 2.7
+  if (!dragon_up_set || !dragon_gyro_ok) { last_us = 0; return; }                    // 2.7
+  if (restart) { sx = sy = secs = turns = went = ux = uy = sc = ss = u4 = n = 0; return; } // 2.7
+  float est = -DRAGON_GYRO_SIGN * (currentBitmap.dragonAngleAt(t_us) - dragon_up_off - trim * PI / 180.0f); // 2.7 where gravity should be
+  float c = cosf(est), s = sinf(est);                                                // 2.7
+  float u = rps * rps;                                                               // 2.7 the pull of the spin grows with the speed squared
+  sx += cx * c + cy * s; sy += cy * c - cx * s;                                      // 2.7 gravity as seen by the picture: sy = 0 when upright
+  ux += cx * u; uy += cy * u; sc += u * c; ss += u * s; u4 += u * u; n++;            // 2.7
+  secs += dt; turns += fabsf(rps) * dt; went += rps * dt;                            // 2.7
+  if (n < 6 || secs < (slow ? 0.3f : 0.5f) || (!slow && turns < 1)) return;          // 2.7 at least one whole turn when spinning
+  // 2.7.019 least squares: finds gravity (turns with the picture) and the pull of the spin // 2.7
+  // (fixed to the board) together, so missed readings and part turns do no harm     // 2.7
+  float mx = sx / n, my = sy / n;                                                    // 2.7
+  if (!slow)                                                                         // 2.7
+  {                                                                                  // 2.7
+    float det = n * u4 - (sc * sc + ss * ss);                                        // 2.7
+    if (det > 0.2f * n * u4)                                                         // 2.7
+    {                                                                                // 2.7
+      mx = (u4 * sx - (sc * ux + ss * uy)) / det;                                    // 2.7
+      my = (u4 * sy - (sc * uy - ss * ux)) / det;                                    // 2.7
+    }                                                                                // 2.7
+  }                                                                                  // 2.7
+  float took = secs, turn = went * 2 * PI * -DRAGON_GYRO_SIGN;                       // 2.7 how far the gyro says it turned
+  sx = sy = secs = turns = went = ux = uy = sc = ss = u4 = n = 0;                    // 2.7
+  // long average: only used to notice the picture is badly out, and for the diagnostics line // 2.7
+  float most = slow ? 0.6f : 3.0f, part;                                             // 2.7
+  seen = (seen + took > most) ? most : seen + took;                                  // 2.7
+  part = took / seen;                                                                // 2.7
+  dragon_up_ex += (mx - dragon_up_ex) * part; dragon_up_ey += (my - dragon_up_ey) * part; // 2.7
+  float fix = 0;                                                                     // 2.7
+  if (seen >= 0.6f && dragon_up_ex < 0.5f * fabsf(dragon_up_ey) && hypotf(dragon_up_ex, dragon_up_ey) > 0.4f) // 2.7 more than 60 degrees out: straight to vertical
+  {                                                                                  // 2.7
+    fix = atan2f(dragon_up_ey, dragon_up_ex);                                        // 2.7
+    p00 = 0.3f; p01 = 0;                                                             // 2.7
+  }                                                                                  // 2.7
+  else                                                                               // 2.7
+  {                                                                                  // 2.7
+    // Kalman filter: corrects the angle and learns the gyro's speed error, trusting each // 2.7
+    // measurement less the more the hand is moving, and itself more as it settles   // 2.7
+    float steady = fabsf(hypotf(mx, my) - 1.0f);                                     // 2.7
+    float noise = (slow && steady < 0.1f) ? 0.01f : 0.10f * 0.5f / took;             // 2.7
+    p00 += 2 * turn * p01 + turn * turn * p11 + 0.0007f * took;                      // 2.7 unsure grows with time and turns
+    p01 += turn * p11;                                                               // 2.7
+    p11 += 0.000004f * took;                                                         // 2.7
+    if (p11 > 0.01f) p11 = 0.01f;                                                    // 2.7
+    float h = -turn / 2;                                                             // 2.7 the measurement is the middle of the turns, the angle is now
+    float q0 = p00 + h * p01, q1 = p01 + h * p11, total = q0 + h * q1 + noise;       // 2.7
+    float g0 = q0 / total, g1 = q1 / total, miss = constrain(my, -1.0f, 1.0f);       // 2.7
+    p00 -= g0 * q0; p01 -= g0 * q1; p11 -= g1 * q1;                                  // 2.7
+    fix = g0 * miss;                                                                 // 2.7
+    dragon_up_trim = constrain(dragon_up_trim * (1 + g1 * miss), 0.80f, 1.25f);      // 2.7 a board fitted at an angle reads slow
+  }                                                                                  // 2.7
+  currentBitmap.dragonTurn(-DRAGON_GYRO_SIGN * fix);                                 // 2.7
+  c = cosf(fix); s = sinf(fix); float ex = dragon_up_ex;                                   // 2.7 the long average as the corrected picture sees it
+  dragon_up_ex = ex * c + dragon_up_ey * s; dragon_up_ey = dragon_up_ey * c - ex * s; // 2.7
+}                                                                                    // 2.7
+static void dragon_up_frame()                                                        // 2.7 *dup: spoke 1 green, counting down to one LED, then two white flashes when it has saved (2.7.018)
+{                                                                                    // 2.7
+  uint32_t start = dragon_up_cal_ms, flash = dragon_up_done_ms, now = millis();      // 2.7
+  if (start == 0 && flash == 0) return;                                              // 2.7
+  int lit = number_leds; CRGB col = CRGB::Green;                                     // 2.7
+  if (start != 0)                                                                    // 2.7
+  {                                                                                  // 2.7
+    const uint32_t all = DRAGON_UP_WAIT_MS + DRAGON_UP_READ_MS;                      // 2.7
+    uint32_t t = now - start;                                                        // 2.7
+    lit = (t >= all) ? 1 : 1 + (int)((uint64_t)number_leds * (all - 1 - t) / all);   // 2.7 full spoke at the start, only LED 1 (the hub end) at the end
+    if (lit > number_leds) lit = number_leds;                                        // 2.7
+  }                                                                                  // 2.7
+  else                                                                               // 2.7
+  {                                                                                  // 2.7
+    uint32_t t = now - flash;                                                        // 2.7
+    if (t >= 1000) { dragon_up_done_ms = 0; return; }                                // 2.7 0.25 s on, 0.25 s off, twice; then the picture again
+    col = CRGB::White;                                                               // 2.7
+    if ((t / 250) % 2 == 1) lit = 0;                                                 // 2.7
+  }                                                                                  // 2.7
+  fill_solid(leds, number_leds, CRGB::Black);                                        // 2.7
+  fill_solid(leds_spoke_2, number_leds, CRGB::Black);                                // 2.7
+  fill_solid(leds_spoke_3, number_leds, CRGB::Black);                                // 2.7
+  for (int i = 0; i < lit; i++) leds[i] = col;                                       // 2.7
+}                                                                                    // 2.7
 // Dragon rest mode. dragon_rest_tick() reads the accelerometer and all three gyro    // 2.7
 // axes every DRAGON_REST_READ_MS. Turning on any axis, or any accelerometer axis      // 2.7
 // changing, counts as movement. It looks at changes, not values, so a stuck axis      // 2.7
@@ -693,10 +926,12 @@ static void dragon_rest_tick()                                                  
   if (now - dragon_rest_read_ms < DRAGON_REST_READ_MS) return;                      // 2.7
   dragon_rest_read_ms = now;                                                        // 2.7
   bool moving = true;                                                               // 2.7 a failed read counts as moving
+  uint32_t up_us = micros();                                                         // 2.7 2.7.016 when the accelerometer is read
   if (mySensor.accelUpdate() == 0 && mySensor.gyroUpdate() == 0) {                  // 2.7
     float a[3] = { mySensor.accelX(), mySensor.accelY(), mySensor.accelZ() };       // 2.7
     float g[3] = { mySensor.gyroX() - gyro_bias[0], mySensor.gyroY() - gyro_bias[1], mySensor.gyroZ() - gyro_bias[2] }; // 2.7
     moving = !dragon_rest_have_ref;                                                 // 2.7 first reading: start the clock
+    dragon_up_tick(a, g, up_us);                                                     // 2.7 2.7.016 upright pictures, from the same readings
     for (int k = 0; k < 3; k++) {                                                   // 2.7
       if (fabsf(g[k]) > DRAGON_REST_GYRO_DPS) moving = true;                        // 2.7 turning
       if (fabsf(a[k] - dragon_rest_ref[k]) > DRAGON_REST_ACCEL_G) moving = true;    // 2.7 tilted, pushed or shaken
@@ -711,29 +946,130 @@ static void dragon_rest_tick()                                                  
 #endif                                                                              // 2.7
   dragon_resting = resting;                                                         // 2.7
 }                                                                                   // 2.7
-// One frame of the start-up rainbow run (see dragon_startup_animation), drawn from    // 2.7
-// the clock so it loops for as long as the staff is at rest. No white end LEDs.       // 2.7
-static void dragon_rest_frame()                                                     // 2.7
-{                                                                                   // 2.7
+#ifdef SENSOR_DIAG                                                                   // 2.7
+// 2.7.012: what the dragon is really drawing with, sent to the diagnostics screen once a // 2.7
+// second while a picture plays (j0 stops it and j1 starts it, like the gyro lines): // 2.7
+//   "D gyro z 1.23 t/s"    spin used, from the gyro, and the gyro axis it is taken from // 2.7
+//   "D slider 2.12 t/s"    spin used, from the speed slider                         // 2.7
+//   "D gyro fail: slider"  gyro chosen but not answering, so the slider is used     // 2.7
+//   "D ang 123 1210 fps"   spoke 1 angle and pictures drawn a second                // 2.7
+//   "D at rest: rainbow"   in place of the angle line while the rest rainbow hides the picture // 2.7
+static void dragon_ble_tick()                                                        // 2.7
+{                                                                                    // 2.7
+  static uint32_t last_ms = 0, last_draws = 0;                                       // 2.7
+  if (!gyro_ble_on || !deviceConnected || ble_answering) return;                                     // 2.7
+  uint32_t now = millis(), gap = now - last_ms;                                      // 2.7
+  if (gap < 1000) return;                                                            // 2.7
+  uint32_t fps = (uint32_t)((uint64_t)(dragon_draws - last_draws) * 1000 / gap);     // 2.7
+  last_ms = now; last_draws = dragon_draws;                                          // 2.7
+  char m[32];                                                                        // 2.7
+  if (dragon_gyro_ok) snprintf(m, sizeof(m), "D gyro %c %.2f t/s", "xyz"[dragon_spin_axis], dragon_used_rps); // 2.7 2.7.013 the axis in use now
+  else if (dragon_use_gyro) snprintf(m, sizeof(m), "D gyro fail: slider");           // 2.7
+  else snprintf(m, sizeof(m), "D slider %.2f t/s", dragon_used_rps);                 // 2.7
+  gyro_ble_send(m);                                                                  // 2.7
+  if (dragon_resting) snprintf(m, sizeof(m), "D at rest: rainbow");                  // 2.7
+  else snprintf(m, sizeof(m), "D ang %d %u fps", (int)dragon_used_deg, (unsigned)fps); // 2.7
+  gyro_ble_send(m);                                                                  // 2.7
+  if (dragon_up_set && dragon_gyro_ok)                                               // 2.7 2.7.018 "U 5d 0.98g x1.021": degrees off vertical, gravity felt (1 = clear, 0 = none), gyro speed correction
+  {                                                                                  // 2.7
+    if (dragon_up_bad) snprintf(m, sizeof(m), "U sensor fault"); // 2.7 2.7.020
+    else snprintf(m, sizeof(m), "U %dd %.2fg x%.3f", (int)lroundf(atan2f(dragon_up_ey, dragon_up_ex) * 180.0f / PI), hypotf(dragon_up_ex, dragon_up_ey), dragon_up_trim); // 2.7
+    gyro_ble_send(m);                                                                // 2.7
+    snprintf(m, sizeof(m), "U gap %ums %u/s", (unsigned)(dragon_up_gap_us / 1000), (unsigned)(dragon_up_reads * 1000 / gap)); // 2.7 2.7.019 longest pause in the play loop, and readings a second (about 50 is normal)
+    dragon_up_gap_us = 0; dragon_up_reads = 0;                                       // 2.7
+    gyro_ble_send(m);                                                                // 2.7
+  }                                                                                  // 2.7
+}                                                                                    // 2.7
+#endif                                                                               // 2.7
+// The rest rainbow: a short rainbow line that runs up spoke 1, down spoke 2, up spoke 3, // 2.7
+// down 1, up 2, down 3 and round again (1.5 s), drawn from the clock. No white end LEDs. // 2.7
+// 2.7.025: one unbroken path, so the tail is still leaving one spoke while the head starts // 2.7
+// on the next, and the line moves smoothly between LEDs (it used to run right off each spoke // 2.7
+// first, and to move a whole LED at a time).                                        // 2.7
+static void dragon_rest_frame()                                                      // 2.7
+{                                                                                    // 2.7
   const uint32_t leg_ms = 250;    // time to run the length of one spoke (same as start-up) // 2.7
-  const int tail = 6;             // length of the line in LEDs (same as start-up)    // 2.7
-  CRGB *spokes[3] = { leds, leds_spoke_2, leds_spoke_3 };                           // 2.7
-  uint32_t t = millis();                                                            // 2.7
-  uint32_t leg = t / leg_ms;                                                        // 2.7
-  int s = leg % 3;                                                                  // 2.7 which spoke
-  bool up = (leg % 2 == 0);                                                         // 2.7 up = hub to tip
-  int pos = (int)((t % leg_ms) * (number_leds + tail) / leg_ms);                    // 2.7 head runs off the end so the tail clears
-  for (int k = 0; k < 3; k++) fill_solid(spokes[k], number_leds, CRGB::Black);      // 2.7
-  for (int k = 0; k < tail; k++)                                                    // 2.7
-  {                                                                                 // 2.7
-    int i = pos - k;                                                                // 2.7
-    if (i < 0 || i >= number_leds) continue;                                        // 2.7
-    int led = up ? i : (number_leds - 1 - i);                                       // 2.7
-    CRGB c = CHSV((uint8_t)(led * 255 / number_leds), 255, 255);                    // 2.7 rainbow along the spoke
-    c.nscale8(255 - k * (220 / tail));                                              // 2.7 fade towards the tail
-    spokes[s][led] = c;                                                             // 2.7
-  }                                                                                 // 2.7
-}                                                                                   // 2.7
+  const float tail = 6;           // length of the line in LEDs (same as start-up)   // 2.7
+  CRGB *spokes[3] = { leds, leds_spoke_2, leds_spoke_3 };                            // 2.7
+  const int n = number_leds, path = 6 * n;                                           // 2.7 6 runs, then it is back where it began
+  float head = (float)(millis() % (6 * leg_ms)) * n / leg_ms;                        // 2.7 where the front of the line is, 0 to path
+  for (int k = 0; k < 3; k++) fill_solid(spokes[k], n, CRGB::Black);                 // 2.7
+  int first = (int)head + 1;                                                         // 2.7 the LED the front is moving on to
+  for (int k = 0; k < (int)tail + 2; k++)                                            // 2.7
+  {                                                                                  // 2.7
+    int at = first - k;                                                              // 2.7
+    float behind = head - at;                                                        // 2.7 LEDs behind the front; just under 0 = fading in
+    float b = behind < 0 ? 1 + behind : 1 - behind / tail;                           // 2.7 fades in at the front and out towards the tail
+    if (b <= 0) continue;                                                            // 2.7
+    at = (at + path) % path;                                                         // 2.7 joins the end to the start
+    int leg = at / n, i = at % n;                                                    // 2.7
+    int led = (leg % 2 == 0) ? i : (n - 1 - i);                                      // 2.7 up = hub to tip
+    CRGB c = CHSV((uint8_t)(led * 255 / n), 255, 255);                               // 2.7 rainbow along the spoke
+    c.nscale8((uint8_t)(b * 255));                                                   // 2.7
+    spokes[leg % 3][led] = c;                                                        // 2.7
+  }                                                                                  // 2.7
+}                                                                                    // 2.7
+static volatile bool dragon_startup_on = false;                                      // 2.7 2.7.022 the rainbow task is running
+static volatile bool dragon_startup_quit = false;                                    // 2.7 2.7.022 asks it to stop
+static TaskHandle_t dragon_startup_task = nullptr;                                   // 2.7 2.7.022
+static void dragon_startup_stop()                                                    // 2.7 2.7.022 returns when the rainbow has finished its last frame
+{                                                                                    // 2.7
+  if (!dragon_startup_on || xTaskGetCurrentTaskHandle() == dragon_startup_task) return; // 2.7
+  dragon_startup_quit = true;                                                        // 2.7
+  while (dragon_startup_on) delay(1);                                                // 2.7
+}                                                                                    // 2.7
+// 2.7.025 While the staff rests, the rainbow runs in its own task on the other core, so a // 2.7
+// picture change (which holds the play loop up for about 0.3 s) cannot make it stop and // 2.7
+// jump. The sequence keeps running underneath, drawing into spare memory.           // 2.7
+static CRGB *dragon_spare = nullptr;                                                 // 2.7
+static int dragon_spare_leds = 0;                                                    // 2.7
+static volatile bool dragon_rest_on = false;                                         // 2.7 the task running is the rest rainbow, not the start-up one
+static volatile uint32_t dragon_rest_alive_ms = 0;                                   // 2.7 when the play loop last asked for it
+static void dragon_rest_task(void *)                                                 // 2.7
+{                                                                                    // 2.7
+  while (!dragon_startup_quit && millis() - dragon_rest_alive_ms < 1500)             // 2.7 stops by itself if the play loop has gone on to something else
+  {                                                                                  // 2.7
+    dragon_rest_frame();                                                             // 2.7
+    FastLED.show();                                                                  // 2.7
+    feed_hardware_watchdog();                                                        // 2.7
+    delay(2);                                                                        // 2.7
+  }                                                                                  // 2.7
+  currentBitmap.setDragon(leds, leds_spoke_2, leds_spoke_3, number_leds);            // 2.7 pictures go to the LEDs again
+  dragon_rest_on = false;                                                            // 2.7
+  dragon_startup_on = false;                                                         // 2.7
+  vTaskDelete(NULL);                                                                 // 2.7
+}                                                                                    // 2.7
+static bool dragon_rest_run(bool dark)                                               // 2.7 once per frame; true = the task is showing the LEDs, so the play loop must not
+{                                                                                    // 2.7
+  bool want = dragon_resting && !dark && dragon_up_cal_ms == 0 && dragon_up_done_ms == 0; // 2.7
+  dragon_rest_alive_ms = millis();                                                   // 2.7
+  if (want && dragon_startup_on && dragon_rest_on) return true;                      // 2.7
+  if (dragon_startup_on) dragon_startup_stop();                                      // 2.7 moving again, *dup, or still the start-up rainbow
+  if (!want)                                                                         // 2.7
+  {                                                                                  // 2.7
+    if (dragon_resting && !dark) dragon_rest_frame();                                // 2.7 *dup draws over this, as before
+    return false;                                                                    // 2.7
+  }                                                                                  // 2.7
+  if (dragon_spare == nullptr || dragon_spare_leds < number_leds)                    // 2.7
+  {                                                                                  // 2.7
+    ::free((void *)dragon_spare);                                                    // 2.7 2.7.026 the standard free(): FastLED has one of its own
+    dragon_spare = (CRGB *)malloc(number_leds * 3 * sizeof(CRGB));                   // 2.7
+    dragon_spare_leds = dragon_spare ? number_leds : 0;                              // 2.7
+  }                                                                                  // 2.7
+  if (dragon_spare != nullptr)                                                       // 2.7
+  {                                                                                  // 2.7
+    currentBitmap.setDragon(dragon_spare, dragon_spare + number_leds, dragon_spare + 2 * number_leds, number_leds); // 2.7
+    dragon_startup_quit = false;                                                     // 2.7
+    dragon_rest_on = true;                                                           // 2.7
+    dragon_startup_on = true;                                                        // 2.7
+    if (xTaskCreatePinnedToCore(dragon_rest_task, "dragon_rest", 4096, NULL, 1, &dragon_startup_task, 0) == pdPASS) return true; // 2.7
+    dragon_startup_on = false;                                                       // 2.7
+    dragon_rest_on = false;                                                          // 2.7
+    currentBitmap.setDragon(leds, leds_spoke_2, leds_spoke_3, number_leds);          // 2.7
+  }                                                                                  // 2.7
+  dragon_rest_frame();                                                               // 2.7 not enough memory: drawn by the play loop, as before
+  return false;                                                                      // 2.7
+}                                                                                    // 2.7
 void initSensors()
 {
   if(!accel.begin())
@@ -1004,7 +1340,8 @@ static void diag_say(const char *m)                                     // 2.7 o
 //   *ft reset      go back to the defaults for this prop type (not saved)          // 2.7
 // Power limit (pwr): the prop measures each picture's heaviest column while it plays // 2.7
 // and dims the whole picture evenly so that column stays under the limit.           // 2.7
-// Each prop keeps its own values. Only one-strip props (not dragon 'd' or fans 'f'). // 2.7
+// Each prop keeps its own values. One-strip props, and since 2.7.028 the dragon 'd' with // 2.7
+// the settings that suit it (gam r g b sat blk dith eo flip pwr). Not fans 'f'.     // 2.7
 // With every value at its neutral setting, playback is exactly as before.          // 2.7
 struct ImageLab {                                                                       // 2.7
   uint8_t  magic;      // LAB_MAGIC: saved data from another layout is ignored          // 2.7
@@ -1026,6 +1363,11 @@ ImageLab lab;                                                                   
 bool lab_saved = false;        // true: the values came from this prop's saved baseline   // 2.7
 bool lab_idle = true;          // true: nothing to do (neutral values), playback as before // 2.7
 bool lab_one_strip = false;    // set at start-up: Image Lab works on this prop type      // 2.7
+bool lab_dragon = false;       // 2.7 2.7.028 set at start-up: this is a dragon staff, which has some of the settings
+static volatile uint32_t lab_dragon_new = 0;                                          // 2.7 2.7.028 goes up after each change; the drawing task then takes the values over
+static ImageLab lab_d;                                                                // 2.7 2.7.028 dragon: the values being drawn with (the drawing task's own copy)
+static bool lab_d_dith = false;                                                       // 2.7 2.7.028 dragon: dithering to be set before the next frame is sent
+static uint32_t lab_d_ms = 0, lab_d_seen = 0;                                         // 2.7 2.7.028 dragon power limit: time of the last frame measured, ms measured so far
 static uint8_t lab_gamma[256];                                                          // 2.7
 static uint32_t lab_next_us = 0, lab_start_us = 0, lab_last_show_us = 0;                // 2.7
 static uint8_t lab_rep = 0;                                                             // 2.7 columns doubled: 0 / 1
@@ -1043,12 +1385,22 @@ static void lab_type_defaults(ImageLab &L)                                      
   // tuned defaults per prop type go here later, e.g. if (prop_type == "1") { ... }     // 2.7
 }                                                                                       // 2.7
                                                                                         // 2.7
+static void lab_make_gamma(int gam)                                                     // 2.7 2.7.028 moved out of lab_changed(), same sums
+{                                                                                       // 2.7
+  for (int i = 0; i < 256; i++) lab_gamma[i] = (uint8_t)(powf(i / 255.0f, gam / 10.0f) * 255.0f + 0.5f); // 2.7
+}                                                                                       // 2.7
+                                                                                        // 2.7
 static void lab_changed()                                                               // 2.7 after any change
 {                                                                                       // 2.7
   lab_idle = (lab.col == 0 && lab.on == 100 && lab.gam == 0 && lab.r == 255 && lab.g == 255 && lab.b == 255 && // 2.7
               lab.sat == 100 && lab.blk == 0 && !lab.dbl && !lab.b5 && !lab.eo && !lab.flip && !lab.fit && lab.pwr == 0); // 2.7
-  if (lab.gam)                                                                          // 2.7
-    for (int i = 0; i < 256; i++) lab_gamma[i] = (uint8_t)(powf(i / 255.0f, lab.gam / 10.0f) * 255.0f + 0.5f); // 2.7
+  if (lab_dragon)                                                                       // 2.7 2.7.028 this may be the Bluetooth task: only say that something changed, see lab_dragon_tick()
+  {                                                                                     // 2.7
+    __sync_synchronize();                                                               // 2.7 the values are written before the count
+    lab_dragon_new = lab_dragon_new + 1;                                                // 2.7
+    return;                                                                             // 2.7
+  }                                                                                     // 2.7
+  if (lab.gam) lab_make_gamma(lab.gam);                                                 // 2.7 2.7.028 was written out here
   if (lab_one_strip) FastLED.setDither(lab.dith ? BINARY_DITHER : DISABLE_DITHER);      // 2.7 dith 1 = FastLED's default, as before
   lab_rep = 0;                                                                          // 2.7
   lab_next_us = micros();                                                               // 2.7
@@ -1058,6 +1410,7 @@ static void lab_changed()                                                       
 static void lab_load()                                                                  // 2.7 at start-up and for *ft undo
 {                                                                                       // 2.7
   lab_one_strip = !(prop_type == "d" || prop_type == "f");                              // 2.7
+  lab_dragon = (prop_type == "d");                                                      // 2.7 2.7.028
   lab_type_defaults(lab);                                                               // 2.7
   lab_saved = false;                                                                    // 2.7
   ImageLab s;                                                                           // 2.7
@@ -1097,21 +1450,111 @@ static bool lab_set(const char *k, int v)                                       
                                                                                         // 2.7
 static void lab_say(const char *m) { diag_say(m); delay(8); }                           // 2.7 short gap so no line is lost
                                                                                         // 2.7
+static bool lab_has(const char *k)                                                      // 2.7 2.7.028 does this prop type have the setting?
+{                                                                                       // 2.7
+  if (!lab_dragon) return true;                                                         // 2.7 one-strip props: all of them, as before
+  static const char *const no[] = { "col", "on", "dbl", "b5", "fit" };                  // 2.7 the dragon has no columns, and its pictures are already scaled to the spokes
+  for (const char *n : no) if (!strcmp(k, n)) return false;                             // 2.7
+  return true;                                                                          // 2.7
+}                                                                                       // 2.7
+                                                                                        // 2.7
 static void lab_send_all()                                                              // 2.7 reply to *ft ?
 {                                                                                       // 2.7
   const char *k[] = { "col", "on", "gam", "r", "g", "b", "sat", "blk", "dbl", "b5", "dith", "eo", "flip", "fit", "pwr" }; // 2.7
   int v[] = { lab.col, lab.on, lab.gam, lab.r, lab.g, lab.b, lab.sat, lab.blk, lab.dbl, lab.b5, lab.dith, lab.eo, lab.flip, lab.fit, lab.pwr }; // 2.7
   char m[40];                                                                           // 2.7
-  for (int i = 0; i < 15; i++) { snprintf(m, sizeof(m), "ft %s=%d", k[i], v[i]); lab_say(m); } // 2.7
+  for (int i = 0; i < 15; i++) { if (!lab_has(k[i])) continue; snprintf(m, sizeof(m), "ft %s=%d", k[i], v[i]); lab_say(m); } // 2.7 2.7.028 only the settings this prop has
   lab_say(lab_saved ? "ft src=saved" : "ft src=type");                                  // 2.7
   lab_say("ft end");                                                                    // 2.7
 }                                                                                       // 2.7
                                                                                         // 2.7
+// 2.7.027 Fire Dragon settings (*fd), for the app's Fire Dragon page. The colours are used by // 2.7
+// fire_step() in Bitmap.cpp. Changes show at once; *fd save keeps them for the next start-up. // 2.7
+static void fire_load()                                                              // 2.7 at start-up; the defaults in Bitmap.cpp if never saved
+{                                                                                    // 2.7
+  fire_n = constrain(osHoop_preferences.getInt("fd_n", fire_n), 1, 4);               // 2.7
+  fire_spin = osHoop_preferences.getBool("fd_spin", fire_spin);                      // 2.7
+  fire_rate = constrain(osHoop_preferences.getInt("fd_rate", 100), 25, 300);         // 2.7 2.7.030 animation speed in %
+  for (int i = 0; i < 4; i++)                                                        // 2.7
+  {                                                                                  // 2.7
+    char k[8];                                                                       // 2.7
+    snprintf(k, sizeof(k), "fd_c%d", i + 1);                                         // 2.7
+    int v = osHoop_preferences.getInt(k, -1);                                        // 2.7 hue * 65536 + strength * 256 + start speed
+    if (v < 0) continue;                                                             // 2.7
+    fire_col[i].hue = constrain(v >> 16, 0, 359);                                    // 2.7
+    fire_col[i].sat = constrain((v >> 8) & 255, 0, 100);                             // 2.7
+    fire_col[i].from = (i == 0) ? 0 : constrain(v & 255, 0, 40);                     // 2.7
+  }                                                                                  // 2.7
+}                                                                                    // 2.7
+static void fire_say_colour(int i)                                                   // 2.7
+{                                                                                    // 2.7
+  char m[40];                                                                        // 2.7
+  snprintf(m, sizeof(m), "fd c%d=%d,%d,%d", i + 1, fire_col[i].hue, fire_col[i].sat, fire_col[i].from); // 2.7
+  lab_say(m);                                                                        // 2.7
+}                                                                                    // 2.7
+static void fire_command(const char *a)                                              // 2.7 the text after "*fd"
+{                                                                                    // 2.7
+  char m[40], k[8] = "";                                                             // 2.7
+  int v = 0, c = 0, hue = 0, sat = 0, from = 0, end = 0;                             // 2.7
+  while (*a == ' ') a++;                                                             // 2.7
+  if (prop_type != "d") { lab_say("fd dragon only"); return; }                       // 2.7
+  if (!strcmp(a, "?"))                                                               // 2.7
+  {                                                                                  // 2.7
+    snprintf(m, sizeof(m), "fd n=%d", fire_n); lab_say(m);                           // 2.7
+    lab_say(fire_spin ? "fd spin=1" : "fd spin=0");                                  // 2.7
+    for (int i = 0; i < 4; i++) fire_say_colour(i);                                  // 2.7
+    snprintf(m, sizeof(m), "fd rate=%d", fire_rate); lab_say(m);                     // 2.7 2.7.030
+    lab_say("fd end");                                                               // 2.7
+    return;                                                                          // 2.7
+  }                                                                                  // 2.7
+  if (!strcmp(a, "save"))                                                            // 2.7
+  {                                                                                  // 2.7
+    osHoop_preferences.putInt("fd_n", fire_n);                                       // 2.7
+    osHoop_preferences.putBool("fd_spin", fire_spin);                                // 2.7
+    osHoop_preferences.putInt("fd_rate", fire_rate);                                 // 2.7 2.7.030
+    for (int i = 0; i < 4; i++)                                                      // 2.7
+    {                                                                                // 2.7
+      snprintf(k, sizeof(k), "fd_c%d", i + 1);                                       // 2.7
+      osHoop_preferences.putInt(k, (fire_col[i].hue << 16) | (fire_col[i].sat << 8) | fire_col[i].from); // 2.7
+    }                                                                                // 2.7
+    lab_say("fd saved");                                                             // 2.7
+    return;                                                                          // 2.7
+  }                                                                                  // 2.7
+  if (sscanf(a, "n=%d%n", &v, &end) == 1 && a[end] == 0 && v >= 1 && v <= 4)         // 2.7
+  {                                                                                  // 2.7
+    fire_n = v;                                                                      // 2.7
+    snprintf(m, sizeof(m), "fd n=%d", fire_n); lab_say(m);                           // 2.7
+    return;                                                                          // 2.7
+  }                                                                                  // 2.7
+  if (sscanf(a, "rate=%d%n", &v, &end) == 1 && a[end] == 0 && v >= 25 && v <= 300)   // 2.7 2.7.030 animation speed in %, shows at once
+  {                                                                                  // 2.7
+    fire_rate = v;                                                                   // 2.7
+    snprintf(m, sizeof(m), "fd rate=%d", fire_rate); lab_say(m);                     // 2.7
+    return;                                                                          // 2.7
+  }                                                                                  // 2.7
+  if (sscanf(a, "spin=%d%n", &v, &end) == 1 && a[end] == 0 && (v == 0 || v == 1))    // 2.7
+  {                                                                                  // 2.7
+    fire_spin = (v == 1);                                                            // 2.7
+    lab_say(fire_spin ? "fd spin=1" : "fd spin=0");                                  // 2.7
+    return;                                                                          // 2.7
+  }                                                                                  // 2.7
+  if (sscanf(a, "c%d=%d,%d,%d%n", &c, &hue, &sat, &from, &end) == 4 && a[end] == 0 && c >= 1 && c <= 4 // 2.7
+      && hue >= 0 && hue <= 359 && sat >= 0 && sat <= 100 && from >= 0 && from <= 40) // 2.7
+  {                                                                                  // 2.7
+    fire_col[c - 1].hue = hue;                                                       // 2.7
+    fire_col[c - 1].sat = sat;                                                       // 2.7
+    fire_col[c - 1].from = (c == 1) ? 0 : from;                                      // 2.7 colour 1 always starts from a standstill
+    fire_say_colour(c - 1);                                                          // 2.7
+    return;                                                                          // 2.7
+  }                                                                                  // 2.7
+  lab_say("fd err");                                                                 // 2.7
+}                                                                                    // 2.7
+                                                                                     // 2.7
 static void lab_command(const char *a)                                                  // 2.7 the text after "*ft"
 {                                                                                       // 2.7
   while (*a == ' ') a++;                                                                // 2.7
   char m[40];                                                                           // 2.7
-  if (!lab_one_strip) { lab_say("ft err type"); lab_say("ft end"); return; }            // 2.7 dragon / fans
+  if (!lab_one_strip && !lab_dragon) { lab_say("ft err type"); lab_say("ft end"); return; } // 2.7 fans (2.7.028: the dragon is let in)
   if (!strcmp(a, "?")) { lab_send_all(); return; }                                      // 2.7
   if (!strcmp(a, "save"))                                                               // 2.7
   {                                                                                     // 2.7
@@ -1125,7 +1568,7 @@ static void lab_command(const char *a)                                          
   if (!strcmp(a, "undo")) { lab_load(); lab_say("ft undone"); return; }                 // 2.7
   if (!strcmp(a, "reset")) { lab_type_defaults(lab); lab_saved = false; lab_changed(); lab_say("ft reset"); return; } // 2.7
   char key[8]; int val;                                                                 // 2.7
-  if (sscanf(a, "%7[a-z0-9]=%d", key, &val) == 2 && lab_set(key, val))                  // 2.7
+  if (sscanf(a, "%7[a-z0-9]=%d", key, &val) == 2 && lab_has(key) && lab_set(key, val))                  // 2.7
   {                                                                                     // 2.7
     lab_changed();                                                                      // 2.7
     snprintf(m, sizeof(m), "ft %s=%d", key, val);                                       // 2.7 echo, so the app knows it arrived
@@ -1138,17 +1581,102 @@ static void lab_command(const char *a)                                          
                                                                                         // 2.7
 static uint8_t lab_power_brightness(uint8_t b8)                                         // 2.7 brightness to use so the heaviest column stays under lab.pwr
 {                                                                                       // 2.7
-  if (!lab.pwr || lab_pwr_max == 0 || b8 == 0) return b8;                               // 2.7
-  uint32_t idle = LAB_MA_IDLE * number_leds;                                            // 2.7 drawn even when the LEDs are off
+  uint32_t limit = lab_dragon ? lab_d.pwr : lab.pwr;                                    // 2.7 2.7.028 the dragon draws with its own copy
+  if (!limit || lab_pwr_max == 0 || b8 == 0) return b8;                                 // 2.7 was lab.pwr
+  uint32_t idle = LAB_MA_IDLE * number_leds * (lab_dragon ? 3 : 1);                     // 2.7 drawn even when the LEDs are off (2.7.028: all three spokes)
   uint32_t colour = lab_pwr_max * b8 / 255;                                             // 2.7 heaviest column at this brightness
-  if (colour + idle <= lab.pwr) return b8;                                              // 2.7 under the limit: no change
-  if (lab.pwr <= idle) return 1;                                                        // 2.7
-  uint32_t use = (uint32_t)b8 * (lab.pwr - idle) / colour;                              // 2.7 dim evenly
+  if (colour + idle <= limit) return b8;                                                // 2.7 under the limit: no change
+  if (limit <= idle) return 1;                                                          // 2.7
+  uint32_t use = (uint32_t)b8 * (limit - idle) / colour;                                // 2.7 dim evenly
   return use < 1 ? 1 : (uint8_t)use;                                                    // 2.7
+}                                                                                       // 2.7
+                                                                                        // 2.7
+static inline CRGB lab_colour(const ImageLab &L, bool bal, CRGB c)                      // 2.7 2.7.028 one colour: black level, saturation, balance, gamma (moved here from lab_after_draw(), same sums)
+{                                                                                       // 2.7
+  if (L.blk && c.r < L.blk && c.g < L.blk && c.b < L.blk) return CRGB::Black;           // 2.7
+  if (L.sat != 100)                                                                     // 2.7
+  {                                                                                     // 2.7
+    int l = (c.r * 77 + c.g * 150 + c.b * 29) >> 8;                                     // 2.7 brightness of this colour
+    c.r = constrain(l + (c.r - l) * L.sat / 100, 0, 255);                               // 2.7
+    c.g = constrain(l + (c.g - l) * L.sat / 100, 0, 255);                               // 2.7
+    c.b = constrain(l + (c.b - l) * L.sat / 100, 0, 255);                               // 2.7
+  }                                                                                     // 2.7
+  if (bal) { c.r = scale8(c.r, L.r); c.g = scale8(c.g, L.g); c.b = scale8(c.b, L.b); }  // 2.7
+  if (L.gam) { c.r = lab_gamma[c.r]; c.g = lab_gamma[c.g]; c.b = lab_gamma[c.b]; }      // 2.7
+  return c;                                                                             // 2.7
+}                                                                                       // 2.7
+                                                                                        // 2.7
+// 2.7.028 Image Lab on the dragon. The colours are changed in the picture's colour table // 2.7
+// (Bitmap.cpp), flip and every-other-LED while the spokes are drawn, and the power limit // 2.7
+// counts all three spokes. The *dup spoke and the rest rainbow are left alone.         // 2.7
+bool dragon_tint = false, dragon_flip = false, dragon_eo = false;                       // 2.7 see Bitmap.h
+uint32_t dragon_lab_count = 0;                                                          // 2.7
+CRGB lab_dragon_colour(CRGB c)                                                          // 2.7
+{                                                                                       // 2.7
+  return lab_colour(lab_d, lab_d.r != 255 || lab_d.g != 255 || lab_d.b != 255, c);      // 2.7
+}                                                                                       // 2.7
+static void lab_dragon_measure_again()                                                  // 2.7
+{                                                                                       // 2.7
+  lab_pwr_max = 0; lab_pwr_told = false; lab_d_seen = 0; lab_d_ms = millis();           // 2.7
+}                                                                                       // 2.7
+void lab_dragon_tick()                                                                  // 2.7 from dragonDraw(), so always the drawing task
+{                                                                                       // 2.7
+  uint32_t n = lab_dragon_new;                                                          // 2.7 read first: a change during the copy is picked up next time
+  if (n == dragon_lab_count) return;                                                    // 2.7
+  __sync_synchronize();                                                                 // 2.7
+  uint8_t gam = lab_d.gam;                                                              // 2.7
+  lab_d = lab;                                                                          // 2.7
+  if (lab_d.gam && lab_d.gam != gam) lab_make_gamma(lab_d.gam);                         // 2.7
+  dragon_tint = (lab_d.gam || lab_d.r != 255 || lab_d.g != 255 || lab_d.b != 255 || lab_d.sat != 100 || lab_d.blk); // 2.7
+  dragon_flip = lab_d.flip; dragon_eo = lab_d.eo;                                       // 2.7
+  lab_d_dith = true;                                                                    // 2.7
+  lab_dragon_measure_again();                                                           // 2.7
+  dragon_lab_count = n;                                                                 // 2.7
+}                                                                                       // 2.7
+static bool lab_dragon_busy()                                                           // 2.7 the spokes show the *dup spoke or the rainbow, not the picture
+{                                                                                       // 2.7
+  return dragon_resting || dragon_up_cal_ms != 0 || dragon_up_done_ms != 0;             // 2.7
+}                                                                                       // 2.7
+static void lab_dragon_power()                                                          // 2.7 heaviest frame of this picture so far, all three spokes
+{                                                                                       // 2.7
+  static uint32_t pic = 0;                                                              // 2.7
+  if (pic != currentBitmap.dragon_pic) { pic = currentBitmap.dragon_pic; lab_dragon_measure_again(); } // 2.7 new picture
+  uint32_t now = millis(), gone = now - lab_d_ms;                                       // 2.7
+  lab_d_ms = now;                                                                       // 2.7
+  if (!lab_d.pwr || lab_dragon_busy()) return;                                          // 2.7
+  const CRGB *spokes[3] = { leds, leds_spoke_2, leds_spoke_3 };                         // 2.7
+  uint32_t sum = 0;                                                                     // 2.7
+  for (const CRGB *s : spokes)                                                          // 2.7
+    for (int i = 0; i < number_leds; i++) sum += s[i].r * LAB_MA_R + s[i].g * LAB_MA_G + s[i].b * LAB_MA_B; // 2.7
+  sum /= 255;                                                                           // 2.7 mA of colour at full brightness
+  if (sum > lab_pwr_max) lab_pwr_max = sum;                                             // 2.7 only goes up, so the dimming settles and stays even
+  if (lab_pwr_told) return;                                                             // 2.7
+  lab_d_seen += gone < 100 ? gone : 100;                                                // 2.7 a pause doesn't count as time measured
+  uint32_t full = (uint32_t)currentBitmap.animFrames() * currentBitmap.animMs();        // 2.7 one loop of an animation
+  if (lab_d_seen < (full ? full : 1000)) return;                                        // 2.7 or one second of a still picture
+  lab_pwr_told = true;                                                                  // 2.7
+  uint8_t b8 = FastLED.getBrightness();                                                 // 2.7
+  uint32_t need = LAB_MA_IDLE * number_leds * 3 + lab_pwr_max * b8 / 255;               // 2.7 heaviest frame at this brightness
+  uint32_t pct = b8 ? (uint32_t)lab_power_brightness(b8) * 100 / b8 : 100;              // 2.7
+  char m[40];                                                                           // 2.7 same lines as the other props
+  if (pct >= 100) snprintf(m, sizeof(m), "pwr %lumA ok", (unsigned long)need);          // 2.7
+  else snprintf(m, sizeof(m), "pwr %lumA->%lu%%", (unsigned long)need, (unsigned long)pct); // 2.7
+  Serial.printf("Image Lab power: heaviest frame about %lu mA, limit %u mA, shown at %lu%%\n", (unsigned long)need, lab_d.pwr, (unsigned long)(pct > 100 ? 100 : pct)); // 2.7
+  diag_say(m);                                                                          // 2.7
+}                                                                                       // 2.7
+static void lab_dragon_show()                                                           // 2.7 FastLED.show() with the dithering and power limit settings
+{                                                                                       // 2.7
+  if (lab_d_dith) { lab_d_dith = false; FastLED.setDither(lab_d.dith ? BINARY_DITHER : DISABLE_DITHER); } // 2.7
+  uint8_t b8 = FastLED.getBrightness(), use = lab_dragon_busy() ? b8 : lab_power_brightness(b8); // 2.7
+  if (use == b8) { FastLED.show(); return; }                                            // 2.7 no limit needed: as before
+  FastLED.setBrightness(use);                                                           // 2.7
+  FastLED.show();                                                                       // 2.7
+  FastLED.setBrightness(b8);                                                            // 2.7
 }                                                                                       // 2.7
                                                                                         // 2.7
 static void lab_after_draw()                                                            // 2.7 change leds[] after displayRow, before show
 {                                                                                       // 2.7
+  if (currentBitmap.dragon) { lab_dragon_power(); return; }                             // 2.7 2.7.028
   if (lab_idle || !lab_one_strip || currentBitmap.dragon) return;                       // 2.7 as before
   int n = number_leds;                                                                  // 2.7
   if (currentBitmap.just_loaded) { lab_pwr_max = 0; lab_pwr_cols = 0; lab_pwr_told = false; } // 2.7 new picture: measure it again
@@ -1169,21 +1697,7 @@ static void lab_after_draw()                                                    
     for (int i = 0; i < n / 2; i++) { CRGB t = leds[i]; leds[i] = leds[n - 1 - i]; leds[n - 1 - i] = t; } // 2.7
   bool bal = (lab.r != 255 || lab.g != 255 || lab.b != 255);                            // 2.7
   if (lab.blk || lab.sat != 100 || bal || lab.gam)                                      // 2.7
-    for (int i = 0; i < n; i++)                                                         // 2.7
-    {                                                                                   // 2.7
-      CRGB c = leds[i];                                                                 // 2.7
-      if (lab.blk && c.r < lab.blk && c.g < lab.blk && c.b < lab.blk) { leds[i] = CRGB::Black; continue; } // 2.7
-      if (lab.sat != 100)                                                               // 2.7
-      {                                                                                 // 2.7
-        int l = (c.r * 77 + c.g * 150 + c.b * 29) >> 8;                                 // 2.7 brightness of this colour
-        c.r = constrain(l + (c.r - l) * lab.sat / 100, 0, 255);                         // 2.7
-        c.g = constrain(l + (c.g - l) * lab.sat / 100, 0, 255);                         // 2.7
-        c.b = constrain(l + (c.b - l) * lab.sat / 100, 0, 255);                         // 2.7
-      }                                                                                 // 2.7
-      if (bal) { c.r = scale8(c.r, lab.r); c.g = scale8(c.g, lab.g); c.b = scale8(c.b, lab.b); } // 2.7
-      if (lab.gam) { c.r = lab_gamma[c.r]; c.g = lab_gamma[c.g]; c.b = lab_gamma[c.b]; } // 2.7
-      leds[i] = c;                                                                      // 2.7
-    }                                                                                   // 2.7
+    for (int i = 0; i < n; i++) leds[i] = lab_colour(lab, bal, leds[i]);                // 2.7 2.7.028 the sums are now in lab_colour(), shared with the dragon
   if (lab.eo) for (int i = 1; i < n; i += 2) leds[i] = CRGB::Black;                     // 2.7 every other LED off
   if (lab.pwr)                                                                          // 2.7 power limit: measure this column
   {                                                                                     // 2.7
@@ -1213,6 +1727,7 @@ static uint32_t lab_show(uint32_t slider_us)                                    
   if (lab_idle || !lab_one_strip || currentBitmap.dragon)                               // 2.7 as before
   {                                                                                     // 2.7
     uint32_t t = micros();                                                              // 2.7
+    if (currentBitmap.dragon) lab_dragon_show(); else                                   // 2.7 2.7.028
     FastLED.show();                                                                     // 2.7
     return micros() - t;                                                                // 2.7
   }                                                                                     // 2.7
@@ -1543,6 +2058,79 @@ Serial.println(display_image_parameters);
           return;                                                            // 2.7 nothing else to do with this message
         }                                                                    // 2.7
 
+        if (rxValue == "*dx" || rxValue == "*dy" || rxValue == "*dz")                // 2.7 2.7.014 diagnostics screen: dragon, choose the gyro axis it spins about
+        {                                                                            // 2.7
+          if (prop_type != "d")                                                      // 2.7
+          {                                                                          // 2.7
+            Serial.println("Dragon axis: not changed, only for the dragon staff (type d)"); // 2.7
+            diag_say("axis: dragon only");                                           // 2.7
+          }                                                                          // 2.7
+          else                                                                       // 2.7
+          {                                                                          // 2.7
+            if (dragon_spin_axis != chr[2] - 'x') { dragon_up_set = false; osHoop_preferences.remove("dragon_up"); } // 2.7 2.7.016 upright was measured on the old axis: do *dup again
+            dragon_spin_axis = chr[2] - 'x';                                         // 2.7 0 x, 1 y, 2 z; used straight away, no restart
+            osHoop_preferences.putInt("dragon_axis", dragon_spin_axis);              // 2.7 kept for the next start-up
+            Serial.printf("Dragon axis: gyro %c (saved)\n", chr[2]);                 // 2.7
+            diag_say(chr[2] == 'x' ? "axis x saved" : (chr[2] == 'y' ? "axis y saved" : "axis z saved")); // 2.7
+          }                                                                          // 2.7
+          return;                                                                    // 2.7 nothing else to do with this message
+        }                                                                            // 2.7
+                                                                                     // 2.7
+        if (rxValue == "*dup" || rxValue == "*dup0")                                 // 2.7 2.7.016 diagnostics screen: dragon, keep pictures upright (*dup0: off)
+        {                                                                            // 2.7
+          if (prop_type != "d") diag_say("up: dragon only");                         // 2.7
+          else if (rxValue == "*dup0")                                               // 2.7
+          {                                                                          // 2.7
+            dragon_up_cal_ms = 0; dragon_up_set = false;                             // 2.7
+            osHoop_preferences.remove("dragon_up");                                  // 2.7
+            diag_say("upright off");                                                 // 2.7
+          }                                                                          // 2.7
+          else if (!sensor_found) diag_say("up: no sensor");                         // 2.7
+          else                                                                       // 2.7
+          {                                                                          // 2.7
+            uint32_t t = millis();                                                   // 2.7
+            dragon_up_cal_ms = t ? t : 1;                                            // 2.7 dragon_up_tick() does the rest while a picture plays
+            diag_say("green spoke up, hold");                                        // 2.7
+          }                                                                          // 2.7
+          return;                                                                    // 2.7 nothing else to do with this message
+        }                                                                            // 2.7
+                                                                                     // 2.7
+        if (rxValue.compare(0, 7, "*dtrim=") == 0)                                   // 2.7 2.7.021 dragon: turn the upright picture a little, e.g. *dtrim=5 or *dtrim=-5 (the app's slider)
+        {                                                                            // 2.7
+          const char *v = chr + 7;                                                   // 2.7
+          if (prop_type != "d") diag_say("trim: dragon only");                       // 2.7
+          else if (!dragon_up_set) diag_say("trim: do *dup first");                  // 2.7
+          else if (!isDigit(v[0]) && !(v[0] == '-' && isDigit(v[1]))) diag_say("trim: not a number"); // 2.7
+          else                                                                       // 2.7
+          {                                                                          // 2.7
+            dragon_trim = constrain(atoi(v), -180, 180);                             // 2.7 dragon_up_tick() turns the picture
+            osHoop_preferences.putInt("dragon_trim", dragon_trim);                   // 2.7 kept for the next start-up
+            char m[24];                                                              // 2.7
+            snprintf(m, sizeof(m), "trim %d deg", (int)dragon_trim);                 // 2.7
+            diag_say(m);                                                             // 2.7
+          }                                                                          // 2.7
+          return;                                                                    // 2.7 nothing else to do with this message
+        }                                                                            // 2.7
+                                                                                     // 2.7
+        if (rxValue == "*dpins")                                                     // 2.7 2.7.011 diagnostics screen: dragon, swap the spoke 2 and spoke 3 pins
+        {                                                                            // 2.7
+          if (prop_type != "d")                                                      // 2.7
+          {                                                                          // 2.7
+            Serial.println("Dragon pins: not changed, only for the dragon staff (type d)"); // 2.7
+            diag_say("dpins: dragon only");                                          // 2.7
+          }                                                                          // 2.7
+          else                                                                       // 2.7
+          {                                                                          // 2.7
+            bool swap = !dragon_swap23;                                              // 2.7 each *dpins changes it over
+            osHoop_preferences.putBool("dragon_swap23", swap);                       // 2.7 kept for the next start-up
+            Serial.printf("Dragon pins: spokes 2 and 3 %s, restarting\n", swap ? "swapped" : "normal"); // 2.7
+            diag_say(swap ? "2-3 swapped, restart" : "2-3 normal, restart");         // 2.7 20 characters at most
+            delay(500);                                                              // 2.7 same as *pins
+            esp_restart();                                                           // 2.7 the pins are only set at start-up
+          }                                                                          // 2.7
+          return;                                                                    // 2.7 nothing else to do with this message
+        }                                                                            // 2.7
+                                                                                     // 2.7
         if (rxValue == "*test" || rxValue == "*cpatt")                       // 2.7 diagnostics screen: start the poi 128 LED test loop (*cpatt: on each sequence pattern)
         {                                                                    // 2.7
           if (!led_poi128)                                                   // 2.7
@@ -1559,6 +2147,12 @@ Serial.println(display_image_parameters);
           }                                                                  // 2.7
           return;                                                            // 2.7
         }                                                                    // 2.7
+        if (rxValue.compare(0, 3, "*fd") == 0)                                       // 2.7 2.7.027 Fire Dragon (the app's Fire Dragon page)
+        {                                                                            // 2.7
+          fire_command(rxValue.c_str() + 3);                                         // 2.7
+          return;                                                                    // 2.7 nothing else to do with this message
+        }                                                                            // 2.7
+                                                                                     // 2.7
         if (rxValue.compare(0, 3, "*ft") == 0)                               // 2.7 Image Lab (the app's Image Lab page)
         {                                                                    // 2.7
           lab_command(rxValue.c_str() + 3);                                  // 2.7
@@ -1583,6 +2177,7 @@ Serial.println(display_image_parameters);
               Serial.println(pattern_name);
               #endif
 
+              upload_begin(false); // 2.7 2.7.031
               last_command=command;
               command='z';
             }
@@ -1591,6 +2186,7 @@ Serial.println(display_image_parameters);
 
             if (chr[0] == '=' && rxValue.length()>1)   
             {
+              upload_begin(true); // 2.7 2.7.031
               command='z';
               #ifdef HOOP_DEBUG
               Serial.println("received sequence filesize");
@@ -1714,6 +2310,7 @@ Serial.println(display_image_parameters);
               incoming_pattern=true;
               pattern_data_lost=false;
               current_byte=0;
+              upload_begin(true); // 2.7 2.7.031
               last_command=command;
               command='f';
 
@@ -1881,6 +2478,7 @@ hard_restart();
               Serial.println("o!!!!");
               Serial.println("LEDS OFF!");
               #endif
+              upload_wait=false; // 2.7 2.7.031 LEDs switched off after a name was sent: don't put the picture back later
               last_command=command;
               command = 'o';
 
@@ -2116,7 +2714,8 @@ hard_restart();
             delay(50);            
 
             sendparam = "{-s";
-            int space_left=SPIFFS.totalBytes()-SPIFFS.usedBytes();
+            int space_total=SPIFFS.totalBytes(), space_left=space_total-SPIFFS.usedBytes(); // 2.7 2.7.032 read once for all the replies: each read goes through the whole storage and holds the LEDs up
+            int patterns_stored=count_pattern_files(); // 2.7 2.7.032
             senddata = String(space_left).c_str();
             send=sendparam+senddata;
 
@@ -2128,7 +2727,7 @@ hard_restart();
             Serial.println(space_left);
             #endif
             sendparam = "{-d";
-            senddata = String(SPIFFS.totalBytes()).c_str();
+            senddata = String(space_total).c_str(); // 2.7 2.7.032
             send=sendparam+senddata;
 
             pTxCharacteristic.setValue(String(send.c_str()));
@@ -2136,7 +2735,7 @@ hard_restart();
             delay(50);  
 
             sendparam = "{-f"; // 2.7 number of patterns stored
-            senddata = String(count_pattern_files()).c_str(); // 2.7
+            senddata = String(patterns_stored).c_str(); // 2.7 2.7.032
             send=sendparam+senddata; // 2.7
             pTxCharacteristic.setValue(String(send.c_str())); // 2.7
             pTxCharacteristic.notify(); // 2.7
@@ -2149,10 +2748,10 @@ hard_restart();
             pTxCharacteristic.setValue(String(send.c_str()));
             pTxCharacteristic.notify();
             delay(50);  
-            send_pattern_list(); // 2.7 the real list, after the prop id so the app knows which prop it is
+            send_pattern_list(patterns_stored); // 2.7 the real list, after the prop id so the app knows which prop it is
             { // 2.7 largest upload this prop can take now (uploads stream to flash, so free storage less a margin)
-              int32_t fr = (int32_t)SPIFFS.totalBytes() - (int32_t)SPIFFS.usedBytes() - 8192; // 2.7
-              pTxCharacteristic.setValue("{-u" + String(fr > 0 ? fr : 0)); // 2.7
+              int32_t fr = (int32_t)space_left - 8192; // 2.7
+              pTxCharacteristic.setValue(String("{-u" + String(fr > 0 ? fr : 0))); // 2.7 2.7.024 String(): without it junk followed the number
               pTxCharacteristic.notify(); // 2.7
               delay(50); // 2.7
             } // 2.7
@@ -2905,22 +3504,51 @@ void onServerConnect()
     Serial.print(number_devices_connected);
 }
 
-void onServerDisconnect()
+void onServerDisconnect(int conn) // 2.7 2.7.031 conn: which connection ended
 {
-    if (stream_upload) { Serial.println("Upload: disconnected during a big upload - nothing saved"); stream_upload_abort(); incoming_pattern=false; current_byte=0; } // 2.7
+    if (upload_lock) xSemaphoreTake(upload_lock, portMAX_DELAY);                      // 2.7 2.7.031
+    if (conn == upload_conn)                                                          // 2.7 only the one that was sending (was: big uploads only, any device)
+    {                                                                                 // 2.7
+      if (upload_wait) upload_drop(false);                                            // 2.7
+      upload_skip = 0; upload_conn = -1;                                              // 2.7
+    }                                                                                 // 2.7
+    if (upload_lock) xSemaphoreGive(upload_lock);                                     // 2.7
     deviceConnected = false;
     number_devices_connected--;
+    if (number_devices_connected<=0) { gyro_ble_on = false; image_ble_on = true; }    // 2.7 2.7.032 phone gone with the diagnostics screen open: it can't send j0
     ble_restart_required=true;
     Serial.print("Device Disconnected - number connected devices : ");
     Serial.print(number_devices_connected);
 }
 
-void onRxWrite(BLECharacteristic &characteristic, const BLEConnInfo &)
+// 2.7.031 from loop(): the phone is still connected (or wasn't noticed leaving) but has stopped sending // 2.7
+static void upload_check()                                                            // 2.7
+{                                                                                     // 2.7
+  if (!upload_wait || !upload_lock || xSemaphoreTake(upload_lock, 0) != pdTRUE) return; // 2.7 busy: something is arriving now
+  bool stopped = upload_wait && millis() - upload_data_ms > UPLOAD_QUIET_MS;          // 2.7
+  if (stopped) upload_drop(true);                                                     // 2.7
+  xSemaphoreGive(upload_lock);                                                        // 2.7
+  if (stopped) diag_say("upload timed out");                                          // 2.7 after the lock is free
+}                                                                                     // 2.7
+void onRxWrite(BLECharacteristic &characteristic, const BLEConnInfo &info)            // 2.7 2.7.031 info: which connection it came from
 {
     size_t length = 0;
     const uint8_t *data = characteristic.getValue(&length);
     if (data && length) {
+      int conn = info.getHandle();                                                    // 2.7 2.7.031
+      if (upload_lock) xSemaphoreTake(upload_lock, portMAX_DELAY);                    // 2.7
+      if (!upload_late_piece(conn, data, length))                                     // 2.7
+      {                                                                               // 2.7
+      if ((incoming_pattern || incoming_sequence) && !upload_piece) upload_piece = length; // 2.7
+      ble_answering = true;                                                           // 2.7 2.7.032
+      rx_conn = conn;                                                                 // 2.7
       process_characteristic(std::string(reinterpret_cast<const char *>(data), length));  // keeps zero bytes
+      ble_answering = false;                                                          // 2.7 2.7.032
+      rx_conn = -1;                                                                   // 2.7
+      if (conn == upload_conn) upload_data_ms = millis();                             // 2.7
+      if (upload_sized && !incoming_pattern && !incoming_sequence) upload_wait = false; // 2.7 finished
+      }                                                                               // 2.7
+      if (upload_lock) xSemaphoreGive(upload_lock);                                   // 2.7
     }
 }
 
@@ -3043,6 +3671,29 @@ void update_leds(int filled, bool blink)                                        
   }                                                                                 // 2.7
   FastLED.show(255);                                                                // 2.7 full scale, so the user's brightness setting doesn't dim it; setting unchanged
 }                                                                                   // 2.7
+// 2.7
+// 2.7.029 Before the download starts (saved details, Wi-Fi connecting) the LEDs used to be dark. // 2.7
+// Now LED 5 of spoke 1 flashes purple at half brightness, every other LED off, so you can // 2.7
+// see the update is doing something. The updater or update_leds() takes over from it. // 2.7
+#define UPDATE_BUSY_LED    5    // 2.7 which LED, counted from 1
+#define UPDATE_BUSY_LEVEL 128   // 2.7 half of 255
+static bool update_busy_lit = false;                                                // 2.7
+void update_busy_led(bool on)                                                       // 2.7
+{                                                                                   // 2.7
+  if (leds == NULL || number_leds < 1) return;                                      // 2.7 LEDs not set up
+  update_busy_lit = on;                                                             // 2.7
+  update_led_last = -1;                                                             // 2.7 update_leds() must draw its next frame
+  bool three = (prop_type == "f" || prop_type == "d");                              // 2.7 spokes 2 and 3
+  for (int i = 0; i < number_leds; i++)                                             // 2.7
+  {                                                                                 // 2.7
+    leds[i] = CRGB::Black;                                                          // 2.7
+    if (three && leds_spoke_2 != NULL) leds_spoke_2[i] = CRGB::Black;               // 2.7
+    if (three && leds_spoke_3 != NULL) leds_spoke_3[i] = CRGB::Black;               // 2.7
+  }                                                                                 // 2.7
+  if (on) leds[number_leds < UPDATE_BUSY_LED ? number_leds - 1 : UPDATE_BUSY_LED - 1] = CRGB(UPDATE_BUSY_LEVEL, 0, UPDATE_BUSY_LEVEL); // 2.7
+  FastLED.show(255);                                                                // 2.7 full scale, as in update_leds(): the user's brightness setting doesn't change it
+}                                                                                   // 2.7
+void update_busy_blink() { update_busy_led(!update_busy_lit); }                     // 2.7 on / off, called about every half second
 
 void send_power_space()
 {
@@ -5190,9 +5841,13 @@ void update_web()
 #ifdef HOOP_DEBUG
   Serial.println("Checking web");
   #endif
+  if (dragon_startup_on) dragon_startup_stop();                                      // 2.7 2.7.029 the dragon's rainbow must not draw over the update light
   blackit();
+  update_busy_led(true);                                                            // 2.7 2.7.029
   update_log("Update: checking the saved Wi-Fi details");                          // 2.7
-  delay(1000);
+  delay(500);                                                                       // 2.7 2.7.029 was delay(1000): now two halves with the light changing between them
+  update_busy_blink();                                                              // 2.7
+  delay(500);                                                                       // 2.7
 #ifdef HOOP_DEBUG
 
   Serial.print("Connecting to Web with params :-");
@@ -5207,6 +5862,7 @@ void update_web()
 
     Serial.println("Wifi Name =\"\" - abort update");
     #endif
+    update_busy_led(false);                                                        // 2.7 2.7.029
     update_log("Update: no Wi-Fi name saved - update stopped");                    // 2.7
     return;
   }
@@ -5217,6 +5873,7 @@ void update_web()
 
     Serial.println("Wifi Password =\"\" - abort update");
     #endif
+    update_busy_led(false);                                                        // 2.7 2.7.029
     update_log("Update: no Wi-Fi password saved - update stopped");                // 2.7
     return;
   }
@@ -5238,6 +5895,7 @@ void update_web()
     #ifdef HOOP_DEBUG
     Serial.println(" connected to Internet");
     #endif
+    update_busy_led(true);                                                         // 2.7 2.7.029 connected: stays lit until the download's own lights
     update_log("Update: Wi-Fi connected in %.1f s, IP %s, signal %d dBm, channel %d", // 2.7
                (millis() - wifi_start_ms) / 1000.0f, WiFi.localIP().toString().c_str(), // 2.7
                (int)WiFi.RSSI(), (int)WiFi.channel());                              // 2.7
@@ -5247,6 +5905,7 @@ void update_web()
     #ifdef HOOP_DEBUG
     Serial.println("Hoop- failed to connect to Internet - abort update");
     #endif
+    update_busy_led(false);                                                        // 2.7 2.7.029
     update_log("Update: Wi-Fi did not connect - update stopped");                  // 2.7
     reclaim_pattern_buffer();
     return;
@@ -5262,6 +5921,7 @@ void update_web()
   {                                                                                 // 2.7
     if (update_has_updater_slot())                                                  // 2.7 converted prop, but its updater is damaged
     {                                                                               // 2.7
+      update_busy_led(false);                                                      // 2.7 2.7.029
       update_log("Update: the updater is damaged and wasn't replaced - update stopped, firmware not touched. Press update again"); // 2.7
       WiFi.disconnect(true);                                                        // 2.7 Wi-Fi off again, back to the patterns
       WiFi.mode(WIFI_OFF);                                                          // 2.7
@@ -5761,8 +6421,32 @@ static void led_speed_tick(uint32_t show_us)                                    
 // screen, with a warning if it won't show properly on this strip:                   // 2.7
 //   narrower than the strip: it repeats along the strip; wider: the end is cut off;  // 2.7
 //   (2.7.009: the length warning is gone - the tick is no longer 8-bit, so any length plays in full) // 2.7
+static void image_fail_report()                                                      // 2.7 2.7.023 why a picture file is not showing, once per picture
+{                                                                                    // 2.7
+  if (!currentBitmap.fail_new) return;                                               // 2.7
+  currentBitmap.fail_new = false;                                                    // 2.7
+  const char *why = "! pic: cannot play";                                            // 2.7
+  switch (currentBitmap.fail_why)                                                    // 2.7
+  {                                                                                  // 2.7
+    case BMP_INVALID_FORMAT:            why = currentBitmap.fail_len == 0 ? "! pic: empty file" : "! pic: not a BMP"; break; // 2.7
+    case BMP_UNSUPPORTED_HEADER:        why = "! pic: odd header"; break;            // 2.7
+    case BMP_TOO_MANY_COLOURS:          why = "! pic: 32-bit"; break;                // 2.7
+    case BMP_COMPRESSION_NOT_SUPPORTED: why = "! pic: compressed"; break;            // 2.7
+    case BMP_UNSUPPORTED_COLOURS:       why = "! pic: odd colours"; break;           // 2.7
+    case 100: why = currentBitmap.fail_len > DRAGON_MAX_FILE ? "! pic: too big" : "! pic: no memory"; break; // 2.7
+  }                                                                                  // 2.7
+  const uint8_t *s = currentBitmap.fail_start;                                       // 2.7
+  char m[32];                                                                        // 2.7
+  Serial.printf("Image: %s, %u bytes, starts %02X %02X %02X %02X\n", why, (unsigned)currentBitmap.fail_len, s[0], s[1], s[2], s[3]); // 2.7
+  diag_say(why);                                                                     // 2.7
+  snprintf(m, sizeof(m), "size %u bytes", (unsigned)currentBitmap.fail_len);         // 2.7
+  diag_say(m);                                                                       // 2.7
+  snprintf(m, sizeof(m), "starts %02X %02X %02X %02X", s[0], s[1], s[2], s[3]);      // 2.7
+  diag_say(m);                                                                       // 2.7
+}                                                                                    // 2.7
 static void image_report()                                                              // 2.7
 {                                                                                       // 2.7
+  image_fail_report();                                                               // 2.7 2.7.023
   if (!currentBitmap.just_loaded) return;                                               // 2.7
   currentBitmap.just_loaded = false;                                                    // 2.7
   int w = currentBitmap.getWidth(), h = currentBitmap.getHeight(), b = currentBitmap.getDepth(); // 2.7
@@ -5776,10 +6460,11 @@ static void image_report()                                                      
   // 2.7.009: "! len N: jumps" / "cut 256" removed - pictures of any length now play in full // 2.7
   for (int i = 0; i < 2; i++) if (warn[i]) Serial.println(String("Image: ") + warn[i]); // 2.7
 #ifdef SENSOR_DIAG                                                                      // 2.7
-  if (!deviceConnected || !gyro_ble_on) return;                                         // 2.7 only while the app is connected and diagnostics not stopped (j0)
+  if (!deviceConnected || !image_ble_on) return;                                        // 2.7 only while the app is connected and diagnostics not stopped (j0)
   snprintf(m, sizeof(m), "img %dx%d %dbit", w, h, b);                                   // 2.7
   pTxCharacteristic.setValue(String(m));                                                // 2.7
   pTxCharacteristic.notify();                                                           // 2.7
+  if (currentBitmap.animFrames()) { snprintf(m, sizeof(m), "anim %u x %ums", currentBitmap.animFrames(), currentBitmap.animMs()); diag_say(m); } // 2.7 2.7.023 frames and the time each is shown
   for (int i = 0; i < 2; i++)                                                           // 2.7
     if (warn[i]) { pTxCharacteristic.setValue(String(warn[i])); pTxCharacteristic.notify(); } // 2.7
 #else                                                                                   // 2.7
@@ -6570,13 +7255,18 @@ String sFiletoPlay;
                         //     }
                         //   }
                           // Serial.println("show");
+                            bool rest_bg = false;                                    // 2.7 2.7.025 true while the rest rainbow task is showing the LEDs
                             if (currentBitmap.dragon)                               // 2.7 rest mode: still staff plays the rainbow run
                             {                                                       // 2.7
                               dragon_rest_tick();                                   // 2.7
-                              if (dragon_resting && !nolight) dragon_rest_frame();  // 2.7 draws over this frame; the sequence keeps running
+                              rest_bg = dragon_rest_run(nolight);                    // 2.7 2.7.025 was drawn over this frame here; the sequence keeps running
+                              dragon_up_frame();                                     // 2.7 2.7.016 *dup: green spoke while it is being set
+#ifdef SENSOR_DIAG                                                                   // 2.7
+                              dragon_ble_tick();                                     // 2.7 2.7.012 report to the diagnostics screen
+#endif                                                                               // 2.7
                             }                                                       // 2.7
-                            lab_after_draw();                                       // 2.7 Image Lab colour / mapping (nothing at neutral values)
-                            uint32_t show_us = lab_show(currentBitmap.dragon ? DRAGON_FRAME_US : pattern_delay); // 2.7 was FastLED.show(); the same at neutral values
+                            if (!rest_bg) lab_after_draw();                                       // 2.7 Image Lab colour / mapping (nothing at neutral values)
+                            uint32_t show_us = rest_bg ? 0 : lab_show(currentBitmap.dragon ? DRAGON_FRAME_US : pattern_delay); // 2.7 was FastLED.show(); the same at neutral values
                             led_speed_tick(show_us);                                // 2.7 poi 128: columns/s once a second
                             image_report();                                         // 2.7 picture size to diagnostics (once per picture)
                             if (lab_advance()) tick++;                              // 2.7 was tick++; Image Lab "columns doubled" shows each twice
@@ -7364,13 +8054,18 @@ Serial.print("sfile ");
                         //     }
                         //   }
                           // Serial.println("show");
+                            bool rest_bg = false;                                    // 2.7 2.7.025 true while the rest rainbow task is showing the LEDs
                             if (currentBitmap.dragon)                               // 2.7 rest mode: still staff plays the rainbow run
                             {                                                       // 2.7
                               dragon_rest_tick();                                   // 2.7
-                              if (dragon_resting && !nolight) dragon_rest_frame();  // 2.7 draws over this frame; the sequence keeps running
+                              rest_bg = dragon_rest_run(nolight);                    // 2.7 2.7.025 was drawn over this frame here; the sequence keeps running
+                              dragon_up_frame();                                     // 2.7 2.7.016 *dup: green spoke while it is being set
+#ifdef SENSOR_DIAG                                                                   // 2.7
+                              dragon_ble_tick();                                     // 2.7 2.7.012 report to the diagnostics screen
+#endif                                                                               // 2.7
                             }                                                       // 2.7
-                            lab_after_draw();                                       // 2.7 Image Lab colour / mapping (nothing at neutral values)
-                            uint32_t show_us = lab_show(currentBitmap.dragon ? DRAGON_FRAME_US : pattern_delay); // 2.7 was FastLED.show(); the same at neutral values
+                            if (!rest_bg) lab_after_draw();                                       // 2.7 Image Lab colour / mapping (nothing at neutral values)
+                            uint32_t show_us = rest_bg ? 0 : lab_show(currentBitmap.dragon ? DRAGON_FRAME_US : pattern_delay); // 2.7 was FastLED.show(); the same at neutral values
                             led_speed_tick(show_us);                                // 2.7 poi 128: columns/s once a second
                             image_report();                                         // 2.7 picture size to diagnostics (once per picture)
                             if (lab_advance()) tick++;                              // 2.7 was tick++; Image Lab "columns doubled" shows each twice
@@ -7710,6 +8405,10 @@ void three_spoke_test()
 // its bytes; when all three are ready they go out together, one bit of each spoke per // 2.7
 // clock, so a frame takes about as long as one spoke used to. Same bytes as before.  // 2.7
 // A strip on its own (poi, group -1) is sent exactly as before.                     // 2.7
+// 2.7.022 The start-up rainbow runs in its own task while setup() carries on (file check, // 2.7
+// motion sensor, first picture), so the spokes are not dark in between. Anything else // 2.7
+// that shows LEDs stops it first: every dragon LED goes through showPixels() below. // 2.7
+// (2.7.025: dragon_startup_on and dragon_startup_stop() are now defined further up, by dragon_rest_frame()) // 2.7
 #define SPOKE_GROUP 3                                                                   // 2.7 spokes sent together
 class DragonSpokeLeds : public CPixelLEDController<BGR>                                  // 2.7 same byte order as before
 {                                                                                       // 2.7
@@ -7770,6 +8469,7 @@ public:                                                                         
   }                                                                                     // 2.7
   void showPixels(PixelController<BGR> &pixels) override                                // 2.7
   {                                                                                     // 2.7
+    if (dragon_startup_on) dragon_startup_stop();                                    // 2.7 2.7.022 the first picture ends the start-up rainbow
     int n = pixels.size();                                                              // 2.7
     if (group >= 0)                                                                     // 2.7 dragon spoke: prepare the same bytes, send with the others
     {                                                                                   // 2.7
@@ -7847,10 +8547,10 @@ void dragon_diag_missing(const String &name)                                    
 
 // Dragon staff start-up: a short rainbow line runs along the spokes for 3 seconds,      // 2.7
 // up spoke 1, down spoke 2, up spoke 3, down spoke 1 and so on, 0.25 s per spoke.     // 2.7
-void dragon_startup_animation()                                                         // 2.7
+void dragon_startup_animation(bool background = false)                               // 2.7 2.7.022 background: runs until the first picture is ready (15 s at most), else 3 s as before
 {                                                                                       // 2.7
   const uint32_t leg_ms = 250;    // time to run the length of one spoke                // 2.7
-  const uint32_t run_ms = 3000;   // total time                                         // 2.7
+  const uint32_t run_ms = background ? 15000 : 3000; // total time                        // 2.7 2.7.022 was always 3000
   const int tail = 6;             // length of the line in LEDs                         // 2.7
   CRGB *spokes[3] = { leds, leds_spoke_2, leds_spoke_3 };                               // 2.7
   uint32_t start = millis();                                                            // 2.7
@@ -7858,7 +8558,7 @@ void dragon_startup_animation()                                                 
   Serial.printf("Dragon start-up: rainbow run, %d LEDs per spoke, %lu ms per spoke, %lu ms total\n", number_leds, (unsigned long)leg_ms, (unsigned long)run_ms); // 2.7
   Serial.printf("Dragon start-up: LED 1 and LED %d lit white on every spoke\n", number_leds); // 2.7
 #endif                                                                                  // 2.7
-  while (millis() - start < run_ms)                                                     // 2.7
+  while (millis() - start < run_ms && !dragon_startup_quit)                             // 2.7 2.7.022 or until it is asked to stop
   {                                                                                     // 2.7
     uint32_t t = millis() - start;                                                      // 2.7
     int leg = t / leg_ms;                                                               // 2.7
@@ -7891,12 +8591,30 @@ void dragon_startup_animation()                                                 
     feed_hardware_watchdog();                                                           // 2.7
     delay(5);                                                                           // 2.7
   }                                                                                     // 2.7
+  if (dragon_startup_quit) return;                                                   // 2.7 2.7.022 the first picture is drawn straight over it
   for (int k = 0; k < 3; k++) fill_solid(spokes[k], number_leds, CRGB::Black);          // 2.7
   FastLED.show();                                                                       // 2.7
 #ifdef DRAGON_DEBUG                                                                     // 2.7
   Serial.println("Dragon start-up: finished, spokes off");                             // 2.7
 #endif                                                                                  // 2.7
 }                                                                                       // 2.7
+
+static void dragon_startup_run(void *)                                               // 2.7 2.7.022
+{                                                                                    // 2.7
+  dragon_startup_animation(true);                                                    // 2.7
+  dragon_startup_on = false;                                                         // 2.7
+  vTaskDelete(NULL);                                                                 // 2.7
+}                                                                                    // 2.7
+static void dragon_startup_begin()                                                   // 2.7 2.7.022
+{                                                                                    // 2.7
+  dragon_startup_quit = false;                                                       // 2.7
+  dragon_startup_on = true;                                                          // 2.7
+  if (xTaskCreatePinnedToCore(dragon_startup_run, "dragon_start", 4096, NULL, 1, &dragon_startup_task, 0) != pdPASS) // 2.7 the other core from setup() and loop()
+  {                                                                                  // 2.7
+    dragon_startup_on = false;                                                       // 2.7
+    dragon_startup_animation();                                                      // 2.7 no memory for the task: 3 s first, as before
+  }                                                                                  // 2.7
+}                                                                                    // 2.7
 
 void setup()
 {
@@ -8005,6 +8723,7 @@ void setup()
   else if (led_pins == 3) { led_data_pin = DATA_PIN_3; led_clock_pin = CLOCK_PIN_3; }   // 2.7
   else led_pins = 1;                                                                    // 2.7 anything else: the original pins
   Serial.printf("LED strip: pins%d (data GPIO %d, clock GPIO %d)\n", led_pins, led_data_pin, led_clock_pin); // 2.7
+  fire_load();                                                                       // 2.7 2.7.027 Fire Dragon: this prop's saved colours, or the defaults
   lab_load();                                                                           // 2.7 Image Lab: this prop's saved values, or the type defaults
 
   if (prop_type=="d")                                                                   // 2.7
@@ -8177,8 +8896,10 @@ void setup()
     leds_spoke_3=( CRGB *) malloc (number_leds*4);
     if (prop_type=="d")                                                                 // 2.7
     {                                                                                   // 2.7
-      FastLED.addLeds(new DragonSpokeLeds(DATA_PIN_2, CLOCK_PIN_2, 1), leds_spoke_2, number_leds); // 2.7 dragon staff: fast driver, spoke 2 of the group (2.7.008)
-      FastLED.addLeds(new DragonSpokeLeds(DATA_PIN_3, CLOCK_PIN_3, 2), leds_spoke_3, number_leds); // 2.7 spoke 3 of the group (2.7.008)
+      dragon_swap23 = osHoop_preferences.getBool("dragon_swap23", false);            // 2.7 2.7.011 *dpins: normal if never set, as before
+      Serial.printf("Dragon pins: spokes 2 and 3 %s\n", dragon_swap23 ? "swapped" : "normal"); // 2.7
+      FastLED.addLeds(new DragonSpokeLeds(dragon_swap23 ? DATA_PIN_3 : DATA_PIN_2, dragon_swap23 ? CLOCK_PIN_3 : CLOCK_PIN_2, 1), leds_spoke_2, number_leds); // 2.7 dragon staff: fast driver, spoke 2 of the group (2.7.008)
+      FastLED.addLeds(new DragonSpokeLeds(dragon_swap23 ? DATA_PIN_2 : DATA_PIN_3, dragon_swap23 ? CLOCK_PIN_2 : CLOCK_PIN_3, 2), leds_spoke_3, number_leds); // 2.7 spoke 3 of the group (2.7.008)
     }                                                                                   // 2.7
     else                                                                                // 2.7
     {                                                                                   // 2.7
@@ -8213,11 +8934,12 @@ void setup()
 #endif
   // Create the BLE Server
   //esp_bt_controller_mem_release(ESP_BT_MODE_CLASSIC_BT);
+  upload_lock = xSemaphoreCreateMutex(); // 2.7 2.7.031
   pServer = BLE.createServer();
   // esp_bt_controller_mem_release(ESP_BT_MODE_CLASSIC_BT);
 
   pServer.onConnect([](BLEServer &, const BLEConnInfo &) { onServerConnect(); });
-  pServer.onDisconnect([](BLEServer &, const BLEConnInfo &, uint8_t) { onServerDisconnect(); });
+  pServer.onDisconnect([](BLEServer &, const BLEConnInfo &info, uint8_t) { onServerDisconnect(info.getHandle()); }); // 2.7 2.7.031 says which one
 
   // Create the BLE Service
   BLEService pService = pServer.createService(BLEUUID(SERVICE_UUID));
@@ -8305,7 +9027,7 @@ void setup()
       break; 
   }
   if (SPIFFS.exists(UPLOAD_TMP)) SPIFFS.remove(UPLOAD_TMP); // 2.7 left from a big upload that never finished
-  if (currentBitmap.dragon) dragon_startup_animation(); // 2.7 dragon staff start-up rainbow
+  if (currentBitmap.dragon) dragon_startup_begin(); // 2.7 dragon staff start-up rainbow; 2.7.022 runs while the rest of setup() carries on
 #ifdef PATTERN_DIAG // 2.7
   pattern_diag_all(); // 2.7 one line per pattern file, after the prop type is known
 #endif // 2.7
@@ -8343,6 +9065,11 @@ if (sensor_type=='m') // 2.7 back on
   mySensor.beginMag(); // 2.7 back on
   dragon_use_gyro = osHoop_preferences.getBool("dragon_gyro", true); // 2.7 saved switch: gyro (default) or speed slider
   Serial.println(dragon_use_gyro ? "Dragon: spin from the gyro (switch: jg / js)" : "Dragon: spin from the speed slider (switch: jg / js)"); // 2.7
+  dragon_spin_axis = osHoop_preferences.getInt("dragon_axis", DRAGON_GYRO_AXIS);     // 2.7 2.7.014 saved by *dx / *dy / *dz; y if never set (2.7.015, was z)
+  if (dragon_spin_axis < 0 || dragon_spin_axis > 2) dragon_spin_axis = DRAGON_GYRO_AXIS; // 2.7
+  dragon_up_off = osHoop_preferences.getFloat("dragon_up", NAN);                     // 2.7 2.7.016 saved by *dup
+  dragon_trim = constrain(osHoop_preferences.getInt("dragon_trim", 0), -180, 180);   // 2.7 2.7.021 saved by *dtrim=N
+  dragon_up_set = !isnan(dragon_up_off);                                             // 2.7 never set: pictures start at any angle, as before
   gyro_zero(); // 2.7 the gyro's still reading, for the dragon (keep it still while it powers on)
   dragon_gyro_good_ms = millis(); // 2.7
 #ifdef SENSOR_DIAG // 2.7
@@ -8381,6 +9108,7 @@ dragon_gyro_tick(); // 2.7 spin rate from the gyro for the dragon
  //printf("current free heap: %d, minimum ever free heap: %d\n", xPortGetFreeHeapSize(), xPortGetMinimumEverFreeHeapSize());
   #endif
 
+  upload_check(); // 2.7 2.7.031 drops an upload that has stopped part way
   if ( incoming_pattern || incoming_sequence)
   {
     delay(500);  

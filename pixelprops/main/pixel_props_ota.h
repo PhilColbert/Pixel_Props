@@ -31,6 +31,8 @@ void update_log(const char *fmt, ...); // 2.7
 /* 2.7 Old download route LEDs: spoke 1 LEDs 1 and 7 purple, LEDs 2-6 green progress (filled 0-5), // 2.7
    every other LED off. With blink, the next unlit green blinks every 250 ms. */ // 2.7
 void update_leds(int filled, bool blink); // 2.7
+/* 2.7.029 LED 5 flashing purple while the prop gets ready for the download: turn it on/off. */ // 2.7
+void update_busy_blink(void); // 2.7
 
 
 #endif /* OTA_H */

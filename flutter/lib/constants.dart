@@ -118,12 +118,27 @@ const int FILE_SYSTEM=1144811; // 2.7 now only used if the prop does not send it
 int propFileSystem = 0; // 2.7
 /// 2.7 Number of patterns stored on the prop, from its {-f message (-1 = not heard yet).
 int propPatternCount = -1; // 2.7
+/// 2.7 Where the prop gets its spin speed, from its replies to j?, jg and js:
+/// "gyro", "slider", or null until it has said. Cleared on {-n.
+String? propSpinFrom; // 2.7
+/// 2.7 The gyro is chosen but not answering, so the prop uses the speed setting.
+/// The firmware doesn't try it again until it restarts.
+bool propGyroMissing = false; // 2.7
+/// 2.7 A dragon turning by its gyro: the sequence's speed does nothing.
+bool dragonOnGyro() => // 2.7
+    prop_type.replaceAll('\u0000', '').trim() == 'd' && // 2.7
+    propSpinFrom == 'gyro' && // 2.7
+    !propGyroMissing; // 2.7
 String? propFirmware; // 2.7 build from the prop's reply to j?, e.g. "2.7.007"; null = not known (cleared on {-n)
 /// 2.7 Most patterns a prop keeps (MAX_PATTERNS in the firmware).
 const int MAX_PROP_PATTERNS = 120; // 2.7
 
-const int INITIAL_BLE_MTU =150;
-const int INITIAL_BLE_MTU_MAX_DATA=147;
+const int INITIAL_BLE_MTU =517; // 2.7 Fastest; was 150 (Fast)
+const int INITIAL_BLE_MTU_MAX_DATA=512; // 2.7 Fastest; was 147 (Fast)
+/// 2.7 Where the upload speed is saved. New names (were "ble_mtu" and
+/// "ble_mtu_max_data"), so phones with Fast already saved move to Fastest.
+const String BLE_MTU_KEY = "ble_mtu_2"; // 2.7
+const String BLE_MTU_MAX_DATA_KEY = "ble_mtu_max_data_2"; // 2.7
 
 const int s10delay=500;
 int MTU=23;

@@ -300,6 +300,43 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
     );  // 2.7
   }  // 2.7
 
+  /// 2.7 Upload speed (moved here from the old Custom command page). Saved on
+  /// the phone. A bigger size is agreed at the next upload or connection.
+  void _setUploadSize(int value, int mtu) { // 2.7
+    Constants.saveDataInt(Constants.BLE_MTU_KEY, mtu); // 2.7
+    Constants.saveDataInt(Constants.BLE_MTU_MAX_DATA_KEY, value); // 2.7
+    Constants.MTU = mtu; // 2.7
+    setState(() => Constants.ble_upload_packet_size = value); // 2.7
+  } // 2.7
+
+  Widget _uploadSpeed() { // 2.7
+    return Padding( // 2.7
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 6), // 2.7
+      child: Row(children: [ // 2.7
+        const Expanded( // 2.7
+          child: Text('Upload speed', // 2.7
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)), // 2.7
+        ), // 2.7
+        SegmentedButton<int>( // 2.7
+          segments: const [ // 2.7 value = bytes in each piece
+            ButtonSegment(value: 512, label: Text('Fastest')), // 2.7
+            ButtonSegment(value: 147, label: Text('Fast')), // 2.7
+            ButtonSegment(value: 20, label: Text('Slow')), // 2.7
+          ], // 2.7
+          selected: {Constants.ble_upload_packet_size}, // 2.7
+          showSelectedIcon: false, // 2.7
+          onSelectionChanged: (v) => // 2.7
+              _setUploadSize(v.first, v.first == 512 ? 517 : v.first + 3), // 2.7
+          style: SegmentedButton.styleFrom( // 2.7
+            selectedBackgroundColor: AppColors.orange, // 2.7
+            selectedForegroundColor: AppColors.onAccent, // 2.7
+            visualDensity: VisualDensity.compact, // 2.7
+          ), // 2.7
+        ), // 2.7
+      ]), // 2.7
+    ); // 2.7
+  } // 2.7
+
   Widget _buttons() {
     Widget b(String label, IconData icon, String cmd, {Color colour = AppColors.orange}) =>
         OutlinedButton.icon(
@@ -457,6 +494,7 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
         if (!typing) ...[
           _gyroPanel(),
           _spinSource(),  // 2.7 every prop type
+          _uploadSpeed(), // 2.7 Fastest / Fast / Slow
           _buttons(),
         ],
         Expanded(child: _terminal()),

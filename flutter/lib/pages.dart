@@ -22,9 +22,12 @@ import 'dart:typed_data';
 import 'package:PixelProps/progress_dialog.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'dart:convert';
+import 'dart:math' as math; // 2.7 upload piece size
 import 'package:PixelProps/constants.dart' as Constants;
 import 'package:PixelProps/drag_list.dart';
 import 'package:PixelProps/image_lab.dart'; // Image Lab card and page
+import 'package:PixelProps/pattern_search.dart'; // 2.7 Patterns > Search
+import 'package:PixelProps/fire_dragon.dart'; // 2.7 Fire Dragon card and page (Custom, dragon only)
 import 'package:PixelProps/voice.dart'; // 2.7 Voice: speak and listen (Settings > Voice)
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'dart:io' show Platform;
@@ -34,10 +37,11 @@ import 'package:intl/intl.dart';
 import 'package:back_button_interceptor/back_button_interceptor.dart';
 
 class Pages extends StatefulWidget {
-  Pages({Key? key, this.device, required this.connect}) : super(key: key);
+  Pages({Key? key, this.device, required this.connect, this.ready}) : super(key: key); // 2.7 ready
 
   final BluetoothDevice? device;
   final bool connect;
+  final Future<void>? ready; // 2.7 finishes when any old connection has been dropped and the new one started
 
   /// add connnection to char here and hten load page.
 // make sure its loaded before page ?
@@ -236,8 +240,18 @@ class _PagesState extends State<Pages> {
             .firstMatch(vString.replaceAll('\u0000', ''));
         if (m != null) Constants.propFirmware = m.group(1); // 2.7 e.g. "2.7.009"
       } // 2.7
+      { // 2.7 gyro or slider: decides whether the Sequence page shows Speed
+        final String s = vString.replaceAll('\u0000', '').trim(); // 2.7
+        if (s == 'using gyro' || s == 'using slider' || s == 'gyro on, no reply') { // 2.7
+          final bool before = Constants.dragonOnGyro(); // 2.7
+          Constants.propSpinFrom = s == 'using slider' ? 'slider' : 'gyro'; // 2.7
+          if (s == 'gyro on, no reply') Constants.propGyroMissing = true; // 2.7
+          if (mounted && before != Constants.dragonOnGyro()) setState(() {}); // 2.7
+        } // 2.7
+      } // 2.7
       if (isDiagnosticsLine(vString)) return; // 2.7 gyro readings and their replies: only the Diagnostics page uses them
       if (vString.replaceAll('\u0000', '').trimLeft().startsWith("ft ")) return; // Image Lab replies: only the Image Lab page uses them
+      if (vString.replaceAll('\u0000', '').trimLeft().startsWith("fd ")) return; // 2.7 Fire Dragon replies: only its page uses them
       String vMa, vMi;
 
       if (vString.startsWith("@")) {
@@ -278,6 +292,8 @@ class _PagesState extends State<Pages> {
         Constants.offlineLeds = null; // a real prop: use its own LED count
         Constants.imageLabSupported = null; // check this prop's firmware afresh
         Constants.propFirmware = null; // 2.7 asked again with j? (see {-i)
+        Constants.propSpinFrom = null; // 2.7 asked by the same j?
+        Constants.propGyroMissing = false; // 2.7
         saveDataString("number_leds", vString.substring(3));
         _needsSetup = _defaultName &&
             vString.substring(3).trim() == Constants.DEFAULT_NUMBER_LEDS;
@@ -808,6 +824,8 @@ dbval='5';
 
       // connect() was started on the previous screen; wait for it to finish
       // before asking for services.
+      if (widget.ready != null) await widget.ready; // 2.7 not until an old connection is gone, or it would be taken for the new one
+      if (!mounted) return "left"; // 2.7 cancelled: leave the next attempt alone
       try {
         await dev.connectionState
             .where((st) => st == BluetoothConnectionState.connected)
@@ -819,6 +837,7 @@ dbval='5';
 
       List<BluetoothService> services = [];
       for (int attempt = 1; attempt <= 5 && services.isEmpty; attempt++) {
+        if (!mounted) return "left"; // 2.7 cancelled
         try {
           services = await dev.discoverServices().timeout(Duration(seconds: 3));
         } catch (e) {
@@ -896,9 +915,9 @@ dbval='5';
       // Set MTUs here.
 
       Constants.MTU =
-          await Constants.loadDataInt("ble_mtu") ?? Constants.INITIAL_BLE_MTU;
+          await Constants.loadDataInt(Constants.BLE_MTU_KEY) ?? Constants.INITIAL_BLE_MTU; // 2.7 was "ble_mtu"
       Constants.ble_upload_packet_size =
-          await Constants.loadDataInt("ble_mtu_max_data") ??
+          await Constants.loadDataInt(Constants.BLE_MTU_MAX_DATA_KEY) ?? // 2.7 was "ble_mtu_max_data"
               Constants.INITIAL_BLE_MTU_MAX_DATA;
 
       print("MTUS");
@@ -981,6 +1000,7 @@ dbval='5';
       }
 
       while (no_pattern_directory) {
+        if (!mounted) return "left"; // 2.7 cancelled: this used to keep running until the app was closed
         await Future.delayed(Duration(milliseconds: 10));
       }
 
@@ -1055,6 +1075,35 @@ dbval='5';
       print("Copying prop patterns failed: $e"); // 2.7
     } // 2.7
   } // 2.7
+  // 2.7 Patterns > Search. The results do the same things as a folder's rows.
+  void _openSearch() { // 2.7
+    Navigator.of(context).push(MaterialPageRoute( // 2.7
+        builder: (_) => PatternSearchPage( // 2.7
+              isConnected: () => connect, // 2.7
+              onProp: (n) => patterns_on_hoop.contains(n), // 2.7
+              play: (n) { // 2.7
+                run_pattern(n); // 2.7
+                leds_on = true; // 2.7
+              }, // 2.7
+              setOnProp: (f, on) async { // 2.7
+                if (on) { // 2.7
+                  await upload_pattern(f); // 2.7
+                  return; // 2.7
+                } // 2.7
+                final String n = p.basename(f.path).split(".").first; // 2.7
+                await bleCharacteristic?.write([99, ...n.codeUnits]); // 2.7 'c' + name: take it off the prop
+                patterns_on_hoop.remove(n); // 2.7
+                saveStringList(Constants.chipid_patterns_string, patterns_on_hoop); // 2.7
+                await remove_file_from_patterns_on_hoop(n); // 2.7
+              }, // 2.7
+              addToSequence: (n, folder) { // 2.7 the same row as the folder pages add
+                sequence.add( // 2.7
+                    [n, folder + "/" + n + ".bmp", "10", "5", Constants.defaultspeed]); // 2.7
+                Constants.sequence_changed = true; // 2.7
+              }, // 2.7
+            ))); // 2.7
+  } // 2.7
+
   // 2.7 Asks before deleting a pattern (the bin on a pattern row). In My
   // 2.7 Patterns the phone copy is the only one, so it offers a backup first.
   Future<void> _confirmDelete(File pattern) async { // 2.7
@@ -1255,6 +1304,27 @@ dbval='5';
       await prefs.setBool(_samplesKey(), true); // don't offer them again
     }
   }
+
+  // 2.7 Fire Dragon: sends one animation from the app's assets (assets/images)
+  // 2.7 by the normal upload path. True when the prop has it.
+  Future<bool> _uploadFire(String name) async { // 2.7
+    final String docs = (await getApplicationDocumentsDirectory()).path; // 2.7
+    final Directory tmp = Directory(docs + "/" + Constants.TMP_DIRECTORY); // 2.7
+    if (!tmp.existsSync()) tmp.createSync(recursive: true); // 2.7
+    final File f = File(tmp.path + "/" + name + ".bmp"); // 2.7 the prop name is the file name without .bmp
+    final ByteData data = await rootBundle.load('assets/images/$name.bmp'); // 2.7
+    f.writeAsBytesSync( // 2.7
+        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes)); // 2.7
+    await Future.delayed(const Duration(milliseconds: 500)); // 2.7 same gap as the samples
+    try { // 2.7
+      await upload_pattern(f); // 2.7
+    } finally { // 2.7
+      try { // 2.7
+        f.deleteSync(); // 2.7
+      } catch (_) {} // 2.7
+    } // 2.7
+    return patterns_on_hoop.contains(name); // 2.7
+  } // 2.7
 
   // 2.7 Uploads the sample pictures the prop hasn't got (normal upload path,
   // 2.7 one at a time with progress), then the sample sequence if asked.
@@ -1785,7 +1855,10 @@ dbval='5';
 
       await _uploadPriority(true); // 2.7 faster Bluetooth timing while the pattern is sent (Android)
       try { // 2.7 (finally below puts the timing back, even if sending fails)
-      int divs = Constants.ble_upload_packet_size;
+      final int mtuNow = device?.mtuNow ?? 23; // 2.7 what the phone and prop agreed
+      final int divs = math.min(Constants.ble_upload_packet_size, math.max(20, mtuNow - 3)); // 2.7 never more than fits in one write; was ble_upload_packet_size
+      final Stopwatch sendTime = Stopwatch()..start(); // 2.7 for the "upload:" line in Diagnostics
+      bool sentAll = bleCharacteristic != null; // 2.7 false if the last piece fails
       int lastShown = -1; // 2.7 progress shown so far, in percent
 
       int segments = bytes.length ~/ divs;
@@ -1839,6 +1912,7 @@ dbval='5';
       //   send.add(bytes.elementAt(f));
       await bleCharacteristic?.write(send).timeout(new Duration(seconds: 3),
           onTimeout: () {
+        sentAll = false; // 2.7
         pr.update(
           message: " Pattern failed to upload - please close and try again\n",
           progressWidget: Container(
@@ -1850,6 +1924,7 @@ dbval='5';
               color: AppColors.text, fontSize: 13.0, fontWeight: FontWeight.w600),
         );
       }).catchError((onError) {
+        sentAll = false; // 2.7
         print('Exception Error while uploading name:' + onError.toString());
         pr.hide().then((isHidden) {
           print(isHidden);
@@ -1877,6 +1952,12 @@ dbval='5';
           },
         );
       });
+      sendTime.stop(); // 2.7
+      if (sentAll) { // 2.7 e.g. "upload: 26638 bytes in 3.1 s, 8.4 KB/s, pieces of 147"
+        final double secs = math.max(1, sendTime.elapsedMilliseconds) / 1000; // 2.7
+        Constants.addPropLog("upload: ${bytes.length} bytes in ${secs.toStringAsFixed(1)} s, " // 2.7
+            "${(bytes.length / 1024 / secs).toStringAsFixed(1)} KB/s, pieces of $divs"); // 2.7
+      } // 2.7
       } finally { // 2.7
         await _uploadPriority(false); // 2.7 back to normal Bluetooth timing
       } // 2.7
@@ -1946,6 +2027,9 @@ dbval='5';
     return true;
   }
 
+  /// 2.7 A dragon on its gyro is connected: Speed is hidden, and sent as 100%.
+  bool get _speedHidden => connect && Constants.dragonOnGyro(); // 2.7
+
   Future load_sequence() async {
     List jsonList = [];
     List jsonListRow = [];
@@ -2005,7 +2089,12 @@ dbval='5';
         Constants.TMP_DIRECTORY +
         "/" +
         "sequence.tmp");
-    tmp_sequence.writeAsStringSync(json.encode(sequence));
+    tmp_sequence.writeAsStringSync(json.encode(_speedHidden // 2.7 was: json.encode(sequence)
+        ? [ // 2.7 speeds go as 100%; the sequence itself keeps its own
+            for (final List r in sequence) // 2.7
+              [for (int k = 0; k < r.length; k++) k == 4 ? "100%" : r[k]] // 2.7
+          ] // 2.7
+        : sequence)); // 2.7
     Voice.say("Sending sequence " // 2.7 Voice
         "${current_sequence_filename.isEmpty ? '' : p.basenameWithoutExtension(current_sequence_filename).replaceAll('_', ' ')}, "
         "${sequence.length} ${sequence.length == 1 ? 'pattern' : 'patterns'}");
@@ -2319,7 +2408,9 @@ dbval='5';
 
     await Future.delayed(Duration(milliseconds: 100)); // 2.7 was 500 + 2000 ms; the prop is ready once it has confirmed the size
 
-    int divs = Constants.ble_upload_packet_size;
+    final int mtuNow = device?.mtuNow ?? 23; // 2.7 what the phone and prop agreed
+    final int divs = math.min(147, // 2.7 sequences: never more than 147; was ble_upload_packet_size
+        math.min(Constants.ble_upload_packet_size, math.max(20, mtuNow - 3))); // 2.7
 
     int segments = bytes.length ~/ divs;
     int remainder = bytes.length % divs;
@@ -2525,6 +2616,7 @@ dbval='5';
     try {
       // Same as Save on the Load / save sequences page
       _sequenceFile().writeAsStringSync(json.encode(sequence));
+      await saveDataString(Constants.CURRENT_SEQUENCE, _sequenceFile().path); // 2.7 the one to open next time
       return true;
     } catch (e) {
       if (mounted) {
@@ -2812,6 +2904,11 @@ dbval='5';
     BackButtonInterceptor.remove(myInterceptor);
     _rxSubscription?.cancel();
     _connSub?.cancel();
+    if (connect && _result != "boot") { // 2.7 connecting failed or was cancelled: don't leave it half open
+      device?.disconnect(queue: false).catchError((e) { // 2.7
+        print("Couldn't drop the failed connection: $e"); // 2.7
+      }); // 2.7
+    } // 2.7
     super.dispose();
   }
 
@@ -2954,6 +3051,19 @@ dbval='5';
                         folderlist.add(fileOrDir);
                       }
                     }
+
+                    rowlist.add(Card( // 2.7 search every folder by name
+                      child: ListTile( // 2.7
+                        leading: const Icon(Icons.search_rounded, // 2.7
+                            color: AppColors.cyan, size: 32), // 2.7
+                        title: const Text('Search', // 2.7
+                            style: TextStyle(fontSize: 16)), // 2.7
+                        subtitle: const Text('Find a pattern by name'), // 2.7
+                        trailing: const Icon(Icons.chevron_right_rounded, // 2.7
+                            color: AppColors.mutedText), // 2.7
+                        onTap: _openSearch, // 2.7
+                      ), // 2.7
+                    )); // 2.7
 
                     for (int i = 0; i < folderlist.length; i++) {
                       String directoryName = p.basename(folderlist[i].path);
@@ -4105,6 +4215,7 @@ dbval='5';
                       ));
 
                       brightness.add(new DropdownButton<String>(
+                        iconSize: 18, // 2.7 was 24 (the default): too wide for this narrow column
                         isDense: true,
                         isExpanded: true,
 
@@ -4364,6 +4475,7 @@ dbval='5';
                                       Constants.PATTERN_DIRECTORY +
                                       "/" +
                                       sequence.elementAt(i)[1]),
+                                  quarterTurns: 1, // 2.7 the right way up, as in the image editor
                                   fit: BoxFit.cover,
                                   errorBuilder: (c, e, st) => const Icon(
                                       Icons.image_not_supported_outlined,
@@ -4378,7 +4490,9 @@ dbval='5';
                         Expanded(
                             flex: 2, // 2.7 was 3: only ever 1-5
                             child: ButtonTheme(
-                                alignedDropdown: true, child: brightness[i])),
+                                alignedDropdown: false, // 2.7 was true: its 20 pixels of padding made the row overflow
+                                child: brightness[i])), // 2.7
+                        if (!_speedHidden) // 2.7 not used by a dragon on its gyro
                         Expanded(
                             flex: 4,
                             child: ButtonTheme(
@@ -5021,10 +5135,11 @@ dbval='5';
                                             if (v == 'bright') brightnessAction(); // 2.7
                                             if (v == 'speed') speedAction(); // 2.7
                                           }, // 2.7
-                                          itemBuilder: (context) => const [ // 2.7
-                                            PopupMenuItem(value: 'times', child: ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: Icon(Icons.timer_outlined, color: AppColors.orange), title: Text('Change all times'))), // 2.7
-                                            PopupMenuItem(value: 'bright', child: ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: Icon(Icons.brightness_6_outlined, color: AppColors.orange), title: Text('Change all brightnesses'))), // 2.7
-                                            PopupMenuItem(value: 'speed', child: ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: Icon(Icons.speed_rounded, color: AppColors.orange), title: Text('Change all speeds'))), // 2.7
+                                          itemBuilder: (context) => [ // 2.7
+                                            const PopupMenuItem(value: 'times', child: ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: Icon(Icons.timer_outlined, color: AppColors.orange), title: Text('Change all times'))), // 2.7
+                                            const PopupMenuItem(value: 'bright', child: ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: Icon(Icons.brightness_6_outlined, color: AppColors.orange), title: Text('Change all brightnesses'))), // 2.7
+                                            if (!_speedHidden) // 2.7
+                                            const PopupMenuItem(value: 'speed', child: ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: Icon(Icons.speed_rounded, color: AppColors.orange), title: Text('Change all speeds'))), // 2.7
                                           ], // 2.7
                                         ), // 2.7
                                       ]),
@@ -5072,23 +5187,24 @@ dbval='5';
                                       fontSize: 11.5,
                                       letterSpacing: 0.6,
                                       fontWeight: FontWeight.w500),
-                                  child: Row(children: const [
-                                    SizedBox(width: 22),
-                                    Expanded(flex: 4, child: Text('NAME')),
-                                    SizedBox(
+                                  child: Row(children: [ // 2.7 was const: SPEED isn't always there
+                                    const SizedBox(width: 22), // 2.7
+                                    const Expanded(flex: 4, child: Text('NAME')), // 2.7
+                                    const SizedBox( // 2.7
                                         width: 44,
                                         child: Text('IMAGE',
                                             textAlign: TextAlign.center)),
-                                    SizedBox(width: 6),
-                                    Expanded(
+                                    const SizedBox(width: 6), // 2.7
+                                    const Expanded( // 2.7
                                         flex: 4, // 2.7 was 3, same as the rows
                                         child: Text('TIME (S)',
                                             textAlign: TextAlign.center)),
-                                    Expanded(
+                                    const Expanded( // 2.7
                                         flex: 2, // 2.7 was 3, same as the rows
                                         child: Text('BRIGHT',
                                             textAlign: TextAlign.center)),
-                                    Expanded(
+                                    if (!_speedHidden) // 2.7 same as the rows
+                                    const Expanded( // 2.7
                                         flex: 4,
                                         child: Text('SPEED',
                                             textAlign: TextAlign.center)),
@@ -5141,6 +5257,13 @@ dbval='5';
                                           onSend: (f) => upload_pattern(f),
                                           isConnected: () => connect))),
                         )),
+                        FireDragonCard( // 2.7 dragon only (shows nothing on other props)
+                          bleCharacteristic: bleCharacteristic, // 2.7
+                          isConnected: () => connect && _propConnected, // 2.7
+                          onProp: (n) => patterns_on_hoop.contains(n), // 2.7
+                          upload: _uploadFire, // 2.7
+                          play: (n) => run_pattern(n), // 2.7
+                        ), // 2.7
                         // Text, colour swatch and send button share the row
                         // width instead of fixed 120-pixel boxes (overflowed).
                         Card(child: ListTile(
@@ -5583,6 +5706,7 @@ dbval='5';
                           })),
                       ImageLabCard(bleCharacteristic, connect), // fine-tune images, live (firmware 2.7.004+)
                       const VoiceCard(), // 2.7 Voice: speak and listen
+                      if (!(connect && Constants.prop_type.replaceAll('\u0000', '').trim() == 'd')) // 2.7 hidden for the dragon: the samples aren't made for it
                       Card(child: ListTile( // 2.7 the 19 sample pictures + sample sequence
                           enabled: !(connect && _samplesWrongType()),
                           leading: Icon(Icons.collections_rounded,

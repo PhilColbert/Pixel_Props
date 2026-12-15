@@ -434,9 +434,9 @@ class FindDevicesScreen extends StatelessWidget {
     String firststart = await loadDataString(Constants.FIRST_START, "Y");
 
     if (firststart == "Y") {
-      Constants.saveDataInt("ble_mtu", Constants.INITIAL_BLE_MTU);
+      Constants.saveDataInt(Constants.BLE_MTU_KEY, Constants.INITIAL_BLE_MTU); // 2.7 was "ble_mtu"
       Constants.saveDataInt(
-          "ble_mtu_max_data", Constants.INITIAL_BLE_MTU_MAX_DATA);
+          Constants.BLE_MTU_MAX_DATA_KEY, Constants.INITIAL_BLE_MTU_MAX_DATA); // 2.7 was "ble_mtu_max_data"
 
       Directory patts =
           new Directory(directory.path + "/" + Constants.PATTERN_DIRECTORY);
@@ -690,6 +690,20 @@ final directory = await getApplicationDocumentsDirectory();
 
   void dontcare(var e) {}
 
+  /// 2.7 Drops whatever an earlier attempt left open (or still trying), then
+  /// starts one fresh connection. Finishes once connecting has started; the
+  /// next page waits for it to complete.
+  Future<void> _freshConnect(BluetoothDevice d) async { // 2.7
+    try { // 2.7
+      await d.disconnect(queue: false).timeout(const Duration(seconds: 5)); // 2.7
+    } catch (e) { // 2.7
+      dontcare(e); // 2.7
+    } // 2.7
+    d.connect(autoConnect: false).catchError((e) { // 2.7 moved here from the prop's onTap
+      dontcare(e); // 2.7
+    }); // 2.7
+  } // 2.7
+
   void deviceConnected(String deviceName) {
     print("Main - Device HAS DISCONNECTED");
   }
@@ -775,16 +789,15 @@ final directory = await getApplicationDocumentsDirectory();
                         ScanResultTile(
                           result: result,
                           index: scanRes.length,
-                          onTap: () => _openPage(context, (context) {
-                            result.device
-                                .connect(autoConnect: false)
-                                .catchError((e) {
-                              dontcare(e);
-                            });
-                            deviceconnectedname = _deviceName(result.device);
+                          onTap: () {
+                            Future<void>? ready; // 2.7 connect once per tap, even if the page is built again
+                            _openPage(context, (context) {
+                              ready ??= _freshConnect(result.device); // 2.7
+                              deviceconnectedname = _deviceName(result.device);
 
-                            return Pages(device: result.device, connect: true);
-                          }),
+                              return Pages(device: result.device, connect: true, ready: ready); // 2.7 ready
+                            });
+                          },
                         ),
                       );
                     } else {

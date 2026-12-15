@@ -111,6 +111,21 @@ Future<List<String>> _myPatternNames() async {
   return names;
 }
 
+/// 2.7 A pattern name guessed from a picture's file name: no folder or ending,
+/// only letters, numbers and single spaces, at most _maxNameLength long.
+/// Null if nothing useful is left, or the phone made the name up itself.
+String? _nameFromFile(String? file) { // 2.7
+  if (file == null) return null; // 2.7
+  String n = file.split(RegExp(r'[/\\]')).last; // 2.7
+  final int dot = n.lastIndexOf('.'); // 2.7
+  if (dot > 0) n = n.substring(0, dot); // 2.7
+  n = n.replaceFirst(RegExp(r'^scaled_'), ''); // 2.7 added when the picker shrinks a photo
+  if (n.startsWith('image_picker')) return null; // 2.7 a temporary name, not the real one
+  n = n.replaceAll(RegExp(r'[^a-zA-Z0-9]+'), ' ').trim(); // 2.7
+  if (n.length > _maxNameLength) n = n.substring(0, _maxNameLength).trim(); // 2.7
+  return n.isEmpty ? null : n; // 2.7
+} // 2.7
+
 class ImageEditorPage extends StatefulWidget {
   const ImageEditorPage({super.key, this.onSend, this.isConnected});
 
@@ -136,6 +151,7 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
   String name = _untitled;
   bool saved = false, sent = false, edited = false;
   String? _ownFile; // the My Patterns file this image was saved as
+  String? _srcName; // 2.7 name guessed from the file this image came from; null: none
   final List<PixelGrid> _undo = [], _redo = [];
   // Dragon animation: every frame (g is the one being edited); null = one image  // 2.7
   List<PixelGrid>? _frames;  // 2.7
@@ -228,12 +244,26 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
 
   // Zoom: 1x shows the image as before; higher levels show fewer columns,
   // with every pixel bigger in both directions (taller grid, scroll with two fingers)
-  static const List<double> _zoomLevels = [1, 1.5, 2, 3, 4, 6, 8];
-  int _zoomIx = 0;
+  static const List<double> _zoomLevels = [0, 0.5, 1, 1.5, 2, 3, 4, 6, 8]; // 2.7 0 = Fit (every column); 0.5: twice as many columns
+  int _zoomIx = 0; // 2.7 starts at Fit (was 1x)
   double get _zoom => _zoomLevels[_zoomIx];
   int get _baseViewCols => math.min(g.cols, _viewColumns); // columns on screen at 1x
-  int get viewCols =>
-      math.min(g.cols, math.max(1, (_baseViewCols / _zoom).round())); // was: math.min(g.cols, _viewColumns)
+  int get viewCols => _viewColsAt(_zoomIx); // 2.7
+  int _viewColsAt(int ix) { // 2.7
+    final double z = _zoomLevels[ix]; // 2.7
+    if (z == 0) return g.cols; // 2.7 Fit
+    return math.min(g.cols, math.max(1, (_baseViewCols / z).round())); // was: math.min(g.cols, _viewColumns)
+  } // 2.7
+
+  /// 2.7 The zoom buttons: [d] is 1 (in) or -1 (out). Skips levels that would
+  /// show the same columns as now (e.g. Fit and 0.5x on the dragon).
+  void _zoomBy(int d) { // 2.7
+    int ix = _zoomIx + d; // 2.7
+    while (ix >= 0 && ix < _zoomLevels.length && _viewColsAt(ix) == viewCols) { // 2.7
+      ix += d; // 2.7
+    } // 2.7
+    _setZoom(ix); // 2.7
+  } // 2.7
 
   /// Changes the zoom, keeping the column in the middle of the view in the middle.
   void _setZoom(int ix) {
@@ -247,6 +277,7 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
 
   String get _zoomLabel {
     final z = _zoom;
+    if (z == 0) return 'Fit'; // 2.7
     return z == z.roundToDouble() ? '${z.toInt()}x' : '${z}x';
   }
   int get centre => viewCols ~/ 2;
@@ -489,8 +520,8 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
   // -------------------------------------------------- drawing with a finger
 
   (int, int) _cellAt(Offset p, _GridGeom geo) {
-    final r = ((p.dy - _GridGeom.rulerH) / (geo.cellH + 1)).floor();
-    final i = (p.dx / (geo.cellW + 1)).floor();
+    final r = ((p.dy - _GridGeom.rulerH) / (geo.cellH + geo.gap)).floor(); // 2.7 gap was always 1
+    final i = (p.dx / (geo.cellW + geo.gap)).floor(); // 2.7
     return (_clampInt(r, 0, g.leds - 1), _clampInt(i, 0, viewCols - 1));
   }
 
@@ -589,6 +620,57 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
     });
   }
 
+  double _barGrab = 0; // 2.7 where on the scroll bar's thumb the finger is
+
+  /// 2.7 Scroll bar under the image: drag it to move along the pattern. Only
+  /// there when some columns are off the screen.
+  Widget _scrollBar() { // 2.7
+    final int maxOff = g.cols - viewCols; // 2.7
+    if (maxOff <= 0) return const SizedBox.shrink(); // 2.7
+    return LayoutBuilder(builder: (context, box) { // 2.7
+      final double thumbW = math.max(40.0, box.maxWidth * viewCols / g.cols); // 2.7
+      final double travel = math.max(1.0, box.maxWidth - thumbW); // 2.7
+      // 2.7 The view can wrap past the last column: the thumb then stays at the end
+      final double left = travel * math.min(off, maxOff) / maxOff; // 2.7
+      void moveTo(double x) => setState(() { // 2.7
+            off = _clampInt(((x - _barGrab) / travel * maxOff).round(), 0, maxOff); // 2.7
+            if (playing) col = (off + centre) % g.cols; // 2.7 same as the arrows
+          }); // 2.7
+      return GestureDetector( // 2.7
+        behavior: HitTestBehavior.opaque, // 2.7
+        onHorizontalDragDown: (d) { // 2.7
+          final double x = d.localPosition.dx; // 2.7
+          final bool onThumb = x >= left && x <= left + thumbW; // 2.7
+          _barGrab = onThumb ? x - left : thumbW / 2; // 2.7
+        }, // 2.7
+        onHorizontalDragUpdate: (d) => moveTo(d.localPosition.dx), // 2.7
+        onTapUp: (d) => moveTo(d.localPosition.dx), // 2.7 tap beside the thumb: go there
+        child: SizedBox( // 2.7
+          height: 28, // 2.7 easy to touch; the bar itself is 8 high
+          child: Stack(alignment: Alignment.centerLeft, children: [ // 2.7
+            Container( // 2.7
+              height: 8, // 2.7
+              decoration: BoxDecoration( // 2.7
+                  color: AppColors.surfaceRaised, // 2.7
+                  borderRadius: BorderRadius.circular(4)), // 2.7
+            ), // 2.7
+            Positioned( // 2.7
+              left: left, // 2.7
+              top: 10, // 2.7
+              width: thumbW, // 2.7
+              height: 8, // 2.7
+              child: DecoratedBox( // 2.7
+                decoration: BoxDecoration( // 2.7
+                    color: AppColors.orange, // 2.7
+                    borderRadius: BorderRadius.circular(4)), // 2.7
+              ), // 2.7
+            ), // 2.7
+          ]), // 2.7
+        ), // 2.7
+      ); // 2.7
+    }); // 2.7
+  } // 2.7
+
   void _addColumn() {
     if (_isDragon) {                                                    // 2.7
       _snack('Dragon images are always $_dragonSize x $_dragonSize, so columns can\'t be added.'); // 2.7
@@ -609,6 +691,7 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
         _playTimer?.cancel();
         _playClock.stop();
         playing = false;
+        if (g.cols <= viewCols) off = 0; // 2.7 all on screen: column 1 back on the left
       } else {
         off = (col - centre + g.cols) % g.cols; // 2.7 was only when wider than the screen
         playing = true;
@@ -876,6 +959,31 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
 
   // ------------------------------------------------------------- sending
 
+  /// 2.7 The name guessed from the file, with a number added ("cat 2") if a
+  /// pattern with that name is in My Patterns or already on this prop, so
+  /// nothing is replaced without asking. Null: no file name to go by.
+  Future<String?> _guessName() async { // 2.7
+    final String? base = _srcName; // 2.7
+    if (base == null) return null; // 2.7
+    final used = {for (final n in await _myPatternNames()) n.toLowerCase()}; // 2.7
+    if (Constants.chipid_patterns_directory.isNotEmpty) { // 2.7
+      final docs = await getApplicationDocumentsDirectory(); // 2.7
+      final onProp = Directory('${docs.path}/${Constants.chipid_patterns_directory}'); // 2.7
+      if (await onProp.exists()) { // 2.7
+        await for (final e in onProp.list()) { // 2.7
+          if (e is File) used.add(e.path.split('/').last.split('.').first.toLowerCase()); // 2.7
+        } // 2.7
+      } // 2.7
+    } // 2.7
+    String n = base; // 2.7
+    for (int i = 2; used.contains(n.toLowerCase()); i++) { // 2.7
+      final String end = ' $i'; // 2.7
+      final int room = _maxNameLength - end.length; // 2.7
+      n = (base.length > room ? base.substring(0, room).trim() : base) + end; // 2.7
+    } // 2.7
+    return n; // 2.7
+  } // 2.7
+
   Future<void> _send() async {
     final connected = widget.isConnected?.call() ?? false;
     if (widget.onSend == null || !connected) {
@@ -896,11 +1004,11 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
     }
     String n = name;
     if (n == _untitled) {
-      final asked = await _askName(
+      final asked = await _guessName() ?? await _askName( // 2.7 from the file name; asks only if there isn't one
           title: 'Name this pattern',
           message: 'It is sent to the prop with this name.',
           ok: 'Send');
-      if (asked == null) return;
+      if (asked == null || !mounted) return; // 2.7 was: if (asked == null) return;
       n = asked;
       setState(() => name = asked);
     }
@@ -1000,6 +1108,8 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
         _redo.clear();  // 2.7
         _forgetSharpenUndo();  // 2.7
         name = _untitled;  // 2.7
+        _srcName = result.srcName; // 2.7
+        _zoomIx = 0; // 2.7 show the whole new image
         _ownFile = null;  // 2.7
         saved = false;  // 2.7
         sent = false;  // 2.7
@@ -1021,6 +1131,8 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
       _redo.clear();
       _forgetSharpenUndo();  // 2.7
       name = _untitled;
+      _srcName = result.srcName; // 2.7
+      _zoomIx = 0; // 2.7 show the whole new image
       _ownFile = null;
       saved = false;
       sent = false;
@@ -1534,7 +1646,7 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
               Text(  // 2.7
                 n <= maxF  // 2.7
                     ? '$n frames · $bytes bytes · fits'  // 2.7
-                    : '$n frames · $bytes bytes · too big for this prop - will keep $maxF frames when sent',  // 2.7
+                    : '$n frames · $bytes bytes · too many frames - will keep $maxF when sent',  // 2.7 was: too big for this prop - will keep N frames when sent
                 style: TextStyle(  // 2.7
                     color: n <= maxF ? AppColors.subtitleText : AppColors.orange,  // 2.7
                     fontSize: 12.5),  // 2.7
@@ -1771,7 +1883,7 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
                         _SmallButton(
                             icon: Icons.zoom_out_rounded,
                             tooltip: 'Zoom out',
-                            onTap: () => _setZoom(_zoomIx - 1)),
+                            onTap: () => _zoomBy(-1)),
                         SizedBox(
                           width: 44,
                           child: Text(_zoomLabel,
@@ -1782,7 +1894,7 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
                         _SmallButton(
                             icon: Icons.zoom_in_rounded,
                             tooltip: 'Zoom in',
-                            onTap: () => _setZoom(_zoomIx + 1)),
+                            onTap: () => _zoomBy(1)),
                       ],
                     ),
                     const SizedBox(height: 6),
@@ -1807,6 +1919,7 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
                         ),
                       );
                     }),
+                    _scrollBar(), // 2.7
                   ],
                 ),
               ),
@@ -2002,8 +2115,9 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
 
 /// Sizes for drawing the image: a ruler on top, the pixels, triangles below.
 class _GridGeom {
-  _GridGeom(this.cellW, this.cellH);
+  _GridGeom(this.cellW, this.cellH, [this.gap = 1]); // 2.7 gap added
   final double cellW, cellH;
+  final double gap; // 2.7 line between pixels: 1, or 0 when the pixels are too small for lines
   static const double rulerH = 16, marksH = 10;
 
   /// Cells fill the width; very tall strips get shorter cells so the image
@@ -2011,14 +2125,23 @@ class _GridGeom {
   /// Zoomed in ([viewCols] fewer than [baseCols], the columns shown at 1x):
   /// the 1x cell is scaled up by the same amount both ways, so the picture
   /// keeps its shape and just gets bigger. At 1x this is exactly as before.
+  /// Zoomed out (Fit, 0.5x): square pixels, unless that is taller than at 1x;  // 2.7
+  /// very wide images are drawn at least about 120 high so they can be seen.  // 2.7
   factory _GridGeom.fit(double width, int viewCols, int leds, int baseCols) {
     final wBase = (width - (baseCols + 1)) / baseCols;
     final hBase = math.max(1.5, math.min(wBase, (380 - (leds + 1)) / leds));
     final w = (width - (viewCols + 1)) / viewCols;
+    if (viewCols > baseCols) { // 2.7 zoomed out
+      final double pitch = (width - 1) / viewCols; // 2.7 one pixel and its line
+      final double gap = pitch < 3 ? 0 : 1; // 2.7
+      final double hMax = hBase + 1; // 2.7 the height at 1x
+      final double ph = math.max(math.min(hMax, pitch), math.min(hMax, 120 / leds)); // 2.7
+      return _GridGeom(pitch - gap, ph - gap, gap); // 2.7
+    } // 2.7
     return _GridGeom(w, hBase * w / wBase); // was: _GridGeom(w, h) with w for baseCols
   }
 
-  double height(int leds) => rulerH + leds * (cellH + 1) + 1 + marksH;
+  double height(int leds) => rulerH + leds * (cellH + gap) + 1 + marksH;
 }
 
 class _GridPainter extends CustomPainter {
@@ -2039,8 +2162,13 @@ class _GridPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final cw = geo.cellW, ch = geo.cellH, top = _GridGeom.rulerH;
-    final gridH = grid.leds * (ch + 1) + 1;
-    final width = viewCols * (cw + 1) + 1;
+    final double gap = geo.gap; // 2.7 was always 1
+    final double pw = cw + gap, ph = ch + gap; // 2.7 one pixel and its line
+    final gridH = grid.leds * ph + 1; // 2.7
+    final width = viewCols * pw + 1; // 2.7
+    // 2.7 Ruler numbers: every 10 columns, or fewer when they would overlap
+    final int every = [10, 20, 50, 100, 200, 500, 1000] // 2.7
+        .firstWhere((n) => n * pw >= 28, orElse: () => 2000); // 2.7
     final fill = Paint();
 
     // Lines between the pixels. Zoomed out (small cells) they are black, like
@@ -2053,13 +2181,25 @@ class _GridPainter extends CustomPainter {
     for (int i = 0; i < viewCols; i++) {
       final c = (off + i) % grid.cols;
       if (c == col) selIdx = i;
-      final x = 1 + i * (cw + 1);
+      final x = 1 + i * pw; // 2.7
       for (int r = 0; r < grid.leds; r++) {
-        fill.color = Color(grid.at(r, c));
-        canvas.drawRect(Rect.fromLTWH(x, top + 1 + r * (ch + 1), cw, ch), fill);
+        final int argb = grid.at(r, c); // 2.7
+        if (argb == PixelGrid.off && lines == Colors.black) continue; // 2.7 already black behind: quicker
+        fill.color = Color(argb); // 2.7
+        if (gap == 0) { // 2.7 no lines: same-coloured neighbours in one go, and no thin seams
+          int end = r + 1; // 2.7
+          while (end < grid.leds && grid.at(end, c) == argb) { // 2.7
+            end++; // 2.7
+          } // 2.7
+          canvas.drawRect(Rect.fromLTRB(x, top + 1 + r * ph, // 2.7
+              math.min(x + pw + 0.5, width), math.min(top + 1 + end * ph + 0.5, top + gridH)), fill); // 2.7
+          r = end - 1; // 2.7
+          continue; // 2.7
+        } // 2.7
+        canvas.drawRect(Rect.fromLTWH(x, top + 1 + r * ph, cw, ch), fill); // 2.7
       }
 
-      // Ruler: "Start" at column 1, a number every 10 columns
+      // Ruler: "Start" at column 1, a number every 10 columns (more when tiny)
       if (c == 0) {
         final orange = Paint()
           ..color = AppColors.orange
@@ -2070,7 +2210,7 @@ class _GridPainter extends CustomPainter {
               orange..strokeWidth = 1);
         }
         _label(canvas, 'Start', Offset(x + 2, 1), AppColors.orange, bold: true);
-      } else if ((c + 1) % 10 == 0) {
+      } else if ((c + 1) % every == 0) {
         canvas.drawLine(Offset(x - 0.5, 0), Offset(x - 0.5, top - 2),
             Paint()..color = AppColors.mutedText);
         _label(canvas, '${c + 1}', Offset(x + 2, 1), AppColors.mutedText);
@@ -2078,7 +2218,7 @@ class _GridPainter extends CustomPainter {
       final ls = lineStart;
       if (ls != null && ls.$2 == c) {
         canvas.drawRect(
-            Rect.fromLTWH(x - 1, top + ls.$1 * (ch + 1), cw + 2, ch + 2),
+            Rect.fromLTWH(x - 1, top + ls.$1 * ph, cw + 2, ch + 2),
             Paint()
               ..color = AppColors.cyan
               ..style = PaintingStyle.stroke
@@ -2088,7 +2228,7 @@ class _GridPainter extends CustomPainter {
 
     // Triangles above and below the selected column
     if (selIdx >= 0) {
-      final cx = 1 + selIdx * (cw + 1) + cw / 2;
+      final cx = 1 + selIdx * pw + cw / 2; // 2.7
       final cyan = Paint()..color = AppColors.cyan;
       canvas.drawPath(
           Path()
@@ -2595,7 +2735,7 @@ Future<Uint8List?> dragonPatternBytes(BuildContext context, File pattern) async 
       context: context,  // 2.7
       builder: (context) => AlertDialog(  // 2.7
         title: const Text('Too many frames'),  // 2.7
-        content: Text('This animation has $animN frames, but this prop takes up to $maxFrames. '  // 2.7
+        content: Text('This animation has $animN frames, but up to $maxFrames can be sent to this prop. '  // 2.7 was: this prop takes up to (the limit can be the app's)
             'Keep $maxFrames evenly spread frames? Each frame is shown longer, so it runs for about the same time.'),  // 2.7
         actions: [  // 2.7
           TextButton(  // 2.7
@@ -2623,14 +2763,17 @@ Future<Uint8List?> dragonPatternBytes(BuildContext context, File pattern) async 
 // ---- Dragon animation from a GIF (prop type 'd' only) ----  // 2.7
 
 const int _defaultUploadLimit = 30000; // bytes per upload for a prop that hasn't sent {-u (old firmware): 5 frames at 71 x 71 (was 7 at 64 x 64)
+const int _maxAnimFrames = 50; // 2.7 the app's own limit for a dragon animation
 const int _animHeaderBytes = 1078; // file and info headers + 256-entry colour table  // 2.7
 const int _animFrameBytes = dragonAnimFrameBytes; // one 71 x 71 frame at 8 bits, rows padded to 72: 5,112 (was 4096 for 64 x 64)
 
 /// Most animation frames this prop takes: (limit - 1078) / 5112, from the  // 2.7
 /// {-u reply this connection, or 30,000 bytes (5 frames) if it hasn't sent one.  // 2.7
+/// Never more than _maxAnimFrames, however much room the prop has.  // 2.7
 int maxDragonAnimFrames() {  // 2.7
   final int limit = Constants.propUploadLimit ?? _defaultUploadLimit;  // 2.7
-  return math.max(0, (limit - _animHeaderBytes) ~/ _animFrameBytes);  // 2.7
+  final int fits = math.max(0, (limit - _animHeaderBytes) ~/ _animFrameBytes);  // 2.7
+  return math.min(fits, _maxAnimFrames);  // 2.7 was just what fits
 }  // 2.7
 
 /// A GIF turned into dragon frames (each 71 x 71).  // 2.7
@@ -2643,7 +2786,8 @@ class _DragonAnim {  // 2.7
 /// What the "Animated GIF" start gives back: an animation, or (a GIF with  // 2.7
 /// one frame) a still dragon image.  // 2.7
 class _GifResult {  // 2.7
-  _GifResult({this.anim, this.still});  // 2.7
+  _GifResult({this.anim, this.still, this.srcName});  // 2.7
+  final String? srcName; // 2.7 name guessed from the GIF's file name
   final _DragonAnim? anim;  // 2.7
   final PixelGrid? still;  // 2.7
 }  // 2.7
@@ -2669,6 +2813,7 @@ Future<_GifResult?> _loadGifAnimation(BuildContext context) async {  // 2.7
     return null;  // 2.7
   }  // 2.7
   final Uint8List gif = bytes;  // 2.7
+  final String? srcName = _nameFromFile(picked.files.first.name); // 2.7
   // Decode no bigger than needed for 71 x 71 (saves memory on big GIFs)  // 2.7
   final dims = await pictureSize(gif);  // 2.7
   int? tw, th;  // 2.7
@@ -2691,7 +2836,7 @@ Future<_GifResult?> _loadGifAnimation(BuildContext context) async {  // 2.7
   if (n < 2) {  // 2.7
     final still = await Navigator.of(context).push<PixelGrid>(MaterialPageRoute(  // 2.7
         builder: (_) => _PhotoSizePage(bytes: gif, leds: _dragonSize, dragon: true)));  // 2.7
-    return still == null ? null : _GifResult(still: still);  // 2.7
+    return still == null ? null : _GifResult(still: still, srcName: srcName);  // 2.7
   }  // 2.7
   final crop = await Navigator.of(context).push<Object?>(MaterialPageRoute(  // 2.7
       builder: (_) => _PhotoSizePage(  // 2.7
@@ -2733,13 +2878,14 @@ Future<_GifResult?> _loadGifAnimation(BuildContext context) async {  // 2.7
   }  // 2.7
   int ms = counts.entries.reduce((a, b) => b.value > a.value ? b : a).key;  // 2.7
   if (ms < 20) ms = 100;  // 2.7
-  return _GifResult(anim: _DragonAnim(frames, ms.clamp(20, 1000)));  // 2.7
+  return _GifResult(anim: _DragonAnim(frames, ms.clamp(20, 1000)), srcName: srcName);  // 2.7
 }  // 2.7
 
 class _NewImageResult {
-  _NewImageResult(this.grid, this.fromFile, {this.anim}); // was: (this.grid, this.fromFile)  // 2.7
+  _NewImageResult(this.grid, this.fromFile, {this.anim, this.srcName}); // was: (this.grid, this.fromFile)  // 2.7
   final PixelGrid grid;
   final bool fromFile;
+  final String? srcName; // 2.7 name guessed from the file; null: blank, camera or ideas
   final _DragonAnim? anim; // dragon animation from a GIF (not opened in the editor)  // 2.7
 }
 
@@ -2793,6 +2939,7 @@ class _NewImagePageState extends State<NewImagePage> {
     setState(() => busy = true);
     try {
       PixelGrid? grid;
+      String? srcName; // 2.7
       if (start == 0) {
         grid = PixelGrid(h, w);
       } else if (start == 1 || start == 2) {
@@ -2804,6 +2951,7 @@ class _NewImagePageState extends State<NewImagePage> {
           imageQuality: 90,
         );
         if (picked == null || !mounted) return;
+        if (start == 2) srcName = _nameFromFile(picked.name); // 2.7 not the camera: its file names mean nothing
         final bytes = await picked.readAsBytes();
         if (!mounted) return;
         grid = await Navigator.of(context).push<PixelGrid>(MaterialPageRoute(
@@ -2813,10 +2961,11 @@ class _NewImagePageState extends State<NewImagePage> {
         final r = await _loadGifAnimation(context);  // 2.7
         if (r == null || !mounted) return;  // 2.7
         if (r.anim != null) {  // 2.7
-          Navigator.of(context).pop(_NewImageResult(r.anim!.frames.first, true, anim: r.anim));  // 2.7
+          Navigator.of(context).pop(_NewImageResult(r.anim!.frames.first, true, anim: r.anim, srcName: r.srcName));  // 2.7
           return;  // 2.7
         }  // 2.7
         grid = r.still; // one-frame GIF: a normal still dragon image  // 2.7
+        srcName = r.srcName; // 2.7
       } else if (start == 4) {
         // The app makes up a few patterns to choose from
         grid = await Navigator.of(context).push<PixelGrid>(MaterialPageRoute(
@@ -2827,6 +2976,7 @@ class _NewImagePageState extends State<NewImagePage> {
         final file = await Navigator.of(context).push<File>(
             MaterialPageRoute(builder: (_) => const _PatternPickerPage()));
         if (file == null) return;
+        srcName = _nameFromFile(file.path); // 2.7
         if (widget.dragon) {                                            // 2.7 dragon: fitted into the square
           final bytes = await file.readAsBytes();                       // 2.7
           final animFile = dragonAnimFramesFromBytes(bytes); // an animation: all its frames  // 2.7
@@ -2835,7 +2985,7 @@ class _NewImagePageState extends State<NewImagePage> {
             // An old 64 x 64 animation: each frame stretched to the new 71 x 71
             final frames = [for (final f in animFile.$1) gridToDragonSquare(f, _dragonSize)];
             Navigator.of(context).pop(_NewImageResult(frames.first, true,  // 2.7
-                anim: _DragonAnim(frames, animFile.$2)));  // 2.7
+                anim: _DragonAnim(frames, animFile.$2), srcName: srcName));  // 2.7
             return;  // 2.7
           }  // 2.7
           final dims = await pictureSize(bytes);                        // 2.7
@@ -2853,7 +3003,7 @@ class _NewImagePageState extends State<NewImagePage> {
         if (grid == null) _error('Could not read that pattern.');
       }
       if (grid != null && mounted) {
-        Navigator.of(context).pop(_NewImageResult(grid, start != 0));
+        Navigator.of(context).pop(_NewImageResult(grid, start != 0, srcName: srcName));
       }
     } catch (e) {
       _error('Something went wrong: $e');
@@ -3242,6 +3392,14 @@ class _PhotoSizePageState extends State<_PhotoSizePage> {
   bool _lockScroll = false;
   _CropDrag _drag = _CropDrag.none;
   int? _pointer;
+  Rect _view = Rect.zero; // 2.7 dragon: the part shown on screen, in photo pixels (see _fitView)
+  Timer? _holdTimer; // 2.7 repeats a small step while its button is held
+
+  @override
+  void dispose() { // 2.7
+    _holdTimer?.cancel(); // 2.7
+    super.dispose(); // 2.7
+  } // 2.7
 
   @override
   void initState() {
@@ -3273,6 +3431,79 @@ class _PhotoSizePageState extends State<_PhotoSizePage> {
   double get _margin =>
       widget.dragon && pic != null ? math.max(pic!.w, pic!.h) * 0.5 : 0.0;
 
+  /// 2.7 Shows the photo as big as it can be: the whole photo, plus only as much
+  /// black border as the circle needs. (Was always half a photo of border on
+  /// every side, which made the photo small.) Not called while dragging, so the
+  /// picture doesn't move under the finger.
+  void _fitView() { // 2.7
+    final p = pic!; // 2.7
+    final Rect photo = Rect.fromLTWH(0, 0, p.w.toDouble(), p.h.toDouble()); // 2.7
+    final Rect circle = Rect.fromCircle(center: _circleCentre, radius: _circleR); // 2.7
+    _view = photo.expandToInclude(circle).inflate(math.max(p.w, p.h) * 0.04); // 2.7 a little room for the handle
+  } // 2.7
+
+  /// 2.7 One small step: half a pixel of the finished 71 x 71 image (at least one
+  /// photo pixel). [dx], [dy]: move the centre; [grow]: make the circle bigger (1)
+  /// or smaller (-1).
+  void _step({int dx = 0, int dy = 0, int grow = 0}) { // 2.7
+    if (pic == null || _pointer != null) return; // 2.7
+    final double s = math.max(1.0, _circleR / widget.leds); // 2.7
+    _setCircle(_circleCentre + Offset(dx * s, dy * s), _circleR + grow * s); // 2.7
+    _fitView(); // 2.7
+    _update(); // 2.7
+  } // 2.7
+
+  /// 2.7 A button that makes one small step when tapped, and keeps going while held.
+  Widget _stepButton(IconData icon, String label, VoidCallback step) { // 2.7
+    void stop([PointerEvent? _]) { // 2.7
+      _holdTimer?.cancel(); // 2.7
+      _holdTimer = null; // 2.7
+    } // 2.7
+
+    return Listener( // 2.7
+      onPointerUp: stop, // 2.7
+      onPointerCancel: stop, // 2.7
+      child: GestureDetector( // 2.7
+        onLongPress: () { // 2.7
+          stop(); // 2.7
+          _holdTimer = Timer.periodic(const Duration(milliseconds: 80), (_) => step()); // 2.7
+        }, // 2.7
+        child: IconButton( // 2.7
+          color: AppColors.orange, // 2.7
+          visualDensity: VisualDensity.compact, // 2.7
+          onPressed: step, // 2.7
+          icon: Icon(icon, semanticLabel: label), // 2.7
+        ), // 2.7
+      ), // 2.7
+    ); // 2.7
+  } // 2.7
+
+  /// 2.7 Dragon: move the circle's centre and change its size in small steps.
+  Widget _stepControls() { // 2.7
+    const TextStyle small = TextStyle(color: AppColors.subtitleText, fontSize: 12.5); // 2.7
+    return Row( // 2.7
+      mainAxisAlignment: MainAxisAlignment.spaceBetween, // 2.7
+      children: [ // 2.7
+        Column(children: [ // 2.7
+          const Text('Move', style: small), // 2.7
+          Row(mainAxisSize: MainAxisSize.min, children: [ // 2.7
+            _stepButton(Icons.arrow_back_rounded, 'Move left', () => _step(dx: -1)), // 2.7
+            _stepButton(Icons.arrow_upward_rounded, 'Move up', () => _step(dy: -1)), // 2.7
+            _stepButton(Icons.arrow_downward_rounded, 'Move down', () => _step(dy: 1)), // 2.7
+            _stepButton(Icons.arrow_forward_rounded, 'Move right', () => _step(dx: 1)), // 2.7
+          ]), // 2.7
+        ]), // 2.7
+        Column(children: [ // 2.7
+          const Text('Circle size', style: small), // 2.7
+          Row(mainAxisSize: MainAxisSize.min, children: [ // 2.7
+            _stepButton(Icons.remove_rounded, 'Smaller circle', () => _step(grow: -1)), // 2.7
+            _stepButton(Icons.add_rounded, 'Bigger circle', () => _step(grow: 1)), // 2.7
+          ]), // 2.7
+        ]), // 2.7
+      ], // 2.7
+    ); // 2.7
+  } // 2.7
+
   double get _circleR => (cx1 - cx0) * pic!.w / 2;
   Offset get _circleCentre =>
       Offset((cx0 + cx1) / 2 * pic!.w, (cy0 + cy1) / 2 * pic!.h);
@@ -3301,12 +3532,12 @@ class _PhotoSizePageState extends State<_PhotoSizePage> {
   void _biggestCircle() {
     final p = pic!;
     _setCircle(Offset(p.w / 2, p.h / 2), math.min(p.w, p.h) / 2);
+    _fitView(); // 2.7
   }
 
   void _downCircle(PointerDownEvent e, Size box) {
-    final double m = _margin;
-    final double scale = box.width / (pic!.w + 2 * m);
-    final Offset c = (_circleCentre + Offset(m, m)) * scale;
+    final double scale = box.width / _view.width; // 2.7 was: pic!.w + 2 * _margin
+    final Offset c = (_circleCentre - _view.topLeft) * scale; // 2.7 was: + Offset(m, m)
     final double r = _circleR * scale;
     final double d = (e.localPosition - c).distance;
     _CropDrag drag = _CropDrag.none;
@@ -3325,14 +3556,13 @@ class _PhotoSizePageState extends State<_PhotoSizePage> {
 
   void _moveCircle(PointerMoveEvent e, Size box) {
     if (e.pointer != _pointer) return;
-    final double m = _margin;
-    final double scale = box.width / (pic!.w + 2 * m);
+    final double scale = box.width / _view.width; // 2.7 was: pic!.w + 2 * _margin
     setState(() {
       if (_drag == _CropDrag.move) {
         _setCircle(_circleCentre + e.delta / scale, _circleR);
       } else if (_drag == _CropDrag.bottomRight) {
         final Offset c = _circleCentre;
-        _setCircle(c, (e.localPosition / scale - Offset(m, m) - c).distance);
+        _setCircle(c, (e.localPosition / scale + _view.topLeft - c).distance); // 2.7 was: - Offset(m, m)
       }
     });
   }
@@ -3431,6 +3661,7 @@ class _PhotoSizePageState extends State<_PhotoSizePage> {
     _pointer = null;
     _drag = _CropDrag.none;
     setState(() => _lockScroll = false);
+    if (widget.dragon) _fitView(); // 2.7
     _update();
   }
 
@@ -3450,13 +3681,16 @@ class _PhotoSizePageState extends State<_PhotoSizePage> {
   Widget _cropArea() {
     final p = pic!;
     return LayoutBuilder(builder: (context, box) {
-      // The whole photo (plus, for the dragon, a black border the circle can
-      // go into), no taller than 340
-      final double m = _margin;
-      final double sw = p.w + 2 * m, sh = p.h + 2 * m;
+      // The whole photo (plus, for the dragon, any black border the circle is
+      // in), no taller than 340 (dragon: 460)
+      final Rect v = widget.dragon // 2.7
+          ? _view // 2.7
+          : Rect.fromLTWH(0, 0, p.w.toDouble(), p.h.toDouble()); // 2.7
+      final double sw = v.width, sh = v.height; // 2.7 was: p.w + 2 * m, p.h + 2 * m
+      final double maxH = widget.dragon ? 460 : 340; // 2.7 was 340 for all
       double w = box.maxWidth, h = w * sh / sw;
-      if (h > 340) {
-        h = 340;
+      if (h > maxH) {
+        h = maxH;
         w = h * sw / sh;
       }
       final size = Size(w, h);
@@ -3475,8 +3709,8 @@ class _PhotoSizePageState extends State<_PhotoSizePage> {
                 if (widget.dragon)
                   const Positioned.fill(child: ColoredBox(color: Colors.black)),
                 Positioned(
-                  left: m * scale,
-                  top: m * scale,
+                  left: -v.left * scale, // 2.7 was: m * scale
+                  top: -v.top * scale, // 2.7
                   width: p.w * scale,
                   height: p.h * scale,
                   child: Image.memory(widget.bytes, fit: BoxFit.fill, gaplessPlayback: true),
@@ -3485,10 +3719,10 @@ class _PhotoSizePageState extends State<_PhotoSizePage> {
                   child: CustomPaint(
                       painter: widget.dragon
                           ? _CircleCropPainter(
-                              (m + cx0 * p.w) / sw,
-                              (m + cy0 * p.h) / sh,
-                              (m + cx1 * p.w) / sw,
-                              (m + cy1 * p.h) / sh)
+                              (cx0 * p.w - v.left) / sw, // 2.7 was: (m + cx0 * p.w) / sw
+                              (cy0 * p.h - v.top) / sh, // 2.7
+                              (cx1 * p.w - v.left) / sw, // 2.7
+                              (cy1 * p.h - v.top) / sh) // 2.7
                           : _CropPainter(cx0, cy0, cx1, cy1)),
                 ),
               ],
@@ -3515,7 +3749,7 @@ class _PhotoSizePageState extends State<_PhotoSizePage> {
               title: 'Choose the part to use',
               icon: Icons.crop_rounded,
               subtitle: widget.dragon
-                  ? 'Drag inside the circle to move it, or drag its edge to change its size. Only the part inside the circle is used.'
+                  ? 'Drag inside the circle to move it, or drag its edge to change its size. Use the buttons for small steps, and hold one to keep going. Only the part inside the circle is used.' // 2.7 buttons added
                   : 'Drag inside the frame to move it, or drag a corner to change its size. Only the part inside the frame is used.',
               children: [
                 if (failed)
@@ -3527,6 +3761,7 @@ class _PhotoSizePageState extends State<_PhotoSizePage> {
                 else ...[
                   _cropArea(),
                   const SizedBox(height: 8),
+                  if (widget.dragon) _stepControls(), // 2.7
                   Row(
                     children: [
                       Expanded(
@@ -3723,6 +3958,7 @@ class _CircleCropPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    canvas.clipRect(Offset.zero & size); // 2.7 a circle dragged past the edge doesn't draw over the page
     final r = Rect.fromLTRB(x0 * size.width, y0 * size.height, x1 * size.width, y1 * size.height);
     canvas.drawPath(
         Path()

@@ -45,8 +45,12 @@ class PatternThumb extends StatelessWidget {
     this.filterQuality = FilterQuality.low,
     this.cacheWidth,
     this.errorBuilder,
+    this.quarterTurns = 0, // 2.7
   });
 
+  /// 2.7 Turns the picture clockwise, in quarter turns. Pattern files are stored
+  /// a quarter turn anticlockwise, so 1 shows them the right way up.
+  final int quarterTurns; // 2.7
   final File file;
   final double? width;
   final double? height;
@@ -91,7 +95,7 @@ class PatternThumb extends StatelessWidget {
       final Widget badged = Stack(  // 2.7
         fit: StackFit.expand,  // 2.7
         children: [  // 2.7
-          frame0,  // 2.7
+          _turned(frame0),  // 2.7 was: frame0
           const Align(  // 2.7
             alignment: Alignment.bottomRight,  // 2.7
             child: Icon(Icons.play_circle_fill_rounded,  // 2.7
@@ -105,7 +109,7 @@ class PatternThumb extends StatelessWidget {
       }  // 2.7
       return AspectRatio(aspectRatio: 1, child: badged);  // 2.7
     }  // 2.7
-    return Image.file(
+    return _turned(Image.file( // 2.7 was: return Image.file(
       file,
       // A new key when the file changes, so the picture is loaded again
       key: ValueKey('${file.path}|${modified?.microsecondsSinceEpoch}'),
@@ -115,8 +119,12 @@ class PatternThumb extends StatelessWidget {
       filterQuality: filterQuality,
       cacheWidth: cacheWidth,
       errorBuilder: errorBuilder,
-    );
+    )); // 2.7
   }
+
+  Widget _turned(Widget picture) => quarterTurns == 0 // 2.7 not turned: exactly as before
+      ? picture // 2.7
+      : RotatedBox(quarterTurns: quarterTurns, child: picture); // 2.7
 }
 
 /// A dragon animation preview: the file is all the frames stacked (frame 0  // 2.7

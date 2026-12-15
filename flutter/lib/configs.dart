@@ -13,6 +13,8 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:PixelProps/constants.dart' as Constants;
 import 'package:PixelProps/pattern_backup.dart';  // 2.7
+import 'package:PixelProps/pattern_bmp.dart' // 2.7 Add a pattern: turn an ordinary picture for the dragon
+    show dragonAnimFrameCount, decodePicture, gridFromCrop, encodePatternBmp; // 2.7
 import 'package:path/path.dart' as p;
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart'; // already used by Diagnostics: share the update Wi-Fi log
@@ -748,6 +750,68 @@ class HoopParametersState extends State<HoopParameters> {
 
   String? prop_type;
 
+  StreamSubscription<String>? _infoSub; // 2.7
+  // 2.7 Dragon's upright calibration, from the prop's reply to j? (firmware 2.7.017+):
+  // "137°" or "Not done". null: no such line (older firmware, or not a dragon).
+  String? _uprightCal; // 2.7
+  // 2.7 Dragon's fine adjustment in degrees, from "trim 5 deg" (firmware 2.7.021+).
+  // null: no such line (older firmware, or not a dragon), so no slider.
+  int? _trim; // 2.7
+  int? _trimDrag; // 2.7 the slider's value while it is being dragged (not sent yet)
+  DateTime? _trimSentAt; // 2.7 when *dtrim was last sent
+
+  /// 2.7 Sends the total adjustment, e.g. "*dtrim=-1". The prop replies "trim -1 deg".
+  void _sendTrim(int n) { // 2.7
+    setState(() { // 2.7
+      _trim = n; // 2.7
+      _trimDrag = null; // 2.7
+    }); // 2.7
+    _trimSentAt = DateTime.now(); // 2.7
+    bleCharacteristic?.write('*dtrim=$n'.codeUnits).catchError((e) { // 2.7
+      print("Prop settings: could not send *dtrim=$n: $e"); // 2.7
+    }); // 2.7
+  } // 2.7
+
+  /// 2.7 "Picture angle": slider in 1 degree steps, minus / plus, and Reset.
+  Widget _trimControls() { // 2.7
+    final bool on = _uprightCal != 'Not done'; // 2.7 not calibrated: shown but disabled
+    final int v = _trimDrag ?? _trim ?? 0; // 2.7 can be outside the slider's range
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [ // 2.7
+      InfoRow('Picture angle', '${v > 0 ? '+' : ''}$v°'), // 2.7
+      Row(children: [ // 2.7
+        IconButton( // 2.7
+          icon: const Icon(Icons.remove_rounded), // 2.7
+          tooltip: 'Turn 1° anticlockwise', // 2.7
+          onPressed: on && v > -30 ? () => _sendTrim(v - 1) : null, // 2.7
+        ), // 2.7
+        Expanded( // 2.7
+          child: Slider( // 2.7
+            value: v.clamp(-30, 30).toDouble(), // 2.7
+            min: -30, // 2.7
+            max: 30, // 2.7
+            divisions: 60, // 2.7 1 degree steps
+            onChanged: on ? (d) => setState(() => _trimDrag = d.round()) : null, // 2.7
+            onChangeEnd: on // 2.7 sent when let go, and only if it was moved
+                ? (d) { // 2.7
+                    if (_trimDrag != null) _sendTrim(d.round()); // 2.7
+                  } // 2.7
+                : null, // 2.7
+          ), // 2.7
+        ), // 2.7
+        IconButton( // 2.7
+          icon: const Icon(Icons.add_rounded), // 2.7
+          tooltip: 'Turn 1° clockwise', // 2.7
+          onPressed: on && v < 30 ? () => _sendTrim(v + 1) : null, // 2.7
+        ), // 2.7
+      ]), // 2.7
+      SecondaryButton( // 2.7
+        icon: Icons.restart_alt_rounded, // 2.7
+        label: 'Reset', // 2.7
+        onPressed: on ? () => _sendTrim(0) : null, // 2.7
+      ), // 2.7
+    ]); // 2.7
+  } // 2.7
+
   Future<bool> _UpdateHoop() async {
     await Future.delayed(Duration(milliseconds: 250));
     //send.add('b'.toString().codeUnits[0]);
@@ -870,7 +934,35 @@ class HoopParametersState extends State<HoopParameters> {
         _result = result;
       });
     });
+    _infoSub = Constants.propMessages.stream.listen((msg) { // 2.7
+      if (!mounted) return; // 2.7
+      final line = msg.replaceAll('\u0000', '').trim(); // 2.7
+      final upright = RegExp(r'^upright (\d+) deg$').firstMatch(line); // 2.7 "upright 137 deg"
+      if (upright != null) { // 2.7
+        setState(() => _uprightCal = '${upright.group(1)}°'); // 2.7
+      } else if (line == 'upright not set') { // 2.7 other "upright ..." lines are ignored
+        setState(() => _uprightCal = 'Not done'); // 2.7
+      } // 2.7
+      final trim = RegExp(r'^trim (-?\d+) deg$').firstMatch(line); // 2.7 "trim -5 deg"
+      if (trim != null) { // 2.7
+        final int n = int.parse(trim.group(1)!); // 2.7
+        // 2.7 Quick presses: a late reply to an earlier press must not undo a newer one
+        final bool late = n != _trim && // 2.7
+            _trimSentAt != null && // 2.7
+            DateTime.now().difference(_trimSentAt!) < const Duration(seconds: 1); // 2.7
+        if (!late) setState(() => _trim = n); // 2.7
+      } // 2.7
+    }); // 2.7
+    bleCharacteristic?.write('j?'.codeUnits).catchError((e) { // 2.7 the reply includes the upright line
+      print("Prop settings: could not ask the prop for its calibration: $e"); // 2.7
+    }); // 2.7
   }
+
+  @override
+  void dispose() { // 2.7
+    _infoSub?.cancel(); // 2.7
+    super.dispose(); // 2.7
+  } // 2.7
 
   static const List<List<String>> _propTypes = [
     ["h", "Hoop"],
@@ -965,6 +1057,21 @@ class HoopParametersState extends State<HoopParameters> {
                         ),
                     ],
                   ),
+                  if (_uprightCal != null) // 2.7 dragon only
+                    InfoRow('Upright calibration', _uprightCal!), // 2.7
+                  if (prop_type == 'd') ...[ // 2.7 only shown when Pixel Dragon is picked
+                    const SizedBox(height: 10), // 2.7
+                    SecondaryButton( // 2.7 moved here from About prop
+                      icon: Icons.explore_outlined, // 2.7
+                      label: 'Calibrate dragon', // 2.7
+                      onPressed: () { // 2.7 *dup: the prop lights spoke 1 green and measures which way is up
+                        bleCharacteristic?.write('*dup'.codeUnits).catchError((e) { // 2.7
+                          print("Prop settings: could not send *dup: $e"); // 2.7
+                        }); // 2.7
+                      }, // 2.7
+                    ), // 2.7
+                  ], // 2.7
+                  if (_trim != null) _trimControls(), // 2.7 dragon on firmware 2.7.021+ only
                 ],
               ),
               SectionCard(
@@ -1089,15 +1196,6 @@ class customCommandState extends State<customCommand> {
     }
   }
 
-  void _setUploadSize(int value) {
-    Constants.saveDataInt("ble_mtu", value + 3);
-    Constants.saveDataInt("ble_mtu_max_data", value);
-    Constants.MTU = value + 3;
-    setState(() {
-      Constants.ble_upload_packet_size = value;
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
     return SettingsPage(
@@ -1141,28 +1239,6 @@ class customCommandState extends State<customCommand> {
                   ),
                 ],
               ),
-              SectionCard(
-                title: 'Upload speed',
-                icon: Icons.speed_rounded,
-                subtitle: 'Choose Slow if uploads to the prop keep failing.',
-                children: [
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      choiceChip(
-                        label: 'Fast',
-                        selected: Constants.ble_upload_packet_size == 147,
-                        onTap: () => _setUploadSize(147),
-                      ),
-                      choiceChip(
-                        label: 'Slow',
-                        selected: Constants.ble_upload_packet_size == 20,
-                        onTap: () => _setUploadSize(20),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
             ],
           ),
         ),
@@ -1200,6 +1276,9 @@ class aboutHoopState extends State<aboutHoop> {
   // Full prop software version with build number, e.g. "2.7.002", from the
   // prop's "version 2.7.002" reply to j?. null: no reply (older firmware).
   String? _propVersionFull;
+  // 2.7 Dragon's upright calibration, from the same j? reply (firmware 2.7.017+):
+  // "137°" or "Not done". null: no such line (older firmware, or not a dragon).
+  String? _uprightCal; // 2.7
 
   // 2.7 Ask the prop for fresh details ("qp": storage, total, pattern count)
   // every time this page opens, as patterns may have been added or deleted.
@@ -1214,6 +1293,15 @@ class aboutHoopState extends State<aboutHoop> {
         if (v.isNotEmpty) setState(() => _propVersionFull = v);
         return;
       }
+      final upright = RegExp(r'^upright (\d+) deg$').firstMatch(line); // 2.7 "upright 137 deg"
+      if (upright != null) { // 2.7
+        setState(() => _uprightCal = '${upright.group(1)}°'); // 2.7
+        return; // 2.7
+      } // 2.7
+      if (line == 'upright not set') { // 2.7 other "upright ..." lines are ignored
+        setState(() => _uprightCal = 'Not done'); // 2.7
+        return; // 2.7
+      } // 2.7
       if (msg.startsWith("{-s")) { // 2.7 free space
         final int? v = int.tryParse(msg.substring(3).trim()); // 2.7
         if (v != null) setState(() => drive_space = v); // 2.7
@@ -1568,6 +1656,8 @@ class aboutHoopState extends State<aboutHoop> {
             else if (Constants.propvMa != null)
               InfoRow('Prop software',
                   '${Constants.propvMa}.${Constants.propvMi ?? "0"}'),
+            if (_uprightCal != null) // 2.7 dragon only
+              InfoRow('Upright calibration', _uprightCal!), // 2.7
           ],
         ),
         SectionCard(
@@ -2123,6 +2213,53 @@ class UploadPatternState extends State<UploadPattern> {
     });
   }
 
+  /// 2.7 Dragon only. Pattern files for the dragon are stored a quarter turn round
+  /// (the prop turns them back), so an ordinary picture has to be turned first.
+  /// The app can't tell which it is, so it asks. Gives back the turned picture
+  /// as a BMP; 'asis' to copy the file unchanged; null if cancelled or unreadable.
+  Future<Object?> _dragonTurn(File image) async { // 2.7
+    if (Constants.prop_type.replaceAll('\u0000', '').trim() != 'd') return 'asis'; // 2.7
+    final Uint8List bytes = await image.readAsBytes(); // 2.7
+    if (dragonAnimFrameCount(bytes) != null) return 'asis'; // 2.7 a dragon animation file: already made for it
+    if (!mounted) return null; // 2.7
+    final String? kind = await showDialog<String>( // 2.7
+      context: context, // 2.7
+      builder: (BuildContext c) => AlertDialog( // 2.7
+        title: const Text('What kind of picture is it?'), // 2.7
+        content: const Text( // 2.7
+            'Ordinary picture: it looks the right way up on your phone. It will be turned to suit the dragon.\n\n' // 2.7
+            'Made for the dragon: it was saved, shared or backed up from this app. It is added as it is.'), // 2.7
+        actions: [ // 2.7
+          TextButton( // 2.7
+              onPressed: () => Navigator.of(c).pop(), // 2.7
+              child: const Text('Cancel')), // 2.7
+          TextButton( // 2.7
+              onPressed: () => Navigator.of(c).pop('asis'), // 2.7
+              child: const Text('Made for the dragon')), // 2.7
+          TextButton( // 2.7
+              onPressed: () => Navigator.of(c).pop('turn'), // 2.7
+              child: const Text('Ordinary picture')), // 2.7
+        ], // 2.7
+      ), // 2.7
+    ); // 2.7
+    if (kind != 'turn') return kind; // 2.7 'asis' or null
+    final pic = await decodePicture(bytes); // 2.7
+    if (pic == null) { // 2.7
+      if (mounted) { // 2.7
+        ScaffoldMessenger.of(context).showSnackBar( // 2.7
+            const SnackBar(content: Text('Could not read that picture.'))); // 2.7
+      } // 2.7
+      return null; // 2.7
+    } // 2.7
+    // 2.7 Same size, pixel for pixel, unless it is bigger than 480: then shrunk
+    // (the dragon only shows 71 x 71). The editor's file layout does the turn.
+    final int big = pic.w > pic.h ? pic.w : pic.h; // 2.7
+    final double s = big > 480 ? 480 / big : 1; // 2.7
+    final int w = (pic.w * s).round().clamp(1, 480).toInt(); // 2.7
+    final int h = (pic.h * s).round().clamp(1, 480).toInt(); // 2.7
+    return encodePatternBmp(gridFromCrop(pic, h, w, 0, 0, 1, 1)); // 2.7
+  } // 2.7
+
   Future copyfile(BuildContext context) async {
 /* showDialog(
                                   context: context,
@@ -2208,6 +2345,11 @@ class UploadPatternState extends State<UploadPattern> {
     }
 
     if (!allFiles.contains(patternnameController.text + ".bmp")) {
+      final Object? turned = await _dragonTurn(image); // 2.7 dragon: ordinary picture, or made for it?
+      if (turned == null) { // 2.7 cancelled: nothing added
+        okfile = false; // 2.7
+        return; // 2.7
+      } // 2.7
       List patternlist = [];
 
       print("Creating Pattern Lists - finish");
@@ -2290,7 +2432,11 @@ showDialog(
 
       String pattern_name = patternnameController.text;
 
+      if (turned is Uint8List) { // 2.7 turned for the dragon
+        await File('$image_dir_path/$pattern_name.bmp').writeAsBytes(turned, flush: true); // 2.7
+      } else { // 2.7
       await image.copy('$image_dir_path/$pattern_name.bmp');
+      } // 2.7
 /*
       showDialog(
                   context: context,
