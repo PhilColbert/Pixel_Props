@@ -11,10 +11,7 @@ Last updated: 15 December 2026, checked against the code.
 
 In the firmware but not yet confirmed on a real prop:
 
-- [ ] 2.7.026: the dragon's standby rainbow runs smoothly, with no jerk when the picture changes.
-- [ ] 2.7.022: no dark gap between the start-up rainbow and the first picture.
-- [x] 2.7.021: the picture angle adjustment (`*dtrim`, and the slider in the app).
-- [ ] A Wi-Fi update still works on the latest firmware.
+
 - [ ] 4-bit patterns (e.g. the atom) still look right with the smaller colour table. 8-bit ones do.
 
 ## Firmware
@@ -27,7 +24,7 @@ In the firmware but not yet confirmed on a real prop:
 - [ ] Compression for images and animations (line compression for BMPs), for more image space. **Marked as important.**
 
 ### General
-
+- [ ] Add ability to create a release with the esp32 silent and ble downt to a min
 - [ ] Add the accelerometer code to the poi and hoop.
 - [ ] When the prop isn't moving, switch all LEDs off apart from a power-saving sequence. **Part done:** the dragon plays its standby rainbow. Still to add to the poi, and to save power.
 - [ ] Look into GPIO wake with the current USB dev board.
@@ -256,6 +253,11 @@ Use a git worktree, branch `dma-spi-driver`.
 
 ## Done
 
+- [x] 2.7.026: the dragon's standby rainbow runs smoothly, with no jerk when the picture changes.
+- [x] 2.7.022: no dark gap between the start-up rainbow and the first picture.
+- [x] 2.7.021: the picture angle adjustment (`*dtrim`, and the slider in the app).
+- [x] A Wi-Fi update still works on the latest firmware.
+- [ ] 
 ### Dragon (15 December 2026)
 
 - [x] Pictures stay upright while spinning: gravity calibration (`*dup`), with the angle shown in the app.
