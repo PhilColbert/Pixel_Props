@@ -11,13 +11,11 @@ Last updated: 15 December 2026, checked against the code.
 
 In the firmware but not yet confirmed on a real prop:
 
-
-- [ ] 4-bit patterns (e.g. the atom) still look right with the smaller colour table. 8-bit ones do.
+- [x] 4-bit patterns (e.g. the atom) still look right with the smaller colour table. 8-bit ones do.
 
 ## Firmware
 
 ### Dragon animations
-
 
 - [ ] Keep both ends of the staff on the same frame: share the start time over Bluetooth and work out the frame from the clock.
 - [ ] On the ESP32-PICO-V3-02 (2MB PSRAM), a whole animation could be kept in memory.
@@ -28,7 +26,6 @@ In the firmware but not yet confirmed on a real prop:
 - [ ] Add the accelerometer code to the poi and hoop.
 - [ ] When the prop isn't moving, switch all LEDs off apart from a power-saving sequence. **Part done:** the dragon plays its standby rainbow. Still to add to the poi, and to save power.
 - [ ] Look into GPIO wake with the current USB dev board.
-
 - [ ] Last session stats: speeds, accelerometer info? On the other CPU, maybe save as we go, then on the next connection open and transfer to the app. The app stores dates, times used and all info.
 - [ ] Angle of spokes (later).
 - [ ] Test the battery voltage against the ADC and confirm. Think we need two resistors, can't remember.
@@ -209,16 +206,17 @@ An "SD NAND" chip is a soldered-on chip that works exactly like an SD card: no s
 - [ ] Tilt colours: each end changes colour or pattern depending on whether it is tilted up or down (or level). One end goes up as the other goes down, so the two ends naturally show different colours, e.g. fire red going up and ice blue going down, or a different pattern for each.
   - How: use the accelerometer axis that points **along the staff** on each end, so it reads gravity as the staff tilts (about +1 g pointing up, -1 g down, 0 level). The spinning doesn't affect it. With the sensor as fitted now the staff spins about **y**, so that is the axis to use (it was planned as z).
   - Ideas: blend smoothly between two colours with the tilt; switch pattern past a set angle; each end has its own setting (ties in with the left / right end settings).
-
-### Effects that react to the spin
-
 - [ ] Animations that change colour with spinning speed, or maybe throws.
 These four are made as animated GIFs in `images/dragon`. They don't react to the spin yet:
-- [x] Counter-spin spiral: looks as if it is turning backwards against the staff.
-- [x] Hypno spiral: a two-colour spiral that seems to pull inwards.
-- [x] Portal / vortex: swirling purple and blue that seems to suck inward.
-- [x] Star warp: dots streaming outward from the centre, like hyperspace.
+- [ ] Counter-spin spiral: looks as if it is turning backwards against the staff.
+- [ ] Hypno spiral: a two-colour spiral that seems to pull inwards.
+- [ ] Portal / vortex: swirling purple and blue that seems to suck inward.
+- [ ] Star warp: dots streaming outward from the centre, like hyperspace.
 
+### Hoop
+
+- [ ]  spinw ith the prop so it shows a still hoop
+- [ ]  add gravity features.
 
 ## Next projects
 
