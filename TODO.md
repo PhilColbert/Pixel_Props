@@ -336,7 +336,7 @@ Test battery voltage against adac thingy and confirm , think we need two resisto
 Standby dragon pauses 
 Flashing on and off?
 look into gpio wake with current usb dev board
-
+compression for images and amins
 
 Web
 
@@ -355,6 +355,9 @@ Upload all designs so far
 Hardware
 
 Battery cap so wire is bent from wire entrance back on itself and then uncoils as we take the lid off, knotted both at botton of hub and inside the cap, ask ai for more ideas ?
+
+
+
 
 
 
