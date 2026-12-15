@@ -13,57 +13,25 @@ In the firmware but not yet confirmed on a real prop:
 
 - [ ] 2.7.026: the dragon's standby rainbow runs smoothly, with no jerk when the picture changes.
 - [ ] 2.7.022: no dark gap between the start-up rainbow and the first picture.
-- [ ] 2.7.021: the picture angle adjustment (`*dtrim`, and the slider in the app).
+- [x] 2.7.021: the picture angle adjustment (`*dtrim`, and the slider in the app).
 - [ ] A Wi-Fi update still works on the latest firmware.
 - [ ] 4-bit patterns (e.g. the atom) still look right with the smaller colour table. 8-bit ones do.
-
-## Next projects
-
-### 1. Orbit mode on the poi (type `1`)
-
-A full single picture, swept like the dragon.
-
-- [ ] Option B (chosen): the prop loads a **square** picture (128x128 now, 200x200 later) into RAM.
-  - For each column, work out the angle from a fixed speed (later the gyro). LED `i` is at radius hand gap + `i` x 3.1 mm. Pick that pixel (reuse the `dragonDraw` maths with 1 spoke).
-  - Settings: `*ft rps`, `*ft gap` (default 15 cm, ask for the real value).
-  - Trigger: filename prefix `o_` (quickest).
-- [ ] Option A (no firmware change): convert the full picture to a polar strip first, 1 turn = N columns. Best at about 1,000 columns (`*ft col=1000`), about 129 KB. The app limit that blocked this has been fixed. RLE8 could shrink mostly black designs about 3x (decoded in the firmware, later).
-- [ ] The gyro will be added to the poi later: swap the fixed speed for the measured angle (the dragon already has `dragon_gyro_rps` and angle tracking).
-
-### 2. SPI + DMA LED driver for the poi (type `1`)
-
-Use a git worktree, branch `dma-spi-driver`.
-
-- [ ] First get a baseline from a prop: `LED speed: N columns/s, show() N us`.
-- [ ] Write the new driver alongside the old one, off by default, switched on by a setting. Report it in the LED speed line.
-
-| Speed | Time per 128-LED column | Faster by |
-|---|---|---|
-| Now (bit-bang, about 160 ns/bit) | about 0.7 ms | |
-| 10 MHz | about 0.42 ms | 1.7x |
-| 13.3 MHz | about 0.32 ms | 2.2x |
-| 20 MHz | about 0.21 ms | 3.3x |
-
-- The APA102-2020 datasheet gives a maximum of 15 MHz. The ESP32's GPIO-matrix SPI output goes up to 40 MHz (80/n steps).
-- Flash room is now about 71 KB. More savings if needed: `HOOP_DEBUG` off (about 10-30 KB), Wi-Fi Enterprise off (about 15-30 KB), `ESP_ERR_TO_NAME_LOOKUP` off (about 5-10 KB), NimBLE (about 100-150 KB, risky).
 
 ## Firmware
 
 ### Dragon animations
 
-- [ ] Only change frame at the top of a turn, so you never see half of one frame and half of the next.
+
 - [ ] Keep both ends of the staff on the same frame: share the start time over Bluetooth and work out the frame from the clock.
 - [ ] On the ESP32-PICO-V3-02 (2MB PSRAM), a whole animation could be kept in memory.
 - [ ] Compression for images and animations (line compression for BMPs), for more image space. **Marked as important.**
 
 ### General
 
-- [ ] Speed up Wi-Fi updates (Bluetooth stays on).
-- [ ] Run another thread: if the prop doesn't get to a certain point by a certain time, it reflashes the updater.
 - [ ] Add the accelerometer code to the poi and hoop.
 - [ ] When the prop isn't moving, switch all LEDs off apart from a power-saving sequence. **Part done:** the dragon plays its standby rainbow. Still to add to the poi, and to save power.
 - [ ] Look into GPIO wake with the current USB dev board.
-- [ ] Runtime from new.
+
 - [ ] Last session stats: speeds, accelerometer info? On the other CPU, maybe save as we go, then on the next connection open and transfer to the app. The app stores dates, times used and all info.
 - [ ] Angle of spokes (later).
 - [ ] Test the battery voltage against the ADC and confirm. Think we need two resistors, can't remember.
@@ -92,10 +60,6 @@ More flash storage doesn't give more RAM. Only about 34K is spare in normal use 
 
 Starter patterns held by the app instead of the firmware. **Part done.**
 
-- [x] The firmware keeps only the no-pattern logo and the first built-in pattern (`fabricbl`), with a default sequence of just that one pattern (2.7.007).
-- [x] The app offers to upload the 19 sample patterns and a sample sequence, with progress shown.
-- [x] Old sequences that name a removed built-in play the uploaded file of the same name.
-- [x] "Upload sample patterns" in the app's Settings (for use after Reset prop).
 - [ ] One starter pack per prop type. The current built-ins are strips for hoops and poi; the dragon needs its own 71x71 starter image.
 - [ ] Packs are chosen by prop type (e.g. `starter_h`, `starter_d` for the dragon).
 - [ ] After a Wi-Fi update: the new firmware downloads the starter patterns and sequence itself (it has just used Wi-Fi, so the details work). It knows it has just updated by keeping the last firmware version it ran in its settings; a different version means "just updated", done once. Only files missing from the prop are fetched, so the user's own patterns are never overwritten. If it fails, it tries again at the next few start-ups. Done by the main firmware, not the updater (the updater has about 23K spare and no file-system code).
@@ -107,10 +71,7 @@ Starter patterns held by the app instead of the firmware. **Part done.**
 ### Patterns and sequences
 
 - [ ] Share a pattern with people. **Part done:** My Patterns can be shared as one backup; sharing a single pattern isn't there yet.
-- [ ] Read what's on the prop and upload it back to the app. **Part done:** the prop now sends its real list of names (2.7.024). The pictures themselves can't be fetched yet.
 - [ ] Before a reset, check whether to save the sequence and My Patterns. **Part done:** it offers a patterns backup, but not the sequence.
-- [ ] When you press save on a pattern it loads the last one.
-- [ ] Upload pattern for dragon greyed out?
 
 ### Image editor
 
@@ -254,15 +215,43 @@ An "SD NAND" chip is a soldered-on chip that works exactly like an SD card: no s
 
 ### Effects that react to the spin
 
-- [ ] Spinning fire that changes colour with speed.
 - [ ] Animations that change colour with spinning speed, or maybe throws.
-
 These four are made as animated GIFs in `images/dragon`. They don't react to the spin yet:
-
 - [x] Counter-spin spiral: looks as if it is turning backwards against the staff.
 - [x] Hypno spiral: a two-colour spiral that seems to pull inwards.
 - [x] Portal / vortex: swirling purple and blue that seems to suck inward.
 - [x] Star warp: dots streaming outward from the centre, like hyperspace.
+
+
+## Next projects
+
+### 1. Orbit mode on the poi (type `1`)
+
+A full single picture, swept like the dragon.
+
+- [ ] Option B (chosen): the prop loads a **square** picture (128x128 now, 200x200 later) into RAM.
+  - For each column, work out the angle from a fixed speed (later the gyro). LED `i` is at radius hand gap + `i` x 3.1 mm. Pick that pixel (reuse the `dragonDraw` maths with 1 spoke).
+  - Settings: `*ft rps`, `*ft gap` (default 15 cm, ask for the real value).
+  - Trigger: filename prefix `o_` (quickest).
+- [ ] Option A (no firmware change): convert the full picture to a polar strip first, 1 turn = N columns. Best at about 1,000 columns (`*ft col=1000`), about 129 KB. The app limit that blocked this has been fixed. RLE8 could shrink mostly black designs about 3x (decoded in the firmware, later).
+- [ ] The gyro will be added to the poi later: swap the fixed speed for the measured angle (the dragon already has `dragon_gyro_rps` and angle tracking).
+
+### 2. SPI + DMA LED driver for the poi (type `1`)
+
+Use a git worktree, branch `dma-spi-driver`.
+
+- [ ] First get a baseline from a prop: `LED speed: N columns/s, show() N us`.
+- [ ] Write the new driver alongside the old one, off by default, switched on by a setting. Report it in the LED speed line.
+
+| Speed | Time per 128-LED column | Faster by |
+|---|---|---|
+| Now (bit-bang, about 160 ns/bit) | about 0.7 ms | |
+| 10 MHz | about 0.42 ms | 1.7x |
+| 13.3 MHz | about 0.32 ms | 2.2x |
+| 20 MHz | about 0.21 ms | 3.3x |
+
+- The APA102-2020 datasheet gives a maximum of 15 MHz. The ESP32's GPIO-matrix SPI output goes up to 40 MHz (80/n steps).
+- Flash room is now about 71 KB. More savings if needed: `HOOP_DEBUG` off (about 10-30 KB), Wi-Fi Enterprise off (about 15-30 KB), `ESP_ERR_TO_NAME_LOOKUP` off (about 5-10 KB), NimBLE (about 100-150 KB, risky).
 
 
 ## Done
