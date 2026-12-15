@@ -326,6 +326,7 @@ Add startup asking what size of dragon or fans    , hownmant pixels and size o
 Shows size in KB of image
 When you press save on a pattern it loads the last one
 upload pattern for dragon greyed out ?
+Guess name for new pattern.off filenam
 
 esp32
 Runtime from new 
@@ -354,6 +355,8 @@ Upload all designs so far
 Hardware
 
 Battery cap so wire is bent from wire entrance back on itself and then uncoils as we take the lid off, knotted both at botton of hub and inside the cap, ask ai for more ideas ?
+
+
 
 
 
