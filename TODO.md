@@ -22,6 +22,8 @@ In the firmware but not yet confirmed on a real prop:
 - [ ] Compression for images and animations (line compression for BMPs), for more image space. **Marked as important.**
 
 ### General
+- [ ] sort all custom cards out abd ability to go into seq
+- [ ] upload music to see the graph and show current sequence against, let user map seq to music
 - [ ] Add ability to create a release with the esp32 silent and ble downt to a min
 - [ ] Add the accelerometer code to the poi and hoop.
 - [ ] When the prop isn't moving, switch all LEDs off apart from a power-saving sequence. **Part done:** the dragon plays its standby rainbow. Still to add to the poi, and to save power.
