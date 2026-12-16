@@ -48,7 +48,8 @@ struct OLED_Colour
 // Dragon staff (prop type 'd') full-circle image settings                      // 2.7
 #define DRAGON_HUB_GAP   3.04f  // distance from staff centre to LED 0, in LED spacings: 21.11 mm / 6.944 mm (30 LEDs, centres 21.11 to 222.50 mm) // 2.7 was 5.76 (40 mm), before that 7.2
 #define DRAGON_LED_HALF  0.36f  // half an LED's width in LED spacings: 2.5 mm / 6.944 mm. Image edge = outer edge of the last LED (225.00 mm) // 2.7
-#define DRAGON_SPOKES    3      // spokes, evenly spaced (120 degrees apart)    // 2.7
+#define DRAGON_SPOKES_MAX 4     // room for 4 spokes                              // 2.7 2.7.037 was DRAGON_SPOKES 3
+extern int dragon_spokes;       // spokes in use, 3 (120 degrees apart) or 4 (90), set at start-up in main.cpp // 2.7 2.7.037
 #define DRAGON_MIN_RPS   0.25f  // turns per second at the slowest speed (y)   // 2.7
 #define DRAGON_MAX_RPS   4.0f   // turns per second at the fastest speed (y)   // 2.7
 #define DRAGON_MAX_FILE  30000  // largest uploaded image copied into memory    // 2.7
@@ -95,7 +96,7 @@ extern bool dragon_up_set;                                                      
 class Bitmap {
 
 public:
-  void setDragon(CRGB *spoke1, CRGB *spoke2, CRGB *spoke3, int leds_per_spoke); // 2.7
+  void setDragon(CRGB *spoke1, CRGB *spoke2, CRGB *spoke3, CRGB *spoke4, int leds_per_spoke); // 2.7
   bool dragon = false;          // 2.7 true only when prop type is 'd'
   float dragonAngleAt(uint32_t us) { return dragon_angle + (float)(int32_t)(us - dragon_last_us) / 1000000.0f * dragon_used_rps * 2.0f * PI; } // 2.7 2.7.016 spoke 1 angle at time us (radians)
   void dragonTurn(float rad) { dragon_angle += rad; }                                // 2.7 2.7.016 gravity correction; dragonDraw() keeps it within one turn
@@ -145,7 +146,7 @@ protected:
   template<typename SourceType> BMP_Status _load(SourceType &source);
   template<typename SourceType> void _displayRow(SourceType &source, uint32_t tick); // 2.7 was uint8_t tick
 
-  CRGB *dragon_spoke[DRAGON_SPOKES] = {nullptr};  // 2.7 LED buffer for each spoke
+  CRGB *dragon_spoke[DRAGON_SPOKES_MAX] = {nullptr};  // 2.7 LED buffer for each spoke
   int dragon_leds = 0;                            // 2.7 LEDs on each spoke
   uint8_t *dragon_img = nullptr;                  // 2.7 RAM copy of an uploaded image
   uint8_t *ram_img = nullptr;                     // 2.7 RAM copy of a picture file's pixel rows (2.7.010): no flash reads while it plays

@@ -416,13 +416,14 @@ static float dragonRps()                                                        
   return DRAGON_MIN_RPS + (DRAGON_MAX_RPS - DRAGON_MIN_RPS) * step / 20.0f;      // 2.7
 }                                                                                // 2.7
 
-void Bitmap::setDragon(CRGB *spoke1, CRGB *spoke2, CRGB *spoke3, int leds_per_spoke) // 2.7
+void Bitmap::setDragon(CRGB *spoke1, CRGB *spoke2, CRGB *spoke3, CRGB *spoke4, int leds_per_spoke) // 2.7
 {                                                                                // 2.7
   dragon_spoke[0] = spoke1;                                                      // 2.7
   dragon_spoke[1] = spoke2;                                                      // 2.7
   dragon_spoke[2] = spoke3;                                                      // 2.7
+  dragon_spoke[3] = spoke4;                                                      // 2.7 2.7.037 only used with 4 spokes
   dragon_leds = leds_per_spoke;                                                  // 2.7
-  dragon = (spoke1 != nullptr && spoke2 != nullptr && spoke3 != nullptr && leds_per_spoke > 0); // 2.7
+  dragon = (spoke1 != nullptr && spoke2 != nullptr && spoke3 != nullptr && (dragon_spokes < 4 || spoke4 != nullptr) && leds_per_spoke > 0); // 2.7
 #ifdef DRAGON_DEBUG                                                              // 2.7
   Serial.printf("Dragon: mode %s, %d LEDs per spoke, hub gap %.1f LEDs\n", dragon ? "ON" : "OFF", leds_per_spoke, DRAGON_HUB_GAP); // 2.7
 #endif                                                                           // 2.7
@@ -703,7 +704,7 @@ void Bitmap::dragonDraw(const uint8_t *img)                                     
 #ifdef DRAGON_DEBUG                                                              // 2.7
     if (millis() - dragon_dbg_ms >= DRAGON_DEBUG_MS) { Serial.println("Dragon: no image in memory, spokes off"); dragon_dbg_ms = millis(); } // 2.7
 #endif                                                                           // 2.7
-    for (int s = 0; s < DRAGON_SPOKES; s++)                                      // 2.7
+    for (int s = 0; s < dragon_spokes; s++)                                      // 2.7
       for (int i = 0; i < dragon_leds; i++) dragon_spoke[s][i] = CRGB::Black;    // 2.7
     return;                                                                      // 2.7
   }                                                                              // 2.7
@@ -714,8 +715,8 @@ void Bitmap::dragonDraw(const uint8_t *img)                                     
   float half = (width < dragon_h ? width : dragon_h) * 0.5f;                     // 2.7 was height
   float scale = half / (DRAGON_HUB_GAP + (dragon_leds - 1) + DRAGON_LED_HALF);   // 2.7 image edge at the last LED's outer edge; was DRAGON_HUB_GAP + dragon_leds
 
-  for (int s = 0; s < DRAGON_SPOKES; s++) {                                      // 2.7
-    float a = (with_spokes ? 0 : dragon_angle) + s * (2.0f * PI / DRAGON_SPOKES) // 2.7 spoke angle 2.7.027 fire can turn with the spokes
+  for (int s = 0; s < dragon_spokes; s++) {                                      // 2.7
+    float a = (with_spokes ? 0 : dragon_angle) + s * (2.0f * PI / dragon_spokes) // 2.7 spoke angle 2.7.027 fire can turn with the spokes
               + DRAGON_IMAGE_ROTATION * PI / 180.0f;                             // 2.7 undo the app's turn
     float c = cosf(a), sn = sinf(a);                                             // 2.7
     for (int i = 0; i < dragon_leds; i++) {                                      // 2.7 LED 0 is at the hub end
@@ -735,10 +736,10 @@ void Bitmap::dragonDraw(const uint8_t *img)                                     
     Serial.printf("Dragon: angle %5.1f deg, %.2f turns/s (%s), %.0f frames/s, image %dx%d %d-bit, scale %.2f\n", // 2.7
       dragon_angle * 180.0f / PI, rps, dragon_gyro_ok ? "gyro" : "slider", dragon_dbg_ms ? dragon_dbg_frames / secs : 0.0f, width, height, bpp, scale); // 2.7 was dragonRps()
     int mid = dragon_leds / 2, last = dragon_leds - 1;                           // 2.7
-    for (int s = 0; s < DRAGON_SPOKES; s++) {                                    // 2.7 hub, middle and tip LED colours
+    for (int s = 0; s < dragon_spokes; s++) {                                    // 2.7 hub, middle and tip LED colours
       CRGB a = dragon_spoke[s][0], b = dragon_spoke[s][mid], c = dragon_spoke[s][last]; // 2.7
       Serial.printf("  spoke %d at %5.1f deg: LED0 %02X%02X%02X  LED%d %02X%02X%02X  LED%d %02X%02X%02X\n", // 2.7
-        s + 1, fmodf(dragon_angle + s * (2.0f * PI / DRAGON_SPOKES), 2.0f * PI) * 180.0f / PI, // 2.7
+        s + 1, fmodf(dragon_angle + s * (2.0f * PI / dragon_spokes), 2.0f * PI) * 180.0f / PI, // 2.7
         a.r, a.g, a.b, mid, b.r, b.g, b.b, last, c.r, c.g, c.b);                 // 2.7
     }                                                                            // 2.7
     if (dragon_dbg_frames) Serial.printf("  per frame: draw %lu us, show + loop %lu us\n", // 2.7

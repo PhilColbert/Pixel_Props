@@ -759,6 +759,10 @@ class HoopParametersState extends State<HoopParameters> {
   int? _trim; // 2.7
   int? _trimDrag; // 2.7 the slider's value while it is being dragged (not sent yet)
   DateTime? _trimSentAt; // 2.7 when *dtrim was last sent
+  // 2.7 Dragon's number of spokes, from "spokes 3" or "spokes 4" in the reply to j?.
+  // null: no such line (older firmware), so it can't be changed and is 3.
+  int? _spokes; // 2.7
+  int? _spokesPick; // 2.7 chosen on this page, sent by "Save to prop"
 
   /// 2.7 Sends the total adjustment, e.g. "*dtrim=-1". The prop replies "trim -1 deg".
   void _sendTrim(int n) { // 2.7
@@ -889,6 +893,18 @@ class HoopParametersState extends State<HoopParameters> {
     } else {
       await bleCharacteristic?.write([0x5D]);
     }
+    // 2.7 Dragon spokes: before the prop type, because the prop restarts when it gets that
+    if ((prop_type ?? Constants.prop_type) == 'd' && // 2.7
+        _spokes != null && // 2.7 only firmware that knows the command
+        _spokesPick != null && // 2.7
+        _spokesPick != _spokes) { // 2.7
+      try { // 2.7
+        await bleCharacteristic?.write('*dspokes=$_spokesPick'.codeUnits); // 2.7
+      } catch (e) { // 2.7
+        print("Prop settings: could not send *dspokes=$_spokesPick: $e"); // 2.7
+      } // 2.7
+      await Future.delayed(Duration(milliseconds: 250)); // 2.7
+    } // 2.7
     saveDataString("hoop_name", _dataP.hoop_name.toString());
     Constants.sendData("~" + (prop_type ?? Constants.prop_type), bleCharacteristic);
 
@@ -942,6 +958,10 @@ class HoopParametersState extends State<HoopParameters> {
         setState(() => _uprightCal = '${upright.group(1)}°'); // 2.7
       } else if (line == 'upright not set') { // 2.7 other "upright ..." lines are ignored
         setState(() => _uprightCal = 'Not done'); // 2.7
+      } // 2.7
+      final spokes = RegExp(r'^spokes ([34])$').firstMatch(line); // 2.7 "spokes 4"
+      if (spokes != null) { // 2.7
+        setState(() => _spokes = int.parse(spokes.group(1)!)); // 2.7
       } // 2.7
       final trim = RegExp(r'^trim (-?\d+) deg$').firstMatch(line); // 2.7 "trim -5 deg"
       if (trim != null) { // 2.7
@@ -1057,6 +1077,25 @@ class HoopParametersState extends State<HoopParameters> {
                         ),
                     ],
                   ),
+                  if (prop_type == 'd') ...[ // 2.7 number of spokes
+                    const SizedBox(height: 14), // 2.7
+                    const FieldLabel('NUMBER OF SPOKES'), // 2.7
+                    if (_spokes != null) // 2.7
+                      Wrap( // 2.7
+                        spacing: 8, // 2.7
+                        runSpacing: 8, // 2.7
+                        children: [ // 2.7
+                          for (final n in const [3, 4]) // 2.7
+                            choiceChip( // 2.7
+                              label: '$n spokes', // 2.7
+                              selected: (_spokesPick ?? _spokes) == n, // 2.7
+                              onTap: () => setState(() => _spokesPick = n), // 2.7
+                            ), // 2.7
+                        ], // 2.7
+                      ) // 2.7
+                    else // 2.7 older firmware: always 3
+                      const HintText('3 spokes. Update the prop\'s firmware to choose 3 or 4.'), // 2.7
+                  ], // 2.7
                   if (_uprightCal != null) // 2.7 dragon only
                     InfoRow('Upright calibration', _uprightCal!), // 2.7
                   if (prop_type == 'd') ...[ // 2.7 only shown when Pixel Dragon is picked

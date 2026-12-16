@@ -177,7 +177,7 @@ char last_command;
 
 int versionMain = 2;
 int versionDot = 7; // 2.7 was 6
-int versionBuild = 36; // 2.7 build number, shown as 2.7.027 (three digits): add 1 every time the code is changed
+int versionBuild = 37; // 2.7 build number, shown as 2.7.027 (three digits): add 1 every time the code is changed
 
 #define clockPin 12   // GPIO-PIN
 
@@ -193,6 +193,9 @@ int versionBuild = 36; // 2.7 build number, shown as 2.7.027 (three digits): add
 #define DATA_PIN_3 21
 #define CLOCK_PIN_3 23
 
+#define DATA_PIN_4 19   // 2.7 2.7.037 dragon spoke 4 (only used when the dragon is set to 4 spokes)
+#define CLOCK_PIN_4 22  // 2.7
+
 // Which pin pair the first LED strip uses, chosen by typing *pins1 / *pins2 / *pins3    // 2.7
 // in the app's diagnostics screen. Saved as "led_pins" and used from the next start-up. // 2.7
 // 1 = data 4 / clock 12 (as before), 2 = data 25 / clock 27, 3 = data 21 / clock 23.    // 2.7
@@ -204,6 +207,10 @@ uint8_t led_clock_pin = CLOCK_PIN_1; // 2.7
 // (for a staff wired the wrong way round); typing it again swaps them back. Saved as // 2.7
 // "dragon_swap23" and used from the next start-up.                                  // 2.7
 bool dragon_swap23 = false;                                                          // 2.7 false = spoke 2 on 25/27, spoke 3 on 21/23, as before
+// 2.7.037 Dragon with 3 or 4 spokes: *dspokes=3 / *dspokes=4 (the app's Prop settings). Saved as // 2.7
+// "dragon_spokes" and used from the next start-up. Every other prop type always runs as 3. // 2.7
+int dragon_spokes = 3;                // 2.7 spokes in use, set once at start-up (also read by Bitmap.cpp)
+volatile int dragon_spokes_saved = 3; // 2.7 saved value, reported by j?
 uint8_t led_global5 = 31;            // 2.7 APA102 5-bit brightness sent by the fast driver (31 = full, as before); only the LED test changes it
 bool led_poi128 = false;             // 2.7 true when prop type '1' uses the fast driver (set in setup)
 volatile bool led_test_seq = false;     // 2.7 true after *cpatt: test each sequence pattern in turn
@@ -212,6 +219,7 @@ volatile bool led_test_change = false;  // 2.7 set by *test / *cpatt: start agai
 CRGB *leds;
 CRGB *leds_spoke_2;
 CRGB *leds_spoke_3;
+CRGB *leds_spoke_4 = nullptr; // 2.7 2.7.037 only for a 4-spoke dragon
 
 int pattern_delay=500;
 #define ARDUINO_RUNNING_CORE0 0
@@ -683,12 +691,13 @@ static void gyro_ble_command(char c)                                            
     gyro_ble_send(m);                                                               // 2.7
     snprintf(m, sizeof(m), "type %s, %d LEDs", prop_type.c_str(), number_leds);     // 2.7 prop type and LED count as at start-up
     gyro_ble_send(m);                                                               // 2.7
-    if (prop_type == "d" || prop_type == "f") snprintf(m, sizeof(m), dragon_swap23 ? "pins: 2-3 swapped" : "pins: 3 spokes"); // 2.7 2.7.011: says if *dpins has swapped them
+    if (prop_type == "d" || prop_type == "f") snprintf(m, sizeof(m), dragon_swap23 ? "pins: 2-3 swapped" : (dragon_spokes == 4 ? "pins: 4 spokes" : "pins: 3 spokes")); // 2.7 2.7.011: says if *dpins has swapped them
     else snprintf(m, sizeof(m), "pins%d data%d clk%d", led_pins, led_data_pin, led_clock_pin); // 2.7 which pins the strip is on
     gyro_ble_send(m);                                                               // 2.7
     if (prop_type == "1") gyro_ble_send(led_poi128 ? "fast driver on" : "fast driver off");  // 2.7
     gyro_ble_send(dragon_use_gyro ? (dragon_gyro_dead ? "gyro on, no reply" : "using gyro") : "using slider"); // 2.7 was the only reply: which spin source
     if (prop_type == "d") dragon_up_say();                                           // 2.7 2.7.017 also for the app's About prop page
+    gyro_ble_send(dragon_spokes_saved == 4 ? "spokes 4" : "spokes 3");               // 2.7 2.7.037 every prop type: the app looks for exactly this text
   }                                                                                 // 2.7
   else if (c == '0') gyro_ble_on = image_ble_on = false;                                           // 2.7 was: if (c == '0')
   else if (c == '1') gyro_ble_on = image_ble_on = true;                                            // 2.7
@@ -908,6 +917,7 @@ static void dragon_up_frame()                                                   
   fill_solid(leds, number_leds, CRGB::Black);                                        // 2.7
   fill_solid(leds_spoke_2, number_leds, CRGB::Black);                                // 2.7
   fill_solid(leds_spoke_3, number_leds, CRGB::Black);                                // 2.7
+  if (dragon_spokes == 4) fill_solid(leds_spoke_4, number_leds, CRGB::Black);        // 2.7 2.7.037
   for (int i = 0; i < lit; i++) leds[i] = col;                                       // 2.7
 }                                                                                    // 2.7
 // Dragon rest mode. dragon_rest_tick() reads the accelerometer and all three gyro    // 2.7
@@ -990,10 +1000,11 @@ static void dragon_rest_frame()                                                 
 {                                                                                    // 2.7
   const uint32_t leg_ms = 250;    // time to run the length of one spoke (same as start-up) // 2.7
   const float tail = 6;           // length of the line in LEDs (same as start-up)   // 2.7
-  CRGB *spokes[3] = { leds, leds_spoke_2, leds_spoke_3 };                            // 2.7
-  const int n = number_leds, path = 6 * n;                                           // 2.7 6 runs, then it is back where it began
-  float head = (float)(millis() % (6 * leg_ms)) * n / leg_ms;                        // 2.7 where the front of the line is, 0 to path
-  for (int k = 0; k < 3; k++) fill_solid(spokes[k], n, CRGB::Black);                 // 2.7
+  CRGB *spokes[4] = { leds, leds_spoke_2, leds_spoke_3, leds_spoke_4 };                            // 2.7
+  const int runs = (dragon_spokes == 4) ? 4 : 6;                                     // 2.7 2.7.037 4 spokes: up 1, down 2, up 3, down 4, then it is back where it began
+  const int n = number_leds, path = runs * n;                                        // 2.7 3 spokes: 6 runs, then it is back where it began
+  float head = (float)(millis() % (runs * leg_ms)) * n / leg_ms;                        // 2.7 where the front of the line is, 0 to path
+  for (int k = 0; k < dragon_spokes; k++) fill_solid(spokes[k], n, CRGB::Black);                 // 2.7
   int first = (int)head + 1;                                                         // 2.7 the LED the front is moving on to
   for (int k = 0; k < (int)tail + 2; k++)                                            // 2.7
   {                                                                                  // 2.7
@@ -1006,7 +1017,7 @@ static void dragon_rest_frame()                                                 
     int led = (leg % 2 == 0) ? i : (n - 1 - i);                                      // 2.7 up = hub to tip
     CRGB c = CHSV((uint8_t)(led * 255 / n), 255, 255);                               // 2.7 rainbow along the spoke
     c.nscale8((uint8_t)(b * 255));                                                   // 2.7
-    spokes[leg % 3][led] = c;                                                        // 2.7
+    spokes[leg % dragon_spokes][led] = c;                                                        // 2.7
   }                                                                                  // 2.7
 }                                                                                    // 2.7
 static volatile bool dragon_startup_on = false;                                      // 2.7 2.7.022 the rainbow task is running
@@ -1034,7 +1045,7 @@ static void dragon_rest_task(void *)                                            
     feed_hardware_watchdog();                                                        // 2.7
     delay(2);                                                                        // 2.7
   }                                                                                  // 2.7
-  currentBitmap.setDragon(leds, leds_spoke_2, leds_spoke_3, number_leds);            // 2.7 pictures go to the LEDs again
+  currentBitmap.setDragon(leds, leds_spoke_2, leds_spoke_3, leds_spoke_4, number_leds);            // 2.7 pictures go to the LEDs again
   dragon_rest_on = false;                                                            // 2.7
   dragon_startup_on = false;                                                         // 2.7
   vTaskDelete(NULL);                                                                 // 2.7
@@ -1053,19 +1064,19 @@ static bool dragon_rest_run(bool dark)                                          
   if (dragon_spare == nullptr || dragon_spare_leds < number_leds)                    // 2.7
   {                                                                                  // 2.7
     ::free((void *)dragon_spare);                                                    // 2.7 2.7.026 the standard free(): FastLED has one of its own
-    dragon_spare = (CRGB *)malloc(number_leds * 3 * sizeof(CRGB));                   // 2.7
+    dragon_spare = (CRGB *)malloc(number_leds * dragon_spokes * sizeof(CRGB));                   // 2.7
     dragon_spare_leds = dragon_spare ? number_leds : 0;                              // 2.7
   }                                                                                  // 2.7
   if (dragon_spare != nullptr)                                                       // 2.7
   {                                                                                  // 2.7
-    currentBitmap.setDragon(dragon_spare, dragon_spare + number_leds, dragon_spare + 2 * number_leds, number_leds); // 2.7
+    currentBitmap.setDragon(dragon_spare, dragon_spare + number_leds, dragon_spare + 2 * number_leds, dragon_spokes == 4 ? dragon_spare + 3 * number_leds : nullptr, number_leds); // 2.7
     dragon_startup_quit = false;                                                     // 2.7
     dragon_rest_on = true;                                                           // 2.7
     dragon_startup_on = true;                                                        // 2.7
     if (xTaskCreatePinnedToCore(dragon_rest_task, "dragon_rest", 4096, NULL, 1, &dragon_startup_task, 0) == pdPASS) return true; // 2.7
     dragon_startup_on = false;                                                       // 2.7
     dragon_rest_on = false;                                                          // 2.7
-    currentBitmap.setDragon(leds, leds_spoke_2, leds_spoke_3, number_leds);          // 2.7
+    currentBitmap.setDragon(leds, leds_spoke_2, leds_spoke_3, leds_spoke_4, number_leds);          // 2.7
   }                                                                                  // 2.7
   dragon_rest_frame();                                                               // 2.7 not enough memory: drawn by the play loop, as before
   return false;                                                                      // 2.7
@@ -1583,7 +1594,7 @@ static uint8_t lab_power_brightness(uint8_t b8)                                 
 {                                                                                       // 2.7
   uint32_t limit = lab_dragon ? lab_d.pwr : lab.pwr;                                    // 2.7 2.7.028 the dragon draws with its own copy
   if (!limit || lab_pwr_max == 0 || b8 == 0) return b8;                                 // 2.7 was lab.pwr
-  uint32_t idle = LAB_MA_IDLE * number_leds * (lab_dragon ? 3 : 1);                     // 2.7 drawn even when the LEDs are off (2.7.028: all three spokes)
+  uint32_t idle = LAB_MA_IDLE * number_leds * (lab_dragon ? dragon_spokes : 1);                     // 2.7 drawn even when the LEDs are off (2.7.028: all three spokes)
   uint32_t colour = lab_pwr_max * b8 / 255;                                             // 2.7 heaviest column at this brightness
   if (colour + idle <= limit) return b8;                                                // 2.7 under the limit: no change
   if (limit <= idle) return 1;                                                          // 2.7
@@ -1653,10 +1664,10 @@ static void lab_dragon_power()                                                  
   uint32_t now = millis(), gone = now - lab_d_ms;                                       // 2.7
   lab_d_ms = now;                                                                       // 2.7
   if (!lab_d.pwr || lab_dragon_busy()) return;                                          // 2.7
-  const CRGB *spokes[3] = { leds, leds_spoke_2, leds_spoke_3 };                         // 2.7
+  const CRGB *spokes[4] = { leds, leds_spoke_2, leds_spoke_3, leds_spoke_4 };                         // 2.7
   uint32_t sum = 0;                                                                     // 2.7
-  for (const CRGB *s : spokes)                                                          // 2.7
-    for (int i = 0; i < number_leds; i++) sum += s[i].r * LAB_MA_R + s[i].g * LAB_MA_G + s[i].b * LAB_MA_B; // 2.7
+  for (int k = 0; k < dragon_spokes; k++)                                                         // 2.7
+    for (int i = 0; i < number_leds; i++) sum += spokes[k][i].r * LAB_MA_R + spokes[k][i].g * LAB_MA_G + spokes[k][i].b * LAB_MA_B; // 2.7
   sum /= 255;                                                                           // 2.7 mA of colour at full brightness
   if (sum > lab_pwr_max) lab_pwr_max = sum;                                             // 2.7 only goes up, so the dimming settles and stays even
   if (lab_pwr_told) return;                                                             // 2.7
@@ -1665,7 +1676,7 @@ static void lab_dragon_power()                                                  
   if (lab_d_seen < (full ? full : 1000)) return;                                        // 2.7 or one second of a still picture
   lab_pwr_told = true;                                                                  // 2.7
   uint8_t b8 = FastLED.getBrightness();                                                 // 2.7
-  uint32_t need = LAB_MA_IDLE * number_leds * 3 + lab_pwr_max * b8 / 255;               // 2.7 heaviest frame at this brightness
+  uint32_t need = LAB_MA_IDLE * number_leds * dragon_spokes + lab_pwr_max * b8 / 255;               // 2.7 heaviest frame at this brightness
   uint32_t pct = b8 ? (uint32_t)lab_power_brightness(b8) * 100 / b8 : 100;              // 2.7
   char m[40];                                                                           // 2.7 same lines as the other props
   if (pct >= 100) snprintf(m, sizeof(m), "pwr %lumA ok", (unsigned long)need);          // 2.7
@@ -2118,6 +2129,19 @@ Serial.println(display_image_parameters);
             snprintf(m, sizeof(m), "trim %d deg", (int)dragon_trim);                 // 2.7
             diag_say(m);                                                             // 2.7
           }                                                                          // 2.7
+          return;                                                                    // 2.7 nothing else to do with this message
+        }                                                                            // 2.7
+                                                                                     // 2.7
+        if (rxValue.compare(0, 9, "*dspokes=") == 0)                                 // 2.7 2.7.037 dragon: 3 or 4 spokes. Any prop type: a new prop is still type h when the app sends this
+        {                                                                            // 2.7
+          if (rxValue == "*dspokes=3" || rxValue == "*dspokes=4")                    // 2.7
+          {                                                                          // 2.7
+            dragon_spokes_saved = chr[9] - '0';                                      // 2.7 used from the next start-up; no restart here, the app sends ~ next
+            osHoop_preferences.putInt("dragon_spokes", dragon_spokes_saved);         // 2.7
+            Serial.printf("Dragon spokes: %d saved, used from the next start-up\n", (int)dragon_spokes_saved);// 2.7
+            diag_say(dragon_spokes_saved == 4 ? "spokes 4" : "spokes 3");            // 2.7
+          }                                                                          // 2.7
+          else diag_say("spokes: 3 or 4");                                           // 2.7
           return;                                                                    // 2.7 nothing else to do with this message
         }                                                                            // 2.7
                                                                                      // 2.7
@@ -3670,6 +3694,7 @@ void update_leds(int filled, bool blink)                                        
     leds[i] = CRGB::Black;                                                          // 2.7
     if (three && leds_spoke_2 != NULL) leds_spoke_2[i] = CRGB::Black;               // 2.7
     if (three && leds_spoke_3 != NULL) leds_spoke_3[i] = CRGB::Black;               // 2.7
+    if (three && leds_spoke_4 != NULL) leds_spoke_4[i] = CRGB::Black;               // 2.7 2.7.037
   }                                                                                 // 2.7
   for (int i = 0; i < UPDATE_LED_SHOW && i < number_leds; i++)                      // 2.7 only what fits
   {                                                                                 // 2.7
@@ -3698,6 +3723,7 @@ void update_busy_led(bool on)                                                   
     leds[i] = CRGB::Black;                                                          // 2.7
     if (three && leds_spoke_2 != NULL) leds_spoke_2[i] = CRGB::Black;               // 2.7
     if (three && leds_spoke_3 != NULL) leds_spoke_3[i] = CRGB::Black;               // 2.7
+    if (three && leds_spoke_4 != NULL) leds_spoke_4[i] = CRGB::Black;               // 2.7 2.7.037
   }                                                                                 // 2.7
   if (on) leds[number_leds < UPDATE_BUSY_LED ? number_leds - 1 : UPDATE_BUSY_LED - 1] = CRGB(UPDATE_BUSY_LEVEL, 0, UPDATE_BUSY_LEVEL); // 2.7
   FastLED.show(255);                                                                // 2.7 full scale, as in update_leds(): the user's brightness setting doesn't change it
@@ -8451,7 +8477,7 @@ void three_spoke_test()
 // motion sensor, first picture), so the spokes are not dark in between. Anything else // 2.7
 // that shows LEDs stops it first: every dragon LED goes through showPixels() below. // 2.7
 // (2.7.025: dragon_startup_on and dragon_startup_stop() are now defined further up, by dragon_rest_frame()) // 2.7
-#define SPOKE_GROUP 3                                                                   // 2.7 spokes sent together
+#define SPOKE_GROUP 4                                                                   // 2.7 spokes sent together
 class DragonSpokeLeds : public CPixelLEDController<BGR>                                  // 2.7 same byte order as before
 {                                                                                       // 2.7
   uint8_t data_pin, clock_pin;                                                          // 2.7
@@ -8459,8 +8485,8 @@ class DragonSpokeLeds : public CPixelLEDController<BGR>                         
   int8_t group;                                                                         // 2.7 -1 on its own, else spoke 0..2 of the dragon group
   uint8_t *buf = nullptr;                                                               // 2.7 this spoke's prepared bytes (group only)
   int buf_size = 0, buf_len = 0;                                                        // 2.7
-  static inline DragonSpokeLeds *members[SPOKE_GROUP] = { nullptr, nullptr, nullptr };  // 2.7
-  static inline bool ready[SPOKE_GROUP] = { false, false, false };                      // 2.7 prepared since the last send
+  static inline DragonSpokeLeds *members[SPOKE_GROUP] = { nullptr, nullptr, nullptr, nullptr };  // 2.7
+  static inline bool ready[SPOKE_GROUP] = { false, false, false, false };                      // 2.7 prepared since the last send
   static void sendGroup()                                                               // 2.7 all prepared spokes together
   {                                                                                     // 2.7
     const uint8_t *p[SPOKE_GROUP]; int len[SPOKE_GROUP]; uint32_t dm[SPOKE_GROUP];      // 2.7
@@ -8476,11 +8502,11 @@ class DragonSpokeLeds : public CPixelLEDController<BGR>                         
     }                                                                                   // 2.7
     for (int i = 0; i < most; i++)                                                      // 2.7 a shorter spoke gets extra zero bytes: more end frame, no change
     {                                                                                   // 2.7
-      uint8_t b0 = i < len[0] ? p[0][i] : 0, b1 = i < len[1] ? p[1][i] : 0, b2 = i < len[2] ? p[2][i] : 0; // 2.7
+      uint8_t b0 = i < len[0] ? p[0][i] : 0, b1 = i < len[1] ? p[1][i] : 0, b2 = i < len[2] ? p[2][i] : 0, b3 = i < len[3] ? p[3][i] : 0; // 2.7
       for (uint8_t bit = 0x80; bit; bit >>= 1)                                          // 2.7 most significant bit first, as before
       {                                                                                 // 2.7
-        uint32_t hi = ((b0 & bit) ? dm[0] : 0) | ((b1 & bit) ? dm[1] : 0) | ((b2 & bit) ? dm[2] : 0); // 2.7
-        uint32_t lo = (dm[0] | dm[1] | dm[2]) & ~hi;                                    // 2.7
+        uint32_t hi = ((b0 & bit) ? dm[0] : 0) | ((b1 & bit) ? dm[1] : 0) | ((b2 & bit) ? dm[2] : 0) | ((b3 & bit) ? dm[3] : 0); // 2.7
+        uint32_t lo = (dm[0] | dm[1] | dm[2] | dm[3]) & ~hi;                                    // 2.7
         if (hi) REG_WRITE(GPIO_OUT_W1TS_REG, hi);                                       // 2.7 data pins that are 1
         if (lo) REG_WRITE(GPIO_OUT_W1TC_REG, lo);                                       // 2.7 data pins that are 0
         REG_WRITE(GPIO_OUT_W1TS_REG, clk);                                              // 2.7 all clocks high
@@ -8594,7 +8620,7 @@ void dragon_startup_animation(bool background = false)                          
   const uint32_t leg_ms = 250;    // time to run the length of one spoke                // 2.7
   const uint32_t run_ms = background ? 15000 : 3000; // total time                        // 2.7 2.7.022 was always 3000
   const int tail = 6;             // length of the line in LEDs                         // 2.7
-  CRGB *spokes[3] = { leds, leds_spoke_2, leds_spoke_3 };                               // 2.7
+  CRGB *spokes[4] = { leds, leds_spoke_2, leds_spoke_3, leds_spoke_4 };                               // 2.7
   uint32_t start = millis();                                                            // 2.7
 #ifdef DRAGON_DEBUG                                                                     // 2.7
   Serial.printf("Dragon start-up: rainbow run, %d LEDs per spoke, %lu ms per spoke, %lu ms total\n", number_leds, (unsigned long)leg_ms, (unsigned long)run_ms); // 2.7
@@ -8604,7 +8630,7 @@ void dragon_startup_animation(bool background = false)                          
   {                                                                                     // 2.7
     uint32_t t = millis() - start;                                                      // 2.7
     int leg = t / leg_ms;                                                               // 2.7
-    int s = leg % 3;                                                                    // 2.7 which spoke
+    int s = leg % dragon_spokes;                                                                    // 2.7 which spoke
     bool up = (leg % 2 == 0);                                                           // 2.7 up = hub to tip
     int pos = (int)((t % leg_ms) * (number_leds + tail) / leg_ms);                      // 2.7 head runs off the end so the tail clears
 #ifdef DRAGON_DEBUG                                                                     // 2.7
@@ -8614,7 +8640,7 @@ void dragon_startup_animation(bool background = false)                          
       last_leg = leg;                                                                   // 2.7
     }                                                                                   // 2.7
 #endif                                                                                  // 2.7
-    for (int k = 0; k < 3; k++) fill_solid(spokes[k], number_leds, CRGB::Black);        // 2.7
+    for (int k = 0; k < dragon_spokes; k++) fill_solid(spokes[k], number_leds, CRGB::Black);        // 2.7
     for (int k = 0; k < tail; k++)                                                      // 2.7
     {                                                                                   // 2.7
       int i = pos - k;                                                                  // 2.7
@@ -8624,7 +8650,7 @@ void dragon_startup_animation(bool background = false)                          
       c.nscale8(255 - k * (220 / tail));                                                // 2.7 fade towards the tail
       spokes[s][led] = c;                                                               // 2.7
     }                                                                                   // 2.7
-    for (int k = 0; k < 3; k++)                                                         // 2.7 markers: first and last LED white on
+    for (int k = 0; k < dragon_spokes; k++)                                             // 2.7 markers: first and last LED white on
     {                                                                                   // 2.7 every spoke, to check the LED count
       spokes[k][0] = CRGB::White;                                                       // 2.7
       spokes[k][number_leds - 1] = CRGB::White;                                         // 2.7
@@ -8634,7 +8660,7 @@ void dragon_startup_animation(bool background = false)                          
     delay(5);                                                                           // 2.7
   }                                                                                     // 2.7
   if (dragon_startup_quit) return;                                                   // 2.7 2.7.022 the first picture is drawn straight over it
-  for (int k = 0; k < 3; k++) fill_solid(spokes[k], number_leds, CRGB::Black);          // 2.7
+  for (int k = 0; k < dragon_spokes; k++) fill_solid(spokes[k], number_leds, CRGB::Black);          // 2.7
   FastLED.show();                                                                       // 2.7
 #ifdef DRAGON_DEBUG                                                                     // 2.7
   Serial.println("Dragon start-up: finished, spokes off");                             // 2.7
@@ -8766,6 +8792,8 @@ void setup()
   else if (led_pins == 3) { led_data_pin = DATA_PIN_3; led_clock_pin = CLOCK_PIN_3; }   // 2.7
   else led_pins = 1;                                                                    // 2.7 anything else: the original pins
   Serial.printf("LED strip: pins%d (data GPIO %d, clock GPIO %d)\n", led_pins, led_data_pin, led_clock_pin); // 2.7
+  dragon_spokes_saved = (osHoop_preferences.getInt("dragon_spokes", 3) == 4) ? 4 : 3;   // 2.7 2.7.037 *dspokes: anything but 4 is 3, as before
+  dragon_spokes = (prop_type == "d") ? dragon_spokes_saved : 3;                         // 2.7 2.7.037
   fire_load();                                                                       // 2.7 2.7.027 Fire Dragon: this prop's saved colours, or the defaults
   lab_load();                                                                           // 2.7 Image Lab: this prop's saved values, or the type defaults
 
@@ -8943,13 +8971,19 @@ void setup()
       Serial.printf("Dragon pins: spokes 2 and 3 %s\n", dragon_swap23 ? "swapped" : "normal"); // 2.7
       FastLED.addLeds(new DragonSpokeLeds(dragon_swap23 ? DATA_PIN_3 : DATA_PIN_2, dragon_swap23 ? CLOCK_PIN_3 : CLOCK_PIN_2, 1), leds_spoke_2, number_leds); // 2.7 dragon staff: fast driver, spoke 2 of the group (2.7.008)
       FastLED.addLeds(new DragonSpokeLeds(dragon_swap23 ? DATA_PIN_2 : DATA_PIN_3, dragon_swap23 ? CLOCK_PIN_2 : CLOCK_PIN_3, 2), leds_spoke_3, number_leds); // 2.7 spoke 3 of the group (2.7.008)
+      if (dragon_spokes == 4)                                                        // 2.7 2.7.037
+      {                                                                              // 2.7
+        leds_spoke_4 = (CRGB *)malloc(number_leds * 4);                              // 2.7 as the other spokes
+        FastLED.addLeds(new DragonSpokeLeds(DATA_PIN_4, CLOCK_PIN_4, 3), leds_spoke_4, number_leds);// 2.7 spoke 4 of the group
+      }                                                                              // 2.7
+      Serial.printf("Dragon spokes: %d\n", dragon_spokes);                           // 2.7
     }                                                                                   // 2.7
     else                                                                                // 2.7
     {                                                                                   // 2.7
     FastLED.addLeds<APA102, DATA_PIN_2, CLOCK_PIN_2, BGR>(leds_spoke_2, number_leds);
     FastLED.addLeds<APA102, DATA_PIN_3, CLOCK_PIN_3, BGR>(leds_spoke_3, number_leds);
     }                                                                                   // 2.7
-    if (prop_type=="d") currentBitmap.setDragon(leds, leds_spoke_2, leds_spoke_3, number_leds); // 2.7 dragon staff draws the full-circle image
+    if (prop_type=="d") currentBitmap.setDragon(leds, leds_spoke_2, leds_spoke_3, leds_spoke_4, number_leds); // 2.7 dragon staff draws the full-circle image
   }
   //#############
 

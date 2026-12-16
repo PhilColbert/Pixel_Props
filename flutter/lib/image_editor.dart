@@ -2792,6 +2792,22 @@ class _GifResult {  // 2.7
   final PixelGrid? still;  // 2.7
 }  // 2.7
 
+/// 2.7 Dragon: makes everything outside the chosen circle black (the corners of  // 2.7
+/// the square). Pixels the circle's edge passes through are kept, so the tip  // 2.7
+/// LEDs lose nothing.  // 2.7
+PixelGrid _onlyCircle(PixelGrid g) {  // 2.7
+  final double cx = g.cols / 2, cy = g.leds / 2, rad = math.min(cx, cy);  // 2.7
+  for (int r = 0; r < g.leds; r++) {  // 2.7
+    for (int c = 0; c < g.cols; c++) {  // 2.7
+      // The part of the pixel nearest the middle  // 2.7
+      final double dx = math.max(0.0, (c + 0.5 - cx).abs() - 0.5);  // 2.7
+      final double dy = math.max(0.0, (r + 0.5 - cy).abs() - 0.5);  // 2.7
+      if (dx * dx + dy * dy >= rad * rad) g.set(r, c, 0xFF000000);  // 2.7
+    }  // 2.7
+  }  // 2.7
+  return g;  // 2.7
+}  // 2.7
+
 /// Picks a GIF, has the user place the dragon circle once on frame 1 (the  // 2.7
 /// dragon photo page), then decodes every frame with Flutter's own codec and  // 2.7
 /// fits each to 71 x 71 with that same circle. One frame: a still image.  // 2.7
@@ -2855,8 +2871,8 @@ Future<_GifResult?> _loadGifAnimation(BuildContext context) async {  // 2.7
         final data = await fi.image.toByteData(format: ui.ImageByteFormat.rawRgba);  // 2.7
         if (data != null) {  // 2.7
           final pic = RgbaPicture(fi.image.width, fi.image.height, data);  // 2.7
-          frames.add(gridFromCrop(pic, _dragonSize, _dragonSize, x0, y0, x1, y1,  // 2.7
-              blackOutside: true));  // 2.7
+          frames.add(_onlyCircle(gridFromCrop(pic, _dragonSize, _dragonSize, x0, y0, x1, y1,  // 2.7 _onlyCircle: no corners
+              blackOutside: true)));  // 2.7
         }  // 2.7
         fi.image.dispose();  // 2.7
       }  // 2.7
@@ -3581,8 +3597,9 @@ class _PhotoSizePageState extends State<_PhotoSizePage> {
     if (p == null) return;
     setState(() {
       if (followShape) cols = _matching;
-      preview = gridFromCrop(p, widget.leds, cols, cx0, cy0, cx1, cy1,
+      final g = gridFromCrop(p, widget.leds, cols, cx0, cy0, cx1, cy1, // 2.7 was: preview =
           blackOutside: widget.dragon); // dragon: beyond the photo is black
+      preview = widget.dragon ? _onlyCircle(g) : g; // 2.7 dragon: the corners too
     });
   }
 
