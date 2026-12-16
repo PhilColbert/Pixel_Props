@@ -177,7 +177,7 @@ char last_command;
 
 int versionMain = 2;
 int versionDot = 7; // 2.7 was 6
-int versionBuild = 32; // 2.7 build number, shown as 2.7.027 (three digits): add 1 every time the code is changed
+int versionBuild = 36; // 2.7 build number, shown as 2.7.027 (three digits): add 1 every time the code is changed
 
 #define clockPin 12   // GPIO-PIN
 
@@ -1636,6 +1636,15 @@ void lab_dragon_tick()                                                          
 static bool lab_dragon_busy()                                                           // 2.7 the spokes show the *dup spoke or the rainbow, not the picture
 {                                                                                       // 2.7
   return dragon_resting || dragon_up_cal_ms != 0 || dragon_up_done_ms != 0;             // 2.7
+}                                                                                       // 2.7
+// 2.7.034 When a picture ends: LEDs to black, so its last frame isn't seen standing still while the // 2.7
+// next one loads. Not while the dragon shows the rest or start-up rainbow or the *dup spoke.  // 2.7
+static void picture_end_black(bool same)                                                // 2.7 2.7.035 same: the next step shows the same picture, so no blink
+{                                                                                       // 2.7
+  if (same) return;                                                                     // 2.7
+  if (currentBitmap.dragon && (lab_dragon_busy() || dragon_startup_on)) return;         // 2.7
+  FastLED.clearData();                                                                  // 2.7 every strip
+  FastLED.show();                                                                       // 2.7
 }                                                                                       // 2.7
 static void lab_dragon_power()                                                          // 2.7 heaviest frame of this picture so far, all three spokes
 {                                                                                       // 2.7
@@ -6684,6 +6693,34 @@ void run_led_test()                                                             
   led_test_say("LED test stopped");                                                     // 2.7
 }                                                                                       // 2.7
                                                                                         // 2.7
+// 2.7.035 Will the step after cs show the picture that is on now? Works out the next step and its // 2.7
+// picture the same way as runsesh() does. Random steps and no light count as different.        // 2.7
+static bool sequence_same_next(JsonDocument &doc, int cs, const char *now)               // 2.7
+{                                                                                       // 2.7
+  if (command != 's' || now == nullptr) return false;                                   // 2.7 leaving the sequence
+  int last = (int)doc.size() - 1, n = cs;                                               // 2.7
+  switch (sequence_player_command)                                                      // 2.7
+  {                                                                                     // 2.7
+    case 'a': if (sequence_player_last_command != 'p') n = (cs >= last || sequence_player_last_command == 's') ? 0 : cs + 1; break; // 2.7
+    case 'f': n = (cs >= last) ? 0 : cs + 1; break;                                     // 2.7
+    case 'c': n = (cs == 0) ? last : cs - 1; break;                                     // 2.7
+    case 'r': n = 0; break;                                                             // 2.7
+    case 'j': n = sequence_jump; break;                                                 // 2.7
+    case 'p': return true;                                                              // 2.7 paused: keep showing it (2.7.034 left the LEDs black)
+    default: return false;                                                              // 2.7 stopped
+  }                                                                                     // 2.7
+  const char *step = doc[n][0];                                                         // 2.7
+  if (step == nullptr || no_light(step) || randomPattern(step) || randomAll(step)) return false; // 2.7
+  if (fade_out(step) || hue__change(step)) step = doc[n == 0 ? last - 1 : n - 1][0];    // 2.7 these show the picture before
+  else if (fade_in(step)) step = doc[n == last && n != 0 ? 0 : n + 1][0];               // 2.7 and this the one after
+  return step != nullptr && strcmp(step, now) == 0;                                     // 2.7
+}                                                                                       // 2.7
+static bool image_same_next()                                                           // 2.7 2.7.035 single picture: only its speed or brightness changed?
+{                                                                                       // 2.7
+  if (command != '@') return false;                                                     // 2.7
+  int a = current_display_image_parameters.indexOf('"'), b = current_display_image_parameters.indexOf('"', a + 1); // 2.7 the name is the first thing in quotes
+  return a >= 0 && b > a && display_image_parameters.startsWith(current_display_image_parameters.substring(0, b + 1)); // 2.7
+}                                                                                       // 2.7
 void run_ble_pattern()
 {
 
@@ -6737,7 +6774,7 @@ Serial.println(display_image_parameters);
       int previous_file=0;
       int current_file=0;
       bool mempattern=false;
-      char mempatternno[2];
+      char mempatternno[3]={0,0,0}; // 2.7 2.7.036 was [2]: room for the end marker, so atoi and the print stop after 2 digits
       int pattno=0;
       [[maybe_unused]] bool not_sent_seq_stop_pause=true; // 2.7 marked unused (compiler warning), no change
 
@@ -7282,6 +7319,7 @@ String sFiletoPlay;
                             }
                     }
 
+                    picture_end_black(image_same_next()); // 2.7 2.7.034, 2.7.035
                     if (!nolight)
                     {
                       if (!nopattern)
@@ -7337,7 +7375,10 @@ void runsesh()
 
     sequence_f.close();
 
-#ifdef HOOP_DEBUG
+// 2.7.033 The whole sequence file was read again here and printed on the serial monitor each time // 2.7
+// the sequence starts, with the LEDs stopped: up to 0.3 s. Set to 1 to have it back for testing. // 2.7
+#define PRINT_SEQUENCE_EACH_TIME 0 // 2.7
+#if defined(HOOP_DEBUG) && PRINT_SEQUENCE_EACH_TIME // 2.7 was #ifdef HOOP_DEBUG
     String readS;
     sequence_f=SPIFFS.open(SEQUENCE_FILENAME, FILE_READ);
    while(sequence_f.available()){
@@ -7394,7 +7435,7 @@ void runsesh()
       int previous_file=0;
       int current_file=0;
       bool mempattern=false;
-      char mempatternno[2];
+      char mempatternno[3]={0,0,0}; // 2.7 2.7.036 was [2]: room for the end marker, so atoi and the print stop after 2 digits
       int pattno=0;
       bool not_sent_seq_stop_pause=true;
 
@@ -8081,6 +8122,7 @@ Serial.print("sfile ");
                             }
                     }
 
+                    picture_end_black(!randompat && !randomseq && sequence_same_next(jsonDoc, cs, sfile)); // 2.7 2.7.034, 2.7.035
                     if (!nolight)
                     {
                       if (!nopattern)
@@ -8624,6 +8666,7 @@ void setup()
   WiFi.disconnect(true);
 
   Serial.flush();
+  Serial.setTxBufferSize(4096); // 2.7 2.7.033 messages go out in the background; without it the LEDs wait for each one (about 11 characters a ms). Must be before begin()
   Serial.begin(115200);
 
   delay(10);
