@@ -13,6 +13,7 @@ In the firmware but not yet confirmed on a real prop:
 
 - [x] 4-bit patterns (e.g. the atom) still look right with the smaller colour table. 8-bit ones do.
 
+
 ## Firmware
 
 ### Dragon animations
@@ -22,6 +23,9 @@ In the firmware but not yet confirmed on a real prop:
 - [ ] Compression for images and animations (line compression for BMPs), for more image space. **Marked as important.**
 
 ### General
+Move uploader into pixelprops.
+Make first page of dragon have moving gfx mad thing
+
 - [ ] sort all custom cards out abd ability to go into seq
 - [ ] upload music to see the graph and show current sequence against, let user map seq to music
 - [ ] Add ability to create a release with the esp32 silent and ble downt to a min
