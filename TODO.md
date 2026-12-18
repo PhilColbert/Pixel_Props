@@ -6,6 +6,20 @@ Last updated: 15 December 2026, checked against the code.
 - `[ ]` = still to do
 - **Part done** = some of it works; the note says what is left
 
+**** My dump of stuff
+
+Switch 0.5 mm smalle  sides
+Create nicer end cap for both
+And make space at front for wires but have a little ridge for led to sit on 
+Rename image in patterns 
+Side biggerWire space bigger
+Thicker end base 
+Bigger slot for esp  
+Bigee wiring slot compartment to 
+Move accel next to switch 
+Move to dma and one clk wire
+CREATE multiple board compilation env
+
 
 ## Test next
 
