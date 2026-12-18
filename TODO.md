@@ -20,6 +20,8 @@ Move accel next to switch
 Move to dma and one clk wire
 CREATE multiple board compilation env
 
+contribution to project - hosting, materials, prototypes etc
+
 
 ## Test next
 
