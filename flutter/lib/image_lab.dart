@@ -1,5 +1,8 @@
 // Image Lab: fine-tune how images look on the prop, live while it spins.
-// Needs prop firmware 2.7.004 or later. Not for the dragon ('d') or fans ('f').
+// Needs prop firmware 2.7.004 or later. Not for fans ('f').
+// 2.7 Dragon ('d'): needs firmware 2.7.028 or later, which sends only the keys the
+// 2.7 dragon has in reply to "*ft ?"; the page shows only those. Older dragon
+// 2.7 firmware replies "ft err type".
 //
 // Commands (app -> prop, plain text on the normal command characteristic):
 //   *ft ?            the prop replies with every value
@@ -29,8 +32,10 @@ import 'package:PixelProps/ui_kit.dart';
 import 'package:PixelProps/constants.dart' as Constants;
 
 /// Image Lab isn't offered on these prop types.
-bool imageLabWrongType() =>
-    Constants.prop_type == 'd' || Constants.prop_type == 'f';
+bool imageLabWrongType() => Constants.prop_type == 'f'; // 2.7 the dragon is let in (firmware 2.7.028+)
+
+/// 2.7 The dragon shows only the settings its firmware reports.
+bool _isDragon() => Constants.prop_type == 'd'; // 2.7
 
 /// Firmware defaults (used until the prop's own values arrive).
 const Map<String, int> _defaults = {
@@ -114,9 +119,11 @@ class _ImageLabCardState extends State<ImageLabCard> {
         widget.connect && !wrongType && Constants.imageLabSupported == false;
     final enabled = !wrongType && !oldFirmware;
     final subtitle = wrongType
-        ? 'Not available on the Pixel Dragon or fans'
+        ? 'Not available on fans' // 2.7
         : oldFirmware
-            ? 'Needs firmware 2.7.004 or later'
+            ? (_isDragon()
+                ? 'Needs newer prop software' // 2.7 dragon firmware before 2.7.028
+                : 'Needs firmware 2.7.004 or later')
             : 'Fine tune your image';
     return Card(
         child: ListTile(
@@ -166,6 +173,7 @@ class _ImageLabPageState extends State<ImageLabPage> {
 
   // Power limit (firmware 2.7.006+)
   bool _hasPwr = false; // the prop sent "ft pwr=": it has the power limit
+  final Set<String> _got = {}; // 2.7 keys the prop sent: on the dragon only these are shown
   int _pwrManual = 2000; // used when the limit is turned on
   String? _pwrInfo; // from "pwr 5504mA->25%": what the last picture drew
 
@@ -275,6 +283,7 @@ class _ImageLabPageState extends State<ImageLabPage> {
     final n = int.tryParse(value);
     if (n == null || !_defaults.containsKey(key)) return;
     if (key == 'pwr') _hasPwr = true;
+    _got.add(key); // 2.7
     if (key == _dragging) return; // the finger is still on that slider
     setState(() {
       _v[key] = n;
@@ -323,6 +332,10 @@ class _ImageLabPageState extends State<ImageLabPage> {
   }
 
   // ------------------------------------------------------------ widgets
+
+  /// 2.7 Poi and other one-strip props: every setting, as before.
+  /// Dragon: only the settings whose key arrived in the "*ft ?" reply.
+  bool _has(String key) => !_isDragon() || _got.contains(key); // 2.7
 
   Widget _slider(String key, String label, String help,
       {required int min,
@@ -404,9 +417,11 @@ class _ImageLabPageState extends State<ImageLabPage> {
       SwitchListTile(
         contentPadding: EdgeInsets.zero,
         title: const Text('Power limit', style: TextStyle(fontSize: 14.5)),
-        subtitle: const Text(
-            "Dims bright pictures evenly so the strip's heaviest column stays under this. Lower it if full-colour images look muddy or flicker; 0 = off.",
-            style: TextStyle(color: AppColors.mutedText, fontSize: 12.5)),
+        subtitle: Text( // 2.7 dragon wording
+            _isDragon()
+                ? 'Dims bright pictures evenly so all three spokes together stay under this. Lower it if full-colour images look muddy or flicker; 0 = off.'
+                : "Dims bright pictures evenly so the strip's heaviest column stays under this. Lower it if full-colour images look muddy or flicker; 0 = off.",
+            style: const TextStyle(color: AppColors.mutedText, fontSize: 12.5)),
         value: on,
         onChanged: _loaded
             ? (v) => _set('pwr', v ? _pwrManual.clamp(300, 8000) : 0)
@@ -475,7 +490,10 @@ class _ImageLabPageState extends State<ImageLabPage> {
             'Play a pattern, then adjust while it spins. Changes show straight away, but are only kept after Save as baseline.',
             icon: Icons.play_circle_outline_rounded),
         if (_wrongType)
-          const NoteBox('Image Lab is not available on this prop type.',
+          NoteBox( // 2.7 older dragon firmware also replies "ft err type"
+              _isDragon()
+                  ? 'Image Lab on the dragon needs newer prop software.'
+                  : 'Image Lab is not available on this prop type.',
               icon: Icons.block_rounded)
         else if (_noReply)
           NoteBox(
@@ -487,50 +505,64 @@ class _ImageLabPageState extends State<ImageLabPage> {
             child: Center(child: CircularProgressIndicator()),
           ),
         if (_loaded && !_wrongType) ...[
+          if (_has('col') || _has('on') || _has('dbl') || _has('fit')) // 2.7 left out when empty (dragon)
           SectionCard(
             title: 'Sharpness',
             icon: Icons.blur_off_rounded,
             children: [
-              _columnTime(),
+              if (_has('col')) _columnTime(), // 2.7
+              if (_has('on')) // 2.7
               _slider('on', 'On-time', 'LEDs lit for this % of each column.',
                   min: 10, max: 100, show: (v) => '$v %'),
+              if (_has('dbl')) // 2.7
               _switch('dbl', 'Columns doubled',
                   'Each image column is shown twice.'),
+              if (_has('fit')) // 2.7
               _switch('fit', 'Stretch narrow images',
                   'Fill the strip instead of repeating the image.'),
             ],
           ),
+          if (_has('gam') || _has('r') || _has('g') || _has('b') || _has('sat') || _has('blk')) // 2.7
           SectionCard(
             title: 'Colour',
             icon: Icons.palette_outlined,
             children: [
-              _gamma(),
+              if (_has('gam')) _gamma(), // 2.7
+              if (_has('r')) // 2.7
               _slider('r', 'Red', 'Lower one colour to warm or cool the white.',
                   min: 0, max: 255),
-              _slider('g', 'Green', '', min: 0, max: 255),
-              _slider('b', 'Blue', '', min: 0, max: 255),
+              if (_has('g')) _slider('g', 'Green', '', min: 0, max: 255), // 2.7
+              if (_has('b')) _slider('b', 'Blue', '', min: 0, max: 255), // 2.7
+              if (_has('sat')) // 2.7
               _slider('sat', 'Saturation', '', min: 0, max: 200,
                   show: (v) => '$v %'),
+              if (_has('blk')) // 2.7
               _slider('blk', 'Black level',
                   'Colours darker than this are turned off.',
                   min: 0, max: 64),
             ],
           ),
+          if (_has('pwr')) // 2.7
           SectionCard(
             title: 'Power',
             icon: Icons.bolt_rounded,
             children: [_powerLimit()],
           ),
+          if (_has('dith') || _has('eo') || _has('flip') || (Constants.prop_type == '1' && _has('b5'))) // 2.7
           SectionCard(
             title: 'LEDs',
             icon: Icons.light_mode_outlined,
             children: [
-              if (Constants.prop_type == '1')
+              if (Constants.prop_type == '1' && _has('b5')) // 2.7 _has: always true on poi
                 _switch('b5', '5-bit brightness',
                     'Finer control of dim colours (fast driver).'),
+              if (_has('dith')) // 2.7
               _switch('dith', 'Dithering', 'Smooths steps between dim colours.'),
-              _switch('eo', 'Every other LED', ''),
-              _switch('flip', 'Flip tip / handle', ''),
+              if (_has('eo')) // 2.7
+              _switch('eo', _isDragon() ? 'Every other LED, on every spoke' : 'Every other LED', ''), // 2.7 dragon wording
+              if (_has('flip')) // 2.7
+              _switch('flip', _isDragon() ? 'Flip tip / hub' : 'Flip tip / handle', // 2.7 dragon wording
+                  _isDragon() ? 'Turns the picture inside out.' : ''),
             ],
           ),
           PrimaryButton(

@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 470" role="img" aria-labelledby="t d" font-family="Inter, system-ui, sans-serif">
+  <title id="t">ESP32-S3 mini wired to an APA102 LED strip</title>
+  <desc id="d">An ESP32-S3 mini board with four wires going to the start of an APA102 LED strip: red from 5V to +5V, black from GND to GND, green from GPIO 4 to DI (data) and yellow from GPIO 12 to CI (clock). Arrows on the strip point away from the wires.</desc>
+  <defs>
+    <radialGradient id="gR"><stop offset="0" stop-color="#FF3D3D" stop-opacity=".95"/><stop offset="1" stop-color="#FF3D3D" stop-opacity="0"/></radialGradient>
+    <radialGradient id="gY"><stop offset="0" stop-color="#FFD23D" stop-opacity=".95"/><stop offset="1" stop-color="#FFD23D" stop-opacity="0"/></radialGradient>
+    <radialGradient id="gB"><stop offset="0" stop-color="#40E0FF" stop-opacity=".95"/><stop offset="1" stop-color="#40E0FF" stop-opacity="0"/></radialGradient>
+    <radialGradient id="gM"><stop offset="0" stop-color="#FF3DC8" stop-opacity=".95"/><stop offset="1" stop-color="#FF3DC8" stop-opacity="0"/></radialGradient>
+    <g id="led"><rect x="-14" y="-14" width="28" height="28" rx="3" fill="#F4F6F8" stroke="#C9D1DA"/><circle r="8" fill="#FFFFFF"/></g>
+  </defs>
+
+  <rect width="640" height="470" rx="18" fill="#0B0D10"/>
+
+  <!-- titles -->
+  <text x="24" y="44" fill="#E9EEF5" font-family="'Exo 2', sans-serif" font-size="26" font-weight="800">ESP32</text>
+  <text x="330" y="44" fill="#E9EEF5" font-family="'Exo 2', sans-serif" font-size="26" font-weight="800">APA102 strip</text>
+
+  <!-- ESP32 board -->
+  <g transform="translate(24 84)">
+    <rect x="0" y="0" width="170" height="250" rx="12" fill="#1F6FB5" stroke="#5AA9E6" stroke-width="2"/>
+    <rect x="55" y="-14" width="60" height="26" rx="10" fill="#B8C2CC" stroke="#7D8A96" stroke-width="2"/>
+    <rect x="70" y="-6" width="30" height="8" rx="4" fill="#4A5560"/>
+    <text x="85" y="34" text-anchor="middle" fill="#CFE6F7" font-size="13">USB-C</text>
+    <rect x="18" y="80" width="80" height="80" rx="6" fill="#20262E" stroke="#3A444F"/>
+    <text x="58" y="117" text-anchor="middle" fill="#C9D1DA" font-size="15" font-weight="700">S3</text>
+    <text x="58" y="137" text-anchor="middle" fill="#8A96A8" font-size="13">mini</text>
+    <rect x="22" y="206" width="30" height="20" rx="3" fill="#D6DCE2"/>
+    <text x="37" y="244" text-anchor="middle" fill="#E9EEF5" font-size="12">BOOT</text>
+    <g font-size="18" font-weight="700" fill="#FFFFFF" text-anchor="end">
+      <circle cx="154" cy="70" r="8" fill="#E6B422" stroke="#8C6A0E" stroke-width="2"/><text x="140" y="76">5V</text>
+      <circle cx="154" cy="112" r="8" fill="#E6B422" stroke="#8C6A0E" stroke-width="2"/><text x="140" y="118">GND</text>
+      <circle cx="154" cy="182" r="8" fill="#E6B422" stroke="#8C6A0E" stroke-width="2"/><text x="140" y="188">GPIO 4</text>
+      <circle cx="154" cy="224" r="8" fill="#E6B422" stroke="#8C6A0E" stroke-width="2"/><text x="140" y="230">GPIO 12</text>
+    </g>
+  </g>
+
+  <!-- wires -->
+  <g fill="none" stroke-width="8" stroke-linecap="round">
+    <path d="M178 154 C 250 154, 262 160, 334 160" stroke="#E53935"/>
+    <path d="M178 196 C 250 196, 262 198, 334 198" stroke="#141414"/>
+    <path d="M178 196 C 250 196, 262 198, 334 198" stroke="#6A7682" stroke-width="2"/>
+    <path d="M178 266 C 256 266, 262 236, 334 236" stroke="#2EBD5B"/>
+    <path d="M178 308 C 262 308, 262 274, 334 274" stroke="#F2C230"/>
+  </g>
+
+  <!-- LED strip -->
+  <g transform="translate(330 136)">
+    <rect x="0" y="0" width="290" height="162" rx="6" fill="#20262E" stroke="#3A444F"/>
+    <g font-size="17" font-weight="700" fill="#E9EEF5">
+      <rect x="4" y="14" width="26" height="20" rx="2" fill="#C9A227"/><text x="38" y="31">+5V</text>
+      <rect x="4" y="52" width="26" height="20" rx="2" fill="#C9A227"/><text x="38" y="69">GND</text>
+      <rect x="4" y="90" width="26" height="20" rx="2" fill="#C9A227"/><text x="38" y="107">DI</text>
+      <rect x="4" y="128" width="26" height="20" rx="2" fill="#C9A227"/><text x="38" y="145">CI</text>
+    </g>
+    <g transform="translate(0 70)">
+      <circle cx="126" r="34" fill="url(#gR)"/><use href="#led" x="126"/>
+      <circle cx="176" r="34" fill="url(#gY)"/><use href="#led" x="176"/>
+      <circle cx="226" r="34" fill="url(#gB)"/><use href="#led" x="226"/>
+      <circle cx="270" r="30" fill="url(#gM)"/><use href="#led" x="270"/>
+    </g>
+    <g fill="#40E0FF">
+      <path d="M140 128 l14 8 -14 8z"/><path d="M190 128 l14 8 -14 8z"/><path d="M240 128 l14 8 -14 8z"/>
+    </g>
+  </g>
+  <text x="330" y="330" fill="#8A96A8" font-size="16">Arrows point away from the wires</text>
+
+  <!-- key -->
+  <g font-size="17" fill="#E9EEF5" transform="translate(24 384)">
+    <rect x="0" y="-12" width="26" height="9" rx="4" fill="#E53935"/><text x="36" y="-2">5V to +5V</text>
+    <rect x="306" y="-12" width="26" height="9" rx="4" fill="#141414" stroke="#6A7682"/><text x="342" y="-2">GND to GND</text>
+    <rect x="0" y="22" width="26" height="9" rx="4" fill="#2EBD5B"/><text x="36" y="32">GPIO 4 to DI (data)</text>
+    <rect x="306" y="22" width="26" height="9" rx="4" fill="#F2C230"/><text x="342" y="32">GPIO 12 to CI (clock)</text>
+    <text x="0" y="68" fill="#8A96A8" font-size="14">Drawing, not to scale. Pins sit in different places on different boards.</text>
+  </g>
+</svg>

@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 380" role="img" aria-labelledby="t d" font-family="Inter, system-ui, sans-serif">
+  <title id="t">Which end of an APA102 LED strip to connect</title>
+  <desc id="d">An APA102 LED strip with arrows printed along it. The wires are soldered to the end where the arrows point away from the wires, marked with a green tick and "Connect here". The other end, where the arrows point towards it, is marked with a red cross and "Not this end".</desc>
+  <defs>
+    <radialGradient id="g1"><stop offset="0" stop-color="#40E0FF" stop-opacity=".9"/><stop offset="1" stop-color="#40E0FF" stop-opacity="0"/></radialGradient>
+    <radialGradient id="g2"><stop offset="0" stop-color="#7A5CFF" stop-opacity=".9"/><stop offset="1" stop-color="#7A5CFF" stop-opacity="0"/></radialGradient>
+    <radialGradient id="g3"><stop offset="0" stop-color="#FF3DC8" stop-opacity=".9"/><stop offset="1" stop-color="#FF3DC8" stop-opacity="0"/></radialGradient>
+    <g id="led"><rect x="-14" y="-14" width="28" height="28" rx="3" fill="#F4F6F8" stroke="#C9D1DA"/><circle r="8" fill="#FFFFFF"/></g>
+    <path id="arr" d="M0 -11 l20 11 -20 11z" fill="#40E0FF"/>
+  </defs>
+
+  <rect width="640" height="380" rx="18" fill="#0B0D10"/>
+  <text x="24" y="44" fill="#E9EEF5" font-family="'Exo 2', sans-serif" font-size="26" font-weight="800">Which end to connect</text>
+  <text x="24" y="74" fill="#8A96A8" font-size="17">The arrows show which way the data travels.</text>
+
+  <!-- wires coming in from the ESP32 on the left -->
+  <g fill="none" stroke-width="7" stroke-linecap="round">
+    <path d="M24 150 H 96" stroke="#E53935"/>
+    <path d="M24 172 H 96" stroke="#141414"/><path d="M24 172 H 96" stroke="#6A7682" stroke-width="2"/>
+    <path d="M24 194 H 96" stroke="#2EBD5B"/>
+    <path d="M24 216 H 96" stroke="#F2C230"/>
+  </g>
+  <text x="24" y="116" fill="#8A96A8" font-size="15">From the ESP32</text>
+
+  <!-- strip -->
+  <g transform="translate(94 132)">
+    <rect x="0" y="0" width="450" height="104" rx="6" fill="#20262E" stroke="#3A444F"/>
+    <g fill="#C9A227"><rect x="4" y="10" width="20" height="16" rx="2"/><rect x="4" y="32" width="20" height="16" rx="2"/><rect x="4" y="54" width="20" height="16" rx="2"/><rect x="4" y="76" width="20" height="16" rx="2"/></g>
+    <g fill="#C9A227"><rect x="426" y="10" width="20" height="16" rx="2"/><rect x="426" y="32" width="20" height="16" rx="2"/><rect x="426" y="54" width="20" height="16" rx="2"/><rect x="426" y="76" width="20" height="16" rx="2"/></g>
+    <g transform="translate(0 40)">
+      <circle cx="110" r="32" fill="url(#g1)"/><use href="#led" x="110"/>
+      <circle cx="225" r="32" fill="url(#g2)"/><use href="#led" x="225"/>
+      <circle cx="340" r="32" fill="url(#g3)"/><use href="#led" x="340"/>
+    </g>
+    <g transform="translate(0 84)"><use href="#arr" x="60"/><use href="#arr" x="160"/><use href="#arr" x="270"/><use href="#arr" x="370"/></g>
+  </g>
+  <!-- big direction arrow -->
+  <g transform="translate(150 270)">
+    <path d="M0 0 H 300" stroke="#40E0FF" stroke-width="4"/><path d="M300 -12 l22 12 -22 12z" fill="#40E0FF"/>
+    <text x="0" y="-10" fill="#40E0FF" font-size="15">data travels this way</text>
+  </g>
+
+  <!-- good end -->
+  <g transform="translate(24 320)">
+    <circle cx="16" cy="0" r="16" fill="#2EBD5B"/><path d="M8 0 l6 6 11 -12" stroke="#0B0D10" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="42" y="-2" fill="#E9EEF5" font-size="18" font-weight="700">Connect here</text>
+    <text x="42" y="20" fill="#8A96A8" font-size="15">arrows point away from the wires</text>
+  </g>
+  <!-- wrong end -->
+  <g transform="translate(372 320)">
+    <circle cx="16" cy="0" r="16" fill="#E53935"/><path d="M9 -7 l14 14 M23 -7 l-14 14" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round"/>
+    <text x="42" y="-2" fill="#E9EEF5" font-size="18" font-weight="700">Not this end</text>
+    <text x="42" y="20" fill="#8A96A8" font-size="15">arrows point towards it</text>
+  </g>
+  <!-- end markers on the strip -->
+  <path d="M110 254 v 34" stroke="#2EBD5B" stroke-width="3" stroke-dasharray="4 4"/>
+  <path d="M530 254 v 34" stroke="#E53935" stroke-width="3" stroke-dasharray="4 4"/>
+</svg>

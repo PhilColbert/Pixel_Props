@@ -1225,6 +1225,91 @@ dbval='5';
     return parts[2] >= 7;
   }
 
+  // 2.7 Sequence times: "Custom" lets any time be typed. Fractions of a second
+  // 2.7 need firmware 2.7.038 or later; older firmware reads whole seconds only.
+  static const List<String> _seqTimeChoices = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '15', '20', '30']; // 2.7 the times in the list
+  static const String _seqTimeCustom = '__custom'; // 2.7 the "Custom" entry
+
+  bool _seqTimeFractions() { // 2.7 true for firmware 2.7.038 or later; false when the build isn't known
+    final String? v = Constants.propFirmware;
+    if (v == null) return false;
+    final parts = v.split('.').map((x) => int.tryParse(x.trim()) ?? 0).toList();
+    while (parts.length < 3) parts.add(0);
+    if (parts[0] != 2) return parts[0] > 2;
+    if (parts[1] != 7) return parts[1] > 7;
+    return parts[2] >= 38;
+  }
+
+  // 2.7 "1.50" -> "1.5", "2.0" -> "2". Null if not a time this prop can play.
+  static String? _cleanSeqTime(String text, bool fractions) {
+    final double? v = double.tryParse(text.trim());
+    if (v == null || v.isNaN || v.isInfinite) return null;
+    final double r = (v * 1000).round() / 1000; // whole milliseconds
+    if (!fractions && r != r.roundToDouble()) return null;
+    if (r < (fractions ? 0.1 : 1) || r > 3600) return null;
+    String t = r.toStringAsFixed(3);
+    t = t.replaceFirst(RegExp(r'0+$'), '');
+    if (t.endsWith('.')) t = t.substring(0, t.length - 1);
+    return t;
+  }
+
+  // 2.7 Asks for a time in seconds. Returns it as text, or null on Cancel.
+  Future<String?> _askSeqTime(String current) {
+    final bool fractions = _seqTimeFractions();
+    final TextEditingController c = TextEditingController(
+        text: _cleanSeqTime(current, fractions) ?? '');
+    String? error;
+    return showDialog<String>(
+      context: context,
+      builder: (BuildContext context) => StatefulBuilder(
+        builder: (BuildContext context, StateSetter setState) {
+          void done() {
+            final String? t = _cleanSeqTime(c.text, fractions);
+            if (t == null) {
+              setState(() => error = fractions
+                  ? 'Enter 0.1 to 3600 seconds'
+                  : 'Enter 1 to 3600 whole seconds');
+              return;
+            }
+            Navigator.of(context).pop(t);
+          }
+          return AlertDialog(
+            title: const Text("Custom time"),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(fractions
+                    ? "Seconds to play the pattern, for example 0.25, 1.5 or 45."
+                    : "Whole seconds to play the pattern, for example 45. "
+                        "Fractions of a second need prop firmware 2.7.038 or later."),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: c,
+                  autofocus: true,
+                  keyboardType: TextInputType.numberWithOptions(decimal: fractions),
+                  decoration: fieldDecoration(hint: 'Seconds')
+                      .copyWith(errorText: error, suffixText: 's'),
+                  onSubmitted: (_) => done(),
+                ),
+              ],
+            ),
+            actions: <Widget>[
+              FlatButton(
+                child: const Text("Cancel"),
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+              FlatButton(
+                child: const Text("OK"),
+                onPressed: done,
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   bool _samplesWrongType() { // 2.7 dragon and fans use other pictures
     final t = Constants.prop_type.replaceAll('\u0000', '').trim();
     return t == 'd' || t == 'f';
@@ -1305,6 +1390,33 @@ dbval='5';
     }
   }
 
+  // 2.7 The phone's copy of what it last sent to this prop under [name].
+  Future<File> _sentCopy(String name) async => File( // 2.7
+      (await getApplicationDocumentsDirectory()).path + // 2.7
+          "/" + Constants.chipid_patterns_directory + "/" + name + ".bmp"); // 2.7
+
+  // 2.7 Fire Dragon: is the app's animation different from the one last sent to
+  // 2.7 this prop? Also true if this phone has no copy (sent from another phone),
+  // 2.7 as there is then no way to tell.
+  Future<bool> _fireChanged(String name) async { // 2.7
+    try { // 2.7
+      final File copy = await _sentCopy(name); // 2.7
+      if (!copy.existsSync()) return true; // 2.7
+      final Uint8List old = copy.readAsBytesSync(); // 2.7
+      final ByteData data = await rootBundle.load('assets/images/$name.bmp'); // 2.7
+      if (old.length != data.lengthInBytes) return true; // 2.7
+      for (int i = 0; i < old.length; i++) { // 2.7
+        if (old[i] != data.getUint8(i)) return true; // 2.7
+      } // 2.7
+      return false; // 2.7
+    } catch (e) { // 2.7
+      print("Fire Dragon: could not compare $name: $e"); // 2.7
+      return false; // 2.7
+    } // 2.7
+  } // 2.7
+
+  bool _uploadSentAll = false; // 2.7 set by upload_pattern: every piece of the last upload went
+
   // 2.7 Fire Dragon: sends one animation from the app's assets (assets/images)
   // 2.7 by the normal upload path. True when the prop has it.
   Future<bool> _uploadFire(String name) async { // 2.7
@@ -1316,14 +1428,30 @@ dbval='5';
     f.writeAsBytesSync( // 2.7
         data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes)); // 2.7
     await Future.delayed(const Duration(milliseconds: 500)); // 2.7 same gap as the samples
+    final File copy = await _sentCopy(name); // 2.7
+    final Uint8List? before = copy.existsSync() ? copy.readAsBytesSync() : null; // 2.7
+    _uploadSentAll = false; // 2.7
     try { // 2.7
       await upload_pattern(f); // 2.7
     } finally { // 2.7
       try { // 2.7
         f.deleteSync(); // 2.7
       } catch (_) {} // 2.7
+      if (!_uploadSentAll) { // 2.7 didn't all go: put the old copy back, so it is offered again
+        try { // 2.7
+          if (before != null) { // 2.7
+            copy.writeAsBytesSync(before); // 2.7
+          } else if (copy.existsSync()) { // 2.7
+            copy.deleteSync(); // 2.7
+          } // 2.7
+        } catch (_) {} // 2.7
+      } // 2.7
     } // 2.7
-    return patterns_on_hoop.contains(name); // 2.7
+    if (patterns_on_hoop.where((n) => n == name).length > 1) { // 2.7 replaced: list it once
+      patterns_on_hoop.remove(name); // 2.7
+      saveStringList(Constants.chipid_patterns_string, patterns_on_hoop); // 2.7
+    } // 2.7
+    return _uploadSentAll && patterns_on_hoop.contains(name); // 2.7 was: only contains
   } // 2.7
 
   // 2.7 Uploads the sample pictures the prop hasn't got (normal upload path,
@@ -1953,6 +2081,7 @@ dbval='5';
         );
       });
       sendTime.stop(); // 2.7
+      _uploadSentAll = sentAll; // 2.7
       if (sentAll) { // 2.7 e.g. "upload: 26638 bytes in 3.1 s, 8.4 KB/s, pieces of 147"
         final double secs = math.max(1, sendTime.elapsedMilliseconds) / 1000; // 2.7
         Constants.addPropLog("upload: ${bytes.length} bytes in ${secs.toStringAsFixed(1)} s, " // 2.7
@@ -2089,12 +2218,28 @@ dbval='5';
         Constants.TMP_DIRECTORY +
         "/" +
         "sequence.tmp");
-    tmp_sequence.writeAsStringSync(json.encode(_speedHidden // 2.7 was: json.encode(sequence)
-        ? [ // 2.7 speeds go as 100%; the sequence itself keeps its own
-            for (final List r in sequence) // 2.7
-              [for (int k = 0; k < r.length; k++) k == 4 ? "100%" : r[k]] // 2.7
-          ] // 2.7
-        : sequence)); // 2.7
+    final bool wholeSecondsOnly = !_seqTimeFractions(); // 2.7 older firmware reads whole seconds only
+    bool roundedTimes = false; // 2.7
+    final List toSend = [ // 2.7 a copy; the sequence itself keeps its own speeds and times
+      for (final List r in sequence) // 2.7
+        [for (int k = 0; k < r.length; k++) (_speedHidden && k == 4) ? "100%" : r[k]] // 2.7 speeds go as 100% when hidden, as before
+    ]; // 2.7
+    if (wholeSecondsOnly) { // 2.7
+      for (final List r in toSend) { // 2.7
+        final double? t = r.length > 2 ? double.tryParse('${r[2]}') : null; // 2.7
+        if (t != null && t != t.roundToDouble()) { // 2.7 e.g. 1.5 -> 2, 0.25 -> 1
+          r[2] = '${math.max(1, t.round())}'; // 2.7
+          roundedTimes = true; // 2.7
+        } // 2.7
+      } // 2.7
+    } // 2.7
+    if (roundedTimes && mounted) { // 2.7
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar( // 2.7
+          content: Text("This prop's firmware plays whole seconds only, so times " // 2.7
+              "with fractions were rounded. Update the firmware to 2.7.038 or later."), // 2.7
+          duration: Duration(seconds: 6))); // 2.7
+    } // 2.7
+    tmp_sequence.writeAsStringSync(json.encode(toSend)); // 2.7 was: the sequence, or a copy with speeds at 100%
     Voice.say("Sending sequence " // 2.7 Voice
         "${current_sequence_filename.isEmpty ? '' : p.basenameWithoutExtension(current_sequence_filename).replaceAll('_', ' ')}, "
         "${sequence.length} ${sequence.length == 1 ? 'pattern' : 'patterns'}");
@@ -4194,8 +4339,31 @@ dbval='5';
                                     fontSize: Constants.sequencefontsize)),
                             value: '30',
                           ),
+                          if (!_seqTimeChoices.contains(sequence.elementAt(i)[2])) // 2.7 a custom time, so the list can show it
+                            DropdownMenuItem<String>( // 2.7
+                              child: Text('${sequence.elementAt(i)[2]}', // 2.7
+                                  style: TextStyle( // 2.7
+                                      fontSize: Constants.sequencefontsize)), // 2.7
+                              value: sequence.elementAt(i)[2], // 2.7
+                            ), // 2.7
+                          DropdownMenuItem<String>( // 2.7 type any time
+                            child: Text('Custom', // 2.7
+                                softWrap: false, // 2.7
+                                overflow: TextOverflow.visible, // 2.7
+                                style: TextStyle( // 2.7
+                                    fontSize: Constants.sequencefontsize)), // 2.7
+                            value: _seqTimeCustom, // 2.7
+                          ), // 2.7
                         ],
                         onChanged: (String? value) {
+                          if (value == _seqTimeCustom) { // 2.7 ask for the time, keep the old one on Cancel
+                            final List row = sequence[i]; // 2.7
+                            _askSeqTime('${row[2]}').then((String? t) { // 2.7
+                              if (t == null || !mounted) return; // 2.7
+                              setState(() => row[2] = t); // 2.7
+                            }); // 2.7
+                            return; // 2.7
+                          } // 2.7
                           setState(() {
                             print(i);
                             print(value);
@@ -4590,6 +4758,14 @@ dbval='5';
                                                                 selected: _timev == v,  // 2.7
                                                                 onTap: () => setState(() => _timev = v),  // 2.7
                                                               ),  // 2.7
+                                                            choiceChip(  // 2.7 any other time
+                                                              label: _seqTimeChoices.contains(_timev) ? 'Custom' : 'Custom ${_timev}s',  // 2.7
+                                                              selected: !_seqTimeChoices.contains(_timev),  // 2.7
+                                                              onTap: () async {  // 2.7
+                                                                final String? t = await _askSeqTime(_timev);  // 2.7
+                                                                if (t != null) setState(() => _timev = t);  // 2.7
+                                                              },  // 2.7
+                                                            ),  // 2.7
                                                           ],  // 2.7
                                                         )  // 2.7
                                                       ]);
@@ -5261,6 +5437,7 @@ dbval='5';
                           bleCharacteristic: bleCharacteristic, // 2.7
                           isConnected: () => connect && _propConnected, // 2.7
                           onProp: (n) => patterns_on_hoop.contains(n), // 2.7
+                          changed: _fireChanged, // 2.7
                           upload: _uploadFire, // 2.7
                           play: (n) => run_pattern(n), // 2.7
                         ), // 2.7

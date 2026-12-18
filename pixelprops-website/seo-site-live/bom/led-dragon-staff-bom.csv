@@ -1,0 +1,18 @@
+﻿Group,Part,Qty,Notes,Where to buy,Rough cost,Photo file
+Prop materials,3D printed staff end (hub),2,[P to confirm: PLA / PETG / TPU; the notes mention TPU spoke bases],[P to confirm: link to STL],[P to confirm: cost],images/build/parts/led-dragon-staff-printed-end.jpg
+Prop materials,Staff tube,1,"[P to confirm: material, length, diameter]",[P to confirm: shop],[P to confirm: cost],images/build/parts/led-dragon-staff-tube.jpg
+Prop materials,Spoke tubes or rails,6 or 8,One per spoke: 3 or 4 at each end. [P to confirm: what and how long],[P to confirm: shop],[P to confirm: cost],images/build/parts/led-dragon-staff-spoke-tube.jpg
+Prop materials,Battery cap,1,[P to confirm: threaded or snap-fit; the notes say a snap-fit is being tried],[P to confirm: STL],[P to confirm: cost],images/build/parts/led-dragon-staff-battery-cap.jpg
+Prop materials,Balance weights,[P to confirm: how many],[P to confirm: the notes mention M3 lead slugs],[P to confirm: shop],[P to confirm: cost],images/build/parts/led-dragon-staff-weights.jpg
+Electronics,ESP32 board,1,"Any ESP32 board with 4, 8 or 16 MB flash, or the Pixel Props board (charger built in, micro USB). It must bring out GPIO 4, 12, 25, 27, 21, 23, 5, 18 and 34 (and 19 and 22 for four spokes).",[P to confirm: shop],[P to confirm: cost],images/build/parts/esp32-board.jpg
+Electronics,"APA102 or HD107 LED strip, 144 LEDs/m",3 spokes per end: 180 LEDs (1.25 m). 4 spokes per end: 232 LEDs (1.61 m),"30 LEDs per spoke on a three-spoke staff, 29 on a four-spoke staff. APA102 or HD107 only. 144/m is 6.94 mm spacing, which the firmware's dragon picture maths is set up for.",[P to confirm: shop],[P to confirm: cost],images/build/parts/apa102-led-strip-144.jpg
+Electronics,MPU9250 motion sensor breakout,1,"Keeps the picture still and upright. Without it the dragon still runs, using the speed slider.",[P to confirm: shop],[P to confirm: cost],images/build/parts/mpu9250-motion-sensor.jpg
+Electronics,Lithium battery,[P to confirm: how many],[P to confirm: cell type and size; the notes mention a 14500 cell],[P to confirm: shop],[P to confirm: cost],images/build/parts/lithium-battery.jpg
+Electronics,On/off switch,1,[P to confirm: type],[P to confirm: shop],[P to confirm: cost],images/build/parts/switch.jpg
+Electronics,USB charger board,1,Not needed with the Pixel Props board. [P to confirm: which charger],[P to confirm: shop],[P to confirm: cost],images/build/parts/usb-charger-board.jpg
+Electronics,Resistor 33 kΩ,1,Battery level divider (top). Worked out from the firmware; [P to confirm: check],[P to confirm: shop],[P to confirm: cost],images/build/parts/resistor-33k.jpg
+Electronics,Resistor 150 kΩ,1,Battery level divider (bottom). [P to confirm: check],[P to confirm: shop],[P to confirm: cost],images/build/parts/resistor-150k.jpg
+Electronics,Silicone wire for power,[P to confirm: length],[P to confirm: gauge],[P to confirm: shop],[P to confirm: cost],images/build/parts/silicone-wire.jpg
+Electronics,Thin wire for data and clock,[P to confirm: length],[P to confirm: gauge],[P to confirm: shop],[P to confirm: cost],images/build/parts/thin-wire.jpg
+Electronics,Connectors,[P to confirm: which and how many],So the ends can come off for repairs. [P to confirm: check],[P to confirm: shop],[P to confirm: cost],images/build/parts/connectors.jpg
+Electronics,Heat shrink,A few pieces,Covers every joint.,[P to confirm: shop],[P to confirm: cost],images/build/parts/heat-shrink.jpg

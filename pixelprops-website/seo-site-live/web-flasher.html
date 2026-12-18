@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pixel Props Web Flasher: Install ESP32 Firmware over USB</title>
+<meta name="description" content="Install the Pixel Props LED prop firmware on an ESP32 straight from Chrome or Edge over USB. No software to install.">
+<link rel="canonical" href="https://www.pixelprops.co.uk/web-flasher.html">
+<meta name="theme-color" content="#0B0D10">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Pixel Props">
+<meta property="og:title" content="Pixel Props Web Flasher: Install ESP32 Firmware over USB">
+<meta property="og:description" content="Install the Pixel Props LED prop firmware on an ESP32 straight from Chrome or Edge over USB. No software to install.">
+<meta property="og:url" content="https://www.pixelprops.co.uk/web-flasher.html">
+<meta property="og:image" content="https://www.pixelprops.co.uk/images/pixel-props-share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="en_GB">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Exo+2:wght@500;600;700;800&amp;family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0B0D10}
+a{color:#FF8A3D}a:hover{color:#FFB07A}
+@keyframes ppIn{from{opacity:0;transform:scale(.85)}to{opacity:1;transform:none}}
+@keyframes ppLed{0%,100%{opacity:.3}50%{opacity:1}}
+@keyframes ppShine{from{background-position:130% 0}to{background-position:-30% 0}}
+@media (prefers-reduced-motion: reduce){*{animation:none!important}}
+.pp-dd{position:relative;display:inline-flex;align-items:center}.pp-dd-btn{min-height:40px;min-width:32px;margin-left:-8px;padding:0 8px;border:0;border-radius:8px;background:none;color:inherit;font-size:13px;cursor:pointer}.pp-dd-menu{display:none;position:absolute;top:100%;left:0;z-index:50;min-width:220px;padding:8px;margin:0;list-style:none;background:#151A21;border:1px solid #273140;border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.5)}@media (hover:hover){.pp-dd:hover .pp-dd-menu{display:block}}.pp-dd.open .pp-dd-menu{display:block}.pp-dd-menu a{display:flex;align-items:center;min-height:40px;padding:0 12px;border-radius:8px;color:#E9EEF5;text-decoration:none;font-family:'Exo 2',sans-serif;font-weight:600;font-size:15px}.pp-dd-menu a:hover,.pp-dd-menu a:focus,.pp-dd-menu a[aria-current]{background:#1C232D;color:#40E0FF}@media (max-width:700px){nav[aria-label="Main menu"]{position:relative}.pp-dd{position:static}.pp-dd-menu{left:0;right:0;min-width:0;columns:2;column-gap:4px}.pp-dd-menu li{break-inside:avoid}.pp-dd-menu li:first-child a{border-radius:8px}}.pp-dd-menu li:first-child a{border-bottom:1px solid #273140;border-radius:8px 8px 0 0}
+.bg{max-width:860px;margin:0 auto;padding:0 20px 40px}
+.bg h2{margin:0;font-family:'Exo 2',sans-serif;font-weight:800;font-size:clamp(24px,3.5vw,30px);line-height:1.15}
+.bg p,.bg li{color:#B8C2D0;font-size:17px;line-height:1.6}
+.bg p{margin:0}
+.bg ul{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+.part{padding:36px 0;border-top:1px solid #273140;display:flex;flex-direction:column;gap:16px;margin-top:36px}
+.part-k{font-family:'Exo 2',sans-serif;font-weight:700;color:#40E0FF;font-size:14px;letter-spacing:1.5px;text-transform:uppercase}
+.warn{border-radius:10px;padding:10px 14px;font-size:16px;line-height:1.5;background:#3A1F12;border-left:4px solid #FF8A3D;color:#FFE3D1}
+.btn{min-height:44px;display:inline-flex;align-items:center;padding:0 20px;border-radius:8px;border:0;background:#FF8A3D;color:#0B0D10;font-weight:700;text-decoration:none;font-family:'Exo 2',sans-serif;font-size:16px;cursor:pointer}
+.btn2{min-height:44px;display:inline-flex;align-items:center;padding:0 20px;border-radius:8px;border:1px solid #273140;background:#151A21;color:#E9EEF5;font-weight:600;text-decoration:none;font-family:'Exo 2',sans-serif;font-size:16px;cursor:pointer}
+.btn:disabled,.btn2:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.bar{height:12px;border-radius:999px;background:#0B0D10;border:1px solid #273140;overflow:hidden}
+.bar span{display:block;height:100%;width:0;background:linear-gradient(90deg,#40E0FF,#3DDC84);transition:width .3s}
+.ppf-card{background:#151A21;border:1px solid #273140;border-radius:14px;padding:20px;display:flex;flex-direction:column;gap:14px}
+.ppf-status{color:#E9EEF5!important;font-weight:600}
+.ppf-status.ok{color:#3DDC84!important}.ppf-status.err{color:#FF6B6B!important}.ppf-status.warn,.ppf-status.busy{color:#FF8A3D!important}
+.ppf-info{display:grid;grid-template-columns:max-content 1fr;gap:6px 14px;margin:0;font-size:15px}
+.ppf-info dt{color:#8A96A8}.ppf-info dd{margin:0;color:#E9EEF5}
+.ppf-small{font-size:14px!important;color:#8A96A8!important;min-height:1.4em}
+.ppf-check{display:flex;gap:10px;align-items:flex-start;color:#8A96A8;font-size:15px;cursor:pointer}
+.ppf-check input{width:20px;height:20px;flex:none;margin-top:2px;accent-color:#FF8A3D}
+.ppf-card details summary{cursor:pointer;color:#40E0FF;font-size:15px}
+.ppf-log{background:#0B0D10;border:1px solid #273140;border-radius:8px;padding:12px;max-height:260px;overflow:auto;color:#B8C2D0;font-size:12px;line-height:1.45;white-space:pre-wrap;margin:10px 0 0}
+[hidden]{display:none!important}
+@media (max-width:560px){.ppf-info{grid-template-columns:1fr}}
+</style>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://www.pixelprops.co.uk/"}, {"@type": "ListItem", "position": 2, "name": "Firmware", "item": "https://www.pixelprops.co.uk/esp32-led-prop-firmware.html"}, {"@type": "ListItem", "position": 3, "name": "Web flasher", "item": "https://www.pixelprops.co.uk/web-flasher.html"}]}</script>
+</head>
+<body>
+<div style="background: #0B0D10; color: #E9EEF5; font-family: Inter, system-ui, sans-serif; font-size: 16px; line-height: 1.55">
+<header style="background: #151A21; border-bottom: 2px solid #FF8A3D; font-family: Inter, system-ui, sans-serif; color: #E9EEF5">
+<div style="max-width: 1200px; margin: 0 auto; padding: 12px 24px; display: flex; align-items: center; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap">
+<a href="/" style="display: flex; align-items: center; gap: 12px; text-decoration: none; color: #E9EEF5">
+<span aria-hidden="true" style="position: relative; flex: none; width: 44px; height: 44px; border-radius: 50%; background: #0B0D10; animation: ppIn 1.1s cubic-bezier(.34,1.56,.64,1) both"><span style="position: absolute; left: 50%; top: 50%; width: 38.2px; height: 38.2px; margin: -19.1px 0 0 -19.1px; border-radius: 50%; border: 3px solid #3A4556; box-sizing: border-box"></span><span style="position: absolute; left: 50%; top: 50%; width: 4.8px; height: 4.8px; margin: -2.4px 0 0 -2.4px; border-radius: 50%; background: #FF3D3D; box-shadow: 0 0 4px #FF3D3D; transform: rotate(0.0deg) translateY(-17.6px); animation: ppLed 1.4s ease-in-out infinite; animation-delay: -1.400s"></span><span style="position: absolute; left: 50%; top: 50%; width: 4.8px; height: 4.8px; margin: -2.4px 0 0 -2.4px; border-radius: 50%; background: #FF8A3D; box-shadow: 0 0 4px #FF8A3D; transform: rotate(25.7deg) translateY(-17.6px); animation: ppLed 1.4s ease-in-out infinite; animation-delay: -1.302s"></span><span style="position: absolute; left: 50%; top: 50%; width: 4.8px; height: 4.8px; margin: -2.4px 0 0 -2.4px; border-radius: 50%; background: #FFD23D; box-shadow: 0 0 4px #FFD23D; transform: rotate(51.4deg) translateY(-17.6px); animation: ppLed 1.4s ease-in-out infinite; animation-delay: -1.204s"></span><span style="position: absolute; left: 50%; top: 50%; width: 4.8px; height: 4.8px; margin: -2.4px 0 0 -2.4px; border-radius: 50%; background: #3DFF8A; box-shadow: 0 0 4px #3DFF8A; transform: rotate(77.1deg) translateY(-17.6px); animation: ppLed 1.4s ease-in-out infinite; animation-delay: -1.106s"></span><span style="position: absolute; left: 50%; top: 50%; width: 4.8px; height: 4.8px; margin: -2.4px 0 0 -2.4px; border-radius: 50%; background: #40E0FF; box-shadow: 0 0 4px #40E0FF; transform: rotate(102.9deg) translateY(-17.6px); animation: ppLed 1.4s ease-in-out infinite; animation-delay: -1.008s"></span><span style="position: absolute; left: 50%; top: 50%; width: 4.8px; height: 4.8px; margin: -2.4px 0 0 -2.4px; border-radius: 50%; background: #7A5CFF; box-shadow: 0 0 4px #7A5CFF; transform: rotate(128.6deg) translateY(-17.6px); animation: ppLed 1.4s ease-in-out infinite; animation-delay: -0.910s"></span><span style="position: absolute; left: 50%; top: 50%; width: 4.8px; height: 4.8px; margin: -2.4px 0 0 -2.4px; border-radius: 50%; background: #FF3DC8; box-shadow: 0 0 4px #FF3DC8; transform: rotate(154.3deg) translateY(-17.6px); animation: ppLed 1.4s ease-in-out infinite; animation-delay: -0.812s"></span><span style="position: absolute; left: 50%; top: 50%; width: 4.8px; height: 4.8px; margin: -2.4px 0 0 -2.4px; border-radius: 50%; background: #FF3D3D; box-shadow: 0 0 4px #FF3D3D; transform: rotate(180.0deg) translateY(-17.6px); animation: ppLed 1.4s ease-in-out infinite; animation-delay: -0.714s"></span><span style="position: absolute; left: 50%; top: 50%; width: 4.8px; height: 4.8px; margin: -2.4px 0 0 -2.4px; border-radius: 50%; background: #FF8A3D; box-shadow: 0 0 4px #FF8A3D; transform: rotate(205.7deg) translateY(-17.6px); animation: ppLed 1.4s ease-in-out infinite; animation-delay: -0.616s"></span><span style="position: absolute; left: 50%; top: 50%; width: 4.8px; height: 4.8px; margin: -2.4px 0 0 -2.4px; border-radius: 50%; background: #FFD23D; box-shadow: 0 0 4px #FFD23D; transform: rotate(231.4deg) translateY(-17.6px); animation: ppLed 1.4s ease-in-out infinite; animation-delay: -0.518s"></span><span style="position: absolute; left: 50%; top: 50%; width: 4.8px; height: 4.8px; margin: -2.4px 0 0 -2.4px; border-radius: 50%; background: #3DFF8A; box-shadow: 0 0 4px #3DFF8A; transform: rotate(257.1deg) translateY(-17.6px); animation: ppLed 1.4s ease-in-out infinite; animation-delay: -0.420s"></span><span style="position: absolute; left: 50%; top: 50%; width: 4.8px; height: 4.8px; margin: -2.4px 0 0 -2.4px; border-radius: 50%; background: #40E0FF; box-shadow: 0 0 4px #40E0FF; transform: rotate(282.9deg) translateY(-17.6px); animation: ppLed 1.4s ease-in-out infinite; animation-delay: -0.322s"></span><span style="position: absolute; left: 50%; top: 50%; width: 4.8px; height: 4.8px; margin: -2.4px 0 0 -2.4px; border-radius: 50%; background: #7A5CFF; box-shadow: 0 0 4px #7A5CFF; transform: rotate(308.6deg) translateY(-17.6px); animation: ppLed 1.4s ease-in-out infinite; animation-delay: -0.224s"></span><span style="position: absolute; left: 50%; top: 50%; width: 4.8px; height: 4.8px; margin: -2.4px 0 0 -2.4px; border-radius: 50%; background: #FF3DC8; box-shadow: 0 0 4px #FF3DC8; transform: rotate(334.3deg) translateY(-17.6px); animation: ppLed 1.4s ease-in-out infinite; animation-delay: -0.126s"></span><span style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-family: 'Exo 2', sans-serif; font-weight: 800; font-size: 15px; letter-spacing: -0.5px"><span style="color: #40E0FF">P</span><span style="color: #FF8A3D">P</span></span></span>
+<span style="display: flex; flex-direction: column"><span style="font-family: 'Exo 2', sans-serif; font-weight: 800; font-size: 21px; line-height: 1.1; display: flex; gap: 6px"><span style="background: linear-gradient(100deg, #40E0FF 40%, #FFFFFF 50%, #40E0FF 60%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 6px rgba(64,224,255,0.6)); animation: ppShine 1.6s linear infinite; animation-delay: 0s">Pixel</span><span style="background: linear-gradient(100deg, #FF8A3D 40%, #FFFFFF 50%, #FF8A3D 60%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 6px rgba(255,138,61,0.6)); animation: ppShine 1.6s linear infinite; animation-delay: -0.56s">Props</span></span><span style="font-size: 13px; color: #40E0FF">LED pixel props</span></span>
+</a>
+<nav aria-label="Main menu" style="display: flex; align-items: center; gap: 2px; flex-wrap: wrap">
+<a href="/" style="min-height: 40px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 8px; text-decoration: none; font-family: 'Exo 2', sans-serif; font-weight: 600; font-size: 15px; color: #E9EEF5">Home</a>
+<a href="about.html" style="min-height: 40px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 8px; text-decoration: none; font-family: 'Exo 2', sans-serif; font-weight: 600; font-size: 15px; color: #E9EEF5">About</a>
+<div class="pp-dd"><a href="led-pixel-props.html" style="min-height: 40px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 8px; text-decoration: none; font-family: 'Exo 2', sans-serif; font-weight: 600; font-size: 15px; color: #E9EEF5">LED props</a><button type="button" class="pp-dd-btn" aria-expanded="false" aria-controls="pp-props-menu" aria-label="Show the LED props menu">▾</button><ul class="pp-dd-menu" id="pp-props-menu"><li><a href="led-pixel-props.html">All LED props</a></li><li><a href="led-hoop.html">Pixel Hoop</a></li><li><a href="led-pixel-poi.html">Pixel Poi</a></li><li><a href="led-pixel-props.html#contact">Contact Poi</a></li><li><a href="led-dragon-staff.html">Pixel Dragon Staff</a></li><li><a href="led-pixel-fans.html">Pixel Fans</a></li><li><a href="led-pixel-props.html#grenades">Pixel Grenades</a></li><li><a href="led-pixel-props.html#handles">Pixel Handles</a></li><li><a href="led-pixel-props.html#sword">Pixel Sword</a></li><li><a href="led-pixel-props.html#ropedart">Pixel Rope Dart</a></li><li><a href="led-pixel-props.html#levi">Pixel Levi Wand</a></li><li><a href="led-pixel-props.html#laser">Laser Poi</a></li><li><a href="led-pixel-props.html#laserhoop">Laser Hoop</a></li></ul></div>
+<a href="led-pixel-prop-videos.html" style="min-height: 40px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 8px; text-decoration: none; font-family: 'Exo 2', sans-serif; font-weight: 600; font-size: 15px; color: #E9EEF5">Videos</a>
+<a href="led-prop-gallery.html" style="min-height: 40px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 8px; text-decoration: none; font-family: 'Exo 2', sans-serif; font-weight: 600; font-size: 15px; color: #E9EEF5">Gallery</a>
+<a href="led-prop-app.html" style="min-height: 40px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 8px; text-decoration: none; font-family: 'Exo 2', sans-serif; font-weight: 600; font-size: 15px; color: #E9EEF5">App</a>
+<a href="esp32-led-prop-firmware.html" style="min-height: 40px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 8px; text-decoration: none; font-family: 'Exo 2', sans-serif; font-weight: 600; font-size: 15px; color: #E9EEF5">Firmware</a>
+<a href="diy-led-pixel-prop-hardware.html" style="min-height: 40px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 8px; text-decoration: none; font-family: 'Exo 2', sans-serif; font-weight: 600; font-size: 15px; color: #E9EEF5">Hardware</a>
+<a href="now-and-next.html" style="min-height: 40px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 8px; text-decoration: none; font-family: 'Exo 2', sans-serif; font-weight: 600; font-size: 15px; color: #E9EEF5">Now &amp; next</a>
+<a href="progress.html" style="min-height: 40px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 8px; text-decoration: none; font-family: 'Exo 2', sans-serif; font-weight: 600; font-size: 15px; color: #E9EEF5">Progress</a>
+<a href="https://www.facebook.com/groups/701839046932081" style="margin-left: 8px; min-height: 40px; display: inline-flex; align-items: center; padding: 0 16px; border-radius: 8px; background: #FF8A3D; color: #0B0D10; text-decoration: none; font-family: 'Exo 2', sans-serif; font-weight: 700; font-size: 15px">Join the group</a>
+</nav>
+</div>
+</header>
+<main class="bg">
+<div style="padding: 48px 0 28px; display: flex; flex-direction: column; gap: 16px">
+<nav aria-label="Breadcrumb" style="font-size: 14px; color: #8A96A8"><a href="/">Home</a> / <a href="esp32-led-prop-firmware.html">Firmware</a> / <span aria-current="page">Web flasher</span></nav>
+<span class="part-k">Web flasher</span>
+<h1 style="margin: 0; font-family: 'Exo 2', sans-serif; font-weight: 800; font-size: clamp(30px, 5vw, 46px); line-height: 1.1">Install Pixel Props firmware from your browser</h1>
+<p>Plug your prop's ESP32 board into a computer with a USB data cable, press Connect, then Install. It takes a minute or two and needs nothing installed on the computer. After this first time, updates come over Wi-Fi from the app.</p>
+</div>
+
+<section class="ppf-card" aria-labelledby="ppf-h">
+<h2 id="ppf-h">Pixel Props web flasher</h2>
+<p id="ppf-unsupported" class="warn" hidden><b>Use Chrome or Edge on a computer.</b> This browser can't talk to USB boards. Safari, Firefox and phones don't support it.</p>
+<p id="ppf-status" class="ppf-status" role="status" aria-live="polite">Loading...</p>
+<div class="row">
+<button type="button" class="btn" id="ppf-connect" disabled>Connect</button>
+<button type="button" class="btn" id="ppf-install" disabled>Install</button>
+<button type="button" class="btn2" id="ppf-disconnect" disabled>Disconnect</button>
+</div>
+<dl id="ppf-info" class="ppf-info" hidden>
+<dt>Board</dt><dd id="ppf-chip"></dd>
+<dt>Firmware to install</dt><dd id="ppf-fw"></dd>
+<dt>On the board now</dt><dd id="ppf-board"></dd>
+</dl>
+<div class="bar" id="ppf-bar-wrap" role="progressbar" aria-label="Install progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="ppf-bar"></span></div>
+<p id="ppf-progress-text" class="ppf-small" aria-live="polite"></p>
+<label class="ppf-check"><input type="checkbox" id="ppf-erase"> Erase everything first. Only if the prop won't start after a normal install: this also clears the Wi-Fi details, settings and saved patterns.</label>
+<details><summary>Show details</summary><pre id="ppf-log" class="ppf-log"></pre></details>
+</section>
+
+<section class="part"><h2>If it doesn't connect</h2>
+<ul>
+<li>Use Chrome or Edge on a Windows, Mac, Linux or ChromeOS computer.</li>
+<li>Try another USB cable. Some cables only charge and don't carry data.</li>
+<li>Close anything else using the board, such as the Arduino IDE, a serial monitor or another tab with this page.</li>
+<li>If the port doesn't appear in the list, the computer may need the driver for the board's USB chip (often CP210x or CH340, printed on the chip next to the USB socket).</li>
+<li>If it says it can't talk to the board, hold the board's BOOT button, press Connect, and let go once it starts.</li>
+</ul>
+</section>
+
+<section class="part"><h2>What it installs</h2>
+<p>The same files as installing by USB with ESP-IDF: the bootloader, the partition table for your board's flash size (4, 8 or 16MB), the small Wi-Fi updater and the main Pixel Props firmware. Your Wi-Fi details and settings are kept. If the board had older or other firmware, the saved patterns area is cleared once, exactly as a Wi-Fi update does when it changes an older prop over.</p>
+<div class="row"><a class="btn2" href="install-firmware-and-app.html">Full install guide</a><a class="btn2" href="esp32-led-prop-firmware.html">About the firmware</a><a class="btn2" href="https://www.facebook.com/groups/701839046932081">Ask in the Facebook group</a></div>
+</section>
+
+<section class="part" id="next"><h2>Now install the app</h2>
+<p>Once the flasher says it has finished, the prop is ready. Install the Pixel Props app on your phone, or open it if you already have it. Switch the prop on, keep it near the phone, and you should see it in the app's list of props.</p>
+<div class="row"><a class="btn" href="install-firmware-and-app.html#part-3">Get the app</a><a class="btn2" href="led-prop-app.html">About the app</a></div>
+</section>
+</main>
+<footer style="border-top: 2px solid #FF8A3D; background: #151A21; font-family: Inter, system-ui, sans-serif; color: #8A96A8; font-size: 14px">
+<div style="max-width: 1200px; margin: 0 auto; padding: 28px 24px; display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap">
+<div style="display: flex; flex-direction: column; gap: 6px; max-width: 520px">
+<span style="font-family: 'Exo 2', sans-serif; font-weight: 700; font-size: 18px; color: #E9EEF5">Pixel Props</span>
+<span>Free to build your own props and perform with them, including paid shows. Want to build props to sell? Please ask first.</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<a href="https://www.facebook.com/groups/701839046932081" style="color: #FF8A3D">Facebook group</a>
+<a href="https://github.com/PhilColbert/Pixel_Props" style="color: #FF8A3D">GitHub</a>
+<a href="mailto:contact@pixelprops.co.uk" style="color: #FF8A3D">contact@pixelprops.co.uk</a>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<span style="font-family: 'Exo 2', sans-serif; font-weight: 700; font-size: 16px; color: #E9EEF5">LED pixel props</span>
+<a href="led-dragon-staff.html" style="color: #FF8A3D">Pixel dragon staff</a>
+<a href="led-pixel-poi.html" style="color: #FF8A3D">LED pixel poi</a>
+<a href="led-hoop.html" style="color: #FF8A3D">Smart LED hoop</a>
+<a href="led-pixel-fans.html" style="color: #FF8A3D">LED pixel fans</a>
+<a href="led-prop-gallery.html" style="color: #FF8A3D">Gallery</a>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<span style="font-family: 'Exo 2', sans-serif; font-weight: 700; font-size: 16px; color: #E9EEF5">Get started</span>
+<a href="install-firmware-and-app.html" style="color: #FF8A3D">Install the firmware and app</a>
+<a href="build-led-dragon-staff.html" style="color: #FF8A3D">Dragon staff build guide</a>
+</div>
+</div>
+</footer>
+</div>
+<script type="module" src="flasher/pp-flasher.js"></script>
+<script>(function(){try{if(navigator.doNotTrack==="1"||location.protocol==="file:")return;var d=JSON.stringify({p:location.pathname,r:document.referrer,w:window.innerWidth});if(navigator.sendBeacon){navigator.sendBeacon("/hit.php",new Blob([d],{type:"application/json"}))}else{fetch("/hit.php",{method:"POST",body:d,keepalive:true,headers:{"Content-Type":"application/json"}})}}catch(e){}})();</script>
+<script>document.querySelectorAll('.pp-dd-btn').forEach(function(b){var d=b.parentNode;b.addEventListener('click',function(e){e.stopPropagation();var o=d.classList.toggle('open');b.setAttribute('aria-expanded',o);});document.addEventListener('click',function(e){if(!d.contains(e.target)){d.classList.remove('open');b.setAttribute('aria-expanded','false');}});d.addEventListener('focusin',function(e){if(e.target!==b){d.classList.add('open');b.setAttribute('aria-expanded','true');}});d.addEventListener('focusout',function(e){if(!d.contains(e.relatedTarget)){d.classList.remove('open');b.setAttribute('aria-expanded','false');}});d.addEventListener('keydown',function(e){if(e.key==='Escape'){d.classList.remove('open');b.setAttribute('aria-expanded','false');b.focus();}});});</script>
+</body>
+</html>

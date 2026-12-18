@@ -1,0 +1,187 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 880" role="img" aria-labelledby="t d" font-family="Inter, system-ui, sans-serif">
+<title id="t">LED dragon staff wiring diagram</title>
+<desc id="d">How the parts of a DIY LED pixel dragon staff connect. Battery, switch and charger power the ESP32 board and the LED power rail. Spoke 1 uses data GPIO 4 and clock GPIO 12, spoke 2 data GPIO 25 and clock GPIO 27, spoke 3 data GPIO 21 and clock GPIO 23, and an optional fourth spoke data GPIO 19 and clock GPIO 22. The MPU9250 motion sensor uses SDA GPIO 5 and SCL GPIO 18, and the battery level is read on GPIO 34 through a resistor divider.</desc>
+<rect width="1200" height="880" rx="20" fill="#0B0D10"/>
+<text x="40" y="52" fill="#E9EEF5" font-size="28" font-weight="800" text-anchor="start">LED dragon staff: how it all connects</text>
+<text x="40" y="80" fill="#8A96A8" font-size="15" font-weight="500" text-anchor="start">GPIO numbers are the ones the Pixel Props firmware uses. Each spoke is a 4-wire APA102 or HD107 strip: +, GND, data and clock.</text>
+<rect x="450" y="200" width="250" height="430" rx="14" fill="#14324A" stroke="#40E0FF" stroke-width="2"/>
+<rect x="515" y="224" width="120" height="70" rx="6" fill="#0B0D10" stroke="#8A96A8" stroke-width="2"/>
+<text x="575" y="256" fill="#E9EEF5" font-size="18" font-weight="800" text-anchor="middle">ESP32</text>
+<text x="575" y="278" fill="#8A96A8" font-size="12" font-weight="500" text-anchor="middle">module</text>
+<text x="575" y="596" fill="#E9EEF5" font-size="16" font-weight="700" text-anchor="middle">ESP32 board</text>
+<text x="575" y="616" fill="#8A96A8" font-size="12" font-weight="500" text-anchor="middle">4, 8 or 16 MB flash</text>
+<rect x="550" y="626" width="50" height="22" rx="4" fill="#273140" stroke="#8A96A8" stroke-width="2"/>
+<text x="575" y="666" fill="#8A96A8" font-size="12" font-weight="500" text-anchor="middle">USB: first firmware flash</text>
+<circle cx="700" cy="250" r="6" fill="#3DDC84" stroke="#0B0D10" stroke-width="2"/>
+<text x="686" y="255" fill="#E9EEF5" font-size="13" font-weight="600" text-anchor="end">GPIO 4</text>
+<circle cx="700" cy="272" r="6" fill="#FFC23D" stroke="#0B0D10" stroke-width="2"/>
+<text x="686" y="277" fill="#E9EEF5" font-size="13" font-weight="600" text-anchor="end">GPIO 12</text>
+<circle cx="700" cy="360" r="6" fill="#3DDC84" stroke="#0B0D10" stroke-width="2"/>
+<text x="686" y="365" fill="#E9EEF5" font-size="13" font-weight="600" text-anchor="end">GPIO 25</text>
+<circle cx="700" cy="382" r="6" fill="#FFC23D" stroke="#0B0D10" stroke-width="2"/>
+<text x="686" y="387" fill="#E9EEF5" font-size="13" font-weight="600" text-anchor="end">GPIO 27</text>
+<circle cx="700" cy="470" r="6" fill="#3DDC84" stroke="#0B0D10" stroke-width="2"/>
+<text x="686" y="475" fill="#E9EEF5" font-size="13" font-weight="600" text-anchor="end">GPIO 21</text>
+<circle cx="700" cy="492" r="6" fill="#FFC23D" stroke="#0B0D10" stroke-width="2"/>
+<text x="686" y="497" fill="#E9EEF5" font-size="13" font-weight="600" text-anchor="end">GPIO 23</text>
+<circle cx="700" cy="560" r="6" fill="#3DDC84" stroke="#0B0D10" stroke-width="2"/>
+<text x="686" y="565" fill="#E9EEF5" font-size="13" font-weight="600" text-anchor="end">GPIO 19</text>
+<circle cx="700" cy="582" r="6" fill="#FFC23D" stroke="#0B0D10" stroke-width="2"/>
+<text x="686" y="587" fill="#E9EEF5" font-size="13" font-weight="600" text-anchor="end">GPIO 22</text>
+<circle cx="450" cy="250" r="6" fill="#FF4D4D" stroke="#0B0D10" stroke-width="2"/>
+<text x="464" y="255" fill="#E9EEF5" font-size="13" font-weight="600" text-anchor="start">5V / VIN</text>
+<circle cx="450" cy="280" r="6" fill="#8A96A8" stroke="#0B0D10" stroke-width="2"/>
+<text x="464" y="285" fill="#E9EEF5" font-size="13" font-weight="600" text-anchor="start">GND</text>
+<circle cx="450" cy="420" r="6" fill="#40E0FF" stroke="#0B0D10" stroke-width="2"/>
+<text x="464" y="425" fill="#E9EEF5" font-size="13" font-weight="600" text-anchor="start">GPIO 34</text>
+<circle cx="450" cy="500" r="6" fill="#FF4D4D" stroke="#0B0D10" stroke-width="2"/>
+<text x="464" y="505" fill="#E9EEF5" font-size="13" font-weight="600" text-anchor="start">3.3V</text>
+<circle cx="450" cy="525" r="6" fill="#8A96A8" stroke="#0B0D10" stroke-width="2"/>
+<text x="464" y="530" fill="#E9EEF5" font-size="13" font-weight="600" text-anchor="start">GND</text>
+<circle cx="450" cy="550" r="6" fill="#B98CFF" stroke="#0B0D10" stroke-width="2"/>
+<text x="464" y="555" fill="#E9EEF5" font-size="13" font-weight="600" text-anchor="start">GPIO 5  SDA</text>
+<circle cx="450" cy="575" r="6" fill="#B98CFF" stroke="#0B0D10" stroke-width="2"/>
+<text x="464" y="580" fill="#E9EEF5" font-size="13" font-weight="600" text-anchor="start">GPIO 18  SCL</text>
+<path d="M790,130 L790,600" fill="none" stroke="#FF4D4D" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M780,118 L780,600" fill="none" stroke="#8A96A8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="786" y="108" fill="#8A96A8" font-size="12" font-weight="500" text-anchor="middle">LED power rail</text>
+<path d="M700,250 L750,250 L750,182 L840,182" fill="none" stroke="#3DDC84" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M700,272 L735,272 L735,194 L840,194" fill="none" stroke="#FFC23D" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M790,168 L840,168" fill="none" stroke="#FF4D4D" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M780,206 L840,206" fill="none" stroke="#8A96A8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="840" y="156" width="320" height="58" rx="8" fill="#1C232D" stroke="#273140" stroke-width="2"/>
+<rect x="863" y="178" width="14" height="14" rx="3" fill="#FF4D4D"/>
+<rect x="885" y="178" width="14" height="14" rx="3" fill="#FF8A3D"/>
+<rect x="907" y="178" width="14" height="14" rx="3" fill="#FFC23D"/>
+<rect x="929" y="178" width="14" height="14" rx="3" fill="#3DDC84"/>
+<rect x="951" y="178" width="14" height="14" rx="3" fill="#40E0FF"/>
+<rect x="973" y="178" width="14" height="14" rx="3" fill="#6E7BFF"/>
+<rect x="995" y="178" width="14" height="14" rx="3" fill="#B98CFF"/>
+<rect x="1017" y="178" width="14" height="14" rx="3" fill="#FF4D4D"/>
+<rect x="1039" y="178" width="14" height="14" rx="3" fill="#FF8A3D"/>
+<rect x="1061" y="178" width="14" height="14" rx="3" fill="#FFC23D"/>
+<rect x="1083" y="178" width="14" height="14" rx="3" fill="#3DDC84"/>
+<rect x="1105" y="178" width="14" height="14" rx="3" fill="#40E0FF"/>
+<rect x="1127" y="178" width="14" height="14" rx="3" fill="#6E7BFF"/>
+<text x="840" y="146" fill="#E9EEF5" font-size="15" font-weight="700" text-anchor="start">Spoke 1</text>
+<text x="1160" y="234" fill="#8A96A8" font-size="12" font-weight="500" text-anchor="end">data GPIO 4 · clock GPIO 12</text>
+<path d="M700,360 L750,360 L750,302 L840,302" fill="none" stroke="#3DDC84" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M700,382 L735,382 L735,314 L840,314" fill="none" stroke="#FFC23D" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M790,288 L840,288" fill="none" stroke="#FF4D4D" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M780,326 L840,326" fill="none" stroke="#8A96A8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="840" y="276" width="320" height="58" rx="8" fill="#1C232D" stroke="#273140" stroke-width="2"/>
+<rect x="863" y="298" width="14" height="14" rx="3" fill="#FF4D4D"/>
+<rect x="885" y="298" width="14" height="14" rx="3" fill="#FF8A3D"/>
+<rect x="907" y="298" width="14" height="14" rx="3" fill="#FFC23D"/>
+<rect x="929" y="298" width="14" height="14" rx="3" fill="#3DDC84"/>
+<rect x="951" y="298" width="14" height="14" rx="3" fill="#40E0FF"/>
+<rect x="973" y="298" width="14" height="14" rx="3" fill="#6E7BFF"/>
+<rect x="995" y="298" width="14" height="14" rx="3" fill="#B98CFF"/>
+<rect x="1017" y="298" width="14" height="14" rx="3" fill="#FF4D4D"/>
+<rect x="1039" y="298" width="14" height="14" rx="3" fill="#FF8A3D"/>
+<rect x="1061" y="298" width="14" height="14" rx="3" fill="#FFC23D"/>
+<rect x="1083" y="298" width="14" height="14" rx="3" fill="#3DDC84"/>
+<rect x="1105" y="298" width="14" height="14" rx="3" fill="#40E0FF"/>
+<rect x="1127" y="298" width="14" height="14" rx="3" fill="#6E7BFF"/>
+<text x="840" y="266" fill="#E9EEF5" font-size="15" font-weight="700" text-anchor="start">Spoke 2</text>
+<text x="1160" y="354" fill="#8A96A8" font-size="12" font-weight="500" text-anchor="end">data GPIO 25 · clock GPIO 27</text>
+<path d="M700,470 L750,470 L750,422 L840,422" fill="none" stroke="#3DDC84" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M700,492 L735,492 L735,434 L840,434" fill="none" stroke="#FFC23D" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M790,408 L840,408" fill="none" stroke="#FF4D4D" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M780,446 L840,446" fill="none" stroke="#8A96A8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="840" y="396" width="320" height="58" rx="8" fill="#1C232D" stroke="#273140" stroke-width="2"/>
+<rect x="863" y="418" width="14" height="14" rx="3" fill="#FF4D4D"/>
+<rect x="885" y="418" width="14" height="14" rx="3" fill="#FF8A3D"/>
+<rect x="907" y="418" width="14" height="14" rx="3" fill="#FFC23D"/>
+<rect x="929" y="418" width="14" height="14" rx="3" fill="#3DDC84"/>
+<rect x="951" y="418" width="14" height="14" rx="3" fill="#40E0FF"/>
+<rect x="973" y="418" width="14" height="14" rx="3" fill="#6E7BFF"/>
+<rect x="995" y="418" width="14" height="14" rx="3" fill="#B98CFF"/>
+<rect x="1017" y="418" width="14" height="14" rx="3" fill="#FF4D4D"/>
+<rect x="1039" y="418" width="14" height="14" rx="3" fill="#FF8A3D"/>
+<rect x="1061" y="418" width="14" height="14" rx="3" fill="#FFC23D"/>
+<rect x="1083" y="418" width="14" height="14" rx="3" fill="#3DDC84"/>
+<rect x="1105" y="418" width="14" height="14" rx="3" fill="#40E0FF"/>
+<rect x="1127" y="418" width="14" height="14" rx="3" fill="#6E7BFF"/>
+<text x="840" y="386" fill="#E9EEF5" font-size="15" font-weight="700" text-anchor="start">Spoke 3</text>
+<text x="1160" y="474" fill="#8A96A8" font-size="12" font-weight="500" text-anchor="end">data GPIO 21 · clock GPIO 23</text>
+<path d="M700,560 L750,560 L750,542 L840,542" fill="none" stroke="#3DDC84" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="8 7"/>
+<path d="M700,582 L735,582 L735,554 L840,554" fill="none" stroke="#FFC23D" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="8 7"/>
+<path d="M790,528 L840,528" fill="none" stroke="#FF4D4D" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="8 7"/>
+<path d="M780,566 L840,566" fill="none" stroke="#8A96A8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="8 7"/>
+<rect x="840" y="516" width="320" height="58" rx="8" fill="#1C232D" stroke="#3A4556" stroke-width="2" stroke-dasharray="8 7"/>
+<rect x="863" y="538" width="14" height="14" rx="3" fill="#3A4556"/>
+<rect x="885" y="538" width="14" height="14" rx="3" fill="#3A4556"/>
+<rect x="907" y="538" width="14" height="14" rx="3" fill="#3A4556"/>
+<rect x="929" y="538" width="14" height="14" rx="3" fill="#3A4556"/>
+<rect x="951" y="538" width="14" height="14" rx="3" fill="#3A4556"/>
+<rect x="973" y="538" width="14" height="14" rx="3" fill="#3A4556"/>
+<rect x="995" y="538" width="14" height="14" rx="3" fill="#3A4556"/>
+<rect x="1017" y="538" width="14" height="14" rx="3" fill="#3A4556"/>
+<rect x="1039" y="538" width="14" height="14" rx="3" fill="#3A4556"/>
+<rect x="1061" y="538" width="14" height="14" rx="3" fill="#3A4556"/>
+<rect x="1083" y="538" width="14" height="14" rx="3" fill="#3A4556"/>
+<rect x="1105" y="538" width="14" height="14" rx="3" fill="#3A4556"/>
+<rect x="1127" y="538" width="14" height="14" rx="3" fill="#3A4556"/>
+<text x="840" y="506" fill="#8A96A8" font-size="15" font-weight="700" text-anchor="start">Spoke 4 (four-spoke staff only)</text>
+<text x="1160" y="594" fill="#8A96A8" font-size="12" font-weight="500" text-anchor="end">data GPIO 19 · clock GPIO 22</text>
+<text x="840" y="640" fill="#8A96A8" font-size="13" font-weight="500" text-anchor="start">Hub end of each spoke: + · GND · data · clock.</text>
+<text x="840" y="660" fill="#FF8A3D" font-size="13" font-weight="600" text-anchor="start">[P to confirm: how the second end of the staff is wired]</text>
+<rect x="60" y="140" width="210" height="96" rx="12" fill="#151A21" stroke="#273140" stroke-width="2"/>
+<rect x="80" y="154" width="140" height="50" rx="8" fill="#273140" stroke="#8A96A8" stroke-width="2"/><rect x="220" y="169" width="10" height="20" rx="2" fill="#8A96A8"/>
+<text x="150" y="185" fill="#E9EEF5" font-size="14" font-weight="700" text-anchor="middle">Lithium battery</text>
+<text x="165" y="226" fill="#FF8A3D" font-size="11" font-weight="600" text-anchor="middle">[P to confirm: cell type and size]</text>
+<rect x="310" y="140" width="100" height="90" rx="12" fill="#151A21" stroke="#273140" stroke-width="2"/>
+<rect x="337" y="166" width="46" height="24" rx="12" fill="#273140" stroke="#8A96A8" stroke-width="2"/><circle cx="371" cy="178" r="9" fill="#3DDC84"/>
+<text x="360" y="214" fill="#E9EEF5" font-size="14" font-weight="700" text-anchor="middle">Switch</text>
+<rect x="60" y="310" width="210" height="100" rx="12" fill="#151A21" stroke="#273140" stroke-width="2"/>
+<rect x="80" y="330" width="70" height="40" rx="6" fill="#4A2266" stroke="#B98CFF" stroke-width="2"/><rect x="150" y="341" width="20" height="18" rx="3" fill="#8A96A8"/>
+<text x="186" y="355" fill="#8A96A8" font-size="12" font-weight="500" text-anchor="start">USB</text>
+<text x="165" y="394" fill="#E9EEF5" font-size="14" font-weight="700" text-anchor="middle">Charger</text>
+<path d="M230,179 L250,185 L250,120 L360,120 L360,166" fill="none" stroke="#FF4D4D" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M383,178 L420,178 L420,250 L450,250" fill="none" stroke="#FF4D4D" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M420,178 L420,130 L790,130" fill="none" stroke="#FF4D4D" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M80,194 L40,194 L40,280 L450,280" fill="none" stroke="#8A96A8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M40,194 L40,118 L780,118" fill="none" stroke="#8A96A8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M115,236 L115,310" fill="none" stroke="#FF4D4D" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 6"/>
+<path d="M95,236 L95,310" fill="none" stroke="#8A96A8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 6"/>
+<text x="124" y="292" fill="#8A96A8" font-size="11" font-weight="500" text-anchor="start">charge</text>
+<rect x="100" y="430" width="250" height="170" rx="12" fill="#151A21" stroke="#273140" stroke-width="2"/>
+<text x="225" y="456" fill="#E9EEF5" font-size="14" font-weight="700" text-anchor="middle">Battery level divider</text>
+<rect x="150" y="474" width="60" height="22" rx="4" fill="#C8A870" stroke="#8A96A8"/><rect x="150" y="534" width="60" height="22" rx="4" fill="#C8A870" stroke="#8A96A8"/>
+<text x="222" y="490" fill="#E9EEF5" font-size="13" font-weight="600" text-anchor="start">33 kΩ</text>
+<text x="222" y="550" fill="#E9EEF5" font-size="13" font-weight="600" text-anchor="start">150 kΩ</text>
+<path d="M180,464 L180,474" fill="none" stroke="#FF4D4D" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M180,496 L180,534" fill="none" stroke="#40E0FF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M180,556 L180,572" fill="none" stroke="#8A96A8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="190" y="470" fill="#8A96A8" font-size="11" font-weight="500" text-anchor="start">battery +</text>
+<text x="190" y="584" fill="#8A96A8" font-size="11" font-weight="500" text-anchor="start">GND</text>
+<path d="M180,515 L320,515 L320,420 L450,420" fill="none" stroke="#40E0FF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="110" y="622" fill="#8A96A8" font-size="12" font-weight="500" text-anchor="start">Values worked out from the firmware sum (183 ÷ 150).</text>
+<text x="110" y="640" fill="#FF8A3D" font-size="12" font-weight="600" text-anchor="start">[P to confirm: the resistors on your board]</text>
+<rect x="100" y="680" width="250" height="130" rx="12" fill="#151A21" stroke="#273140" stroke-width="2"/>
+<rect x="122" y="702" width="70" height="70" rx="6" fill="#123A2A" stroke="#3DDC84" stroke-width="2"/><rect x="142" y="722" width="30" height="30" rx="3" fill="#0B0D10"/>
+<text x="206" y="716" fill="#E9EEF5" font-size="14" font-weight="700" text-anchor="start">Motion sensor</text>
+<text x="206" y="736" fill="#8A96A8" font-size="13" font-weight="500" text-anchor="start">MPU9250</text>
+<text x="206" y="756" fill="#8A96A8" font-size="12" font-weight="500" text-anchor="start">I2C address 0x68</text>
+<text x="122" y="796" fill="#8A96A8" font-size="11" font-weight="500" text-anchor="start">VCC · GND · SDA · SCL</text>
+<path d="M350,700 L380,700 L380,500 L450,500" fill="none" stroke="#FF4D4D" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M350,720 L395,720 L395,525 L450,525" fill="none" stroke="#8A96A8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M350,740 L410,740 L410,550 L450,550" fill="none" stroke="#B98CFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M350,760 L425,760 L425,575 L450,575" fill="none" stroke="#B98CFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="520" y="678" width="640" height="150" rx="12" fill="#151A21" stroke="#273140" stroke-width="2"/>
+<text x="540" y="704" fill="#E9EEF5" font-size="15" font-weight="700" text-anchor="start">Wire colours</text>
+<line x1="540" y1="729" x2="580" y2="729" stroke="#FF4D4D" stroke-width="5" stroke-linecap="round"/>
+<text x="592" y="734" fill="#E9EEF5" font-size="13" font-weight="500" text-anchor="start">+ power (battery, 5V, 3.3V)</text>
+<line x1="850" y1="729" x2="890" y2="729" stroke="#8A96A8" stroke-width="5" stroke-linecap="round"/>
+<text x="902" y="734" fill="#E9EEF5" font-size="13" font-weight="500" text-anchor="start">GND (ground)</text>
+<line x1="540" y1="757" x2="580" y2="757" stroke="#3DDC84" stroke-width="5" stroke-linecap="round"/>
+<text x="592" y="762" fill="#E9EEF5" font-size="13" font-weight="500" text-anchor="start">LED data</text>
+<line x1="850" y1="757" x2="890" y2="757" stroke="#FFC23D" stroke-width="5" stroke-linecap="round"/>
+<text x="902" y="762" fill="#E9EEF5" font-size="13" font-weight="500" text-anchor="start">LED clock</text>
+<line x1="540" y1="785" x2="580" y2="785" stroke="#B98CFF" stroke-width="5" stroke-linecap="round"/>
+<text x="592" y="790" fill="#E9EEF5" font-size="13" font-weight="500" text-anchor="start">Motion sensor (I2C)</text>
+<line x1="850" y1="785" x2="890" y2="785" stroke="#40E0FF" stroke-width="5" stroke-linecap="round"/>
+<text x="902" y="790" fill="#E9EEF5" font-size="13" font-weight="500" text-anchor="start">Battery level</text>
+<text x="540" y="818" fill="#8A96A8" font-size="12" font-weight="500" text-anchor="start">Dashed lines: optional, or only on some boards.</text>
+</svg>

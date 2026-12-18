@@ -57,6 +57,7 @@ class FireDragonCard extends StatelessWidget {
     required this.bleCharacteristic,
     required this.isConnected,
     required this.onProp,
+    required this.changed, // 2.7
     required this.upload,
     required this.play,
   });
@@ -66,6 +67,9 @@ class FireDragonCard extends StatelessWidget {
 
   /// Whether the prop has a pattern with this name.
   final bool Function(String name) onProp;
+
+  /// 2.7 Whether the app's animation differs from the one last sent to the prop.
+  final Future<bool> Function(String name) changed; // 2.7
 
   /// Sends one animation from the app's assets. True when it is on the prop.
   final Future<bool> Function(String name) upload;
@@ -86,6 +90,7 @@ class FireDragonCard extends StatelessWidget {
                 bleCharacteristic: bleCharacteristic,
                 isConnected: isConnected,
                 onProp: onProp,
+                changed: changed, // 2.7
                 upload: upload,
                 play: play))),
       ),
@@ -108,6 +113,7 @@ class FireDragonPage extends StatefulWidget {
     required this.bleCharacteristic,
     required this.isConnected,
     required this.onProp,
+    required this.changed, // 2.7
     required this.upload,
     required this.play,
   });
@@ -115,6 +121,7 @@ class FireDragonPage extends StatefulWidget {
   final BluetoothCharacteristic? bleCharacteristic;
   final bool Function() isConnected;
   final bool Function(String name) onProp;
+  final Future<bool> Function(String name) changed; // 2.7
   final Future<bool> Function(String name) upload;
   final void Function(String name) play;
 
@@ -303,28 +310,46 @@ class _FireDragonPageState extends State<FireDragonPage> {
 
   // ------------------------------------------------------- upload and playing
 
-  /// Asks to upload the animations the prop hasn't got. [only]: just that one.
+  /// Asks to upload the animations the prop hasn't got, and any that have
+  /// changed in the app since they were sent. [only]: just that one.
   /// True if nothing is missing any more.
   Future<bool> _offerUpload({String? only}) async {
     final missing = [
       for (final n in fireAnimations.keys)
         if ((only == null || n == only) && !widget.onProp(n)) n
     ];
-    if (missing.isEmpty) return true;
+    final changed = <String>[]; // 2.7 on the prop, but not the app's version
+    for (final n in fireAnimations.keys) { // 2.7
+      if ((only == null || n == only) && // 2.7
+          widget.onProp(n) && // 2.7
+          await widget.changed(n)) changed.add(n); // 2.7
+    } // 2.7
+    if (!mounted) return false; // 2.7
+    final todo = [...changed, ...missing]; // 2.7
+    if (todo.isEmpty) return true; // 2.7 was: missing.isEmpty
     if (_uploading) return false;
     // Room: the prop's {-u number (free space less a margin), sent on connecting
     final int? free = Constants.propUploadLimit;
-    final bool tight = free != null && free < missing.length * _fireFileRoom;
-    if (tight && missing.length == 1) {
+    // 2.7 A changed one replaces the old file, so it only needs room while it is sent
+    final int room = math.max(1, missing.length) * _fireFileRoom; // 2.7
+    final bool tight = free != null && free < room; // 2.7 was: missing.length * _fireFileRoom
+    if (tight && (todo.length == 1 || missing.isEmpty)) { // 2.7 was: missing.length == 1
       _say('Not enough room on the prop for the fire animation (about 125 KB). Remove some patterns first.');
       return false;
     }
-    final List<String> send = tight ? [_anim] : missing;
+    final List<String> send = !tight // 2.7 was: tight ? [_anim] : missing
+        ? todo // 2.7
+        : [todo.contains(_anim) ? _anim : todo.first]; // 2.7
+    final int newer = send.where(changed.contains).length; // 2.7
     final yes = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('Upload the fire animations?'),
-        content: Text(send.length > 1
+        title: Text(newer > 0 // 2.7
+            ? 'Update the fire animations?' // 2.7
+            : 'Upload the fire animations?'),
+        content: Text(newer > 0 // 2.7
+            ? 'The app has new versions for your dragon: ${send.map((n) => fireAnimations[n]).join(', ')}. About ${send.length * 125} KB to send.' // 2.7
+            : send.length > 1
             ? 'Your dragon needs these first: ${send.length} animations, about ${send.length * 125} KB. You only need to do this once.'
             : 'Your dragon needs the ${fireAnimations[send.first]} animation first, about 125 KB.'
                 '${tight ? ' There isn\'t room for them all.' : ''}'),

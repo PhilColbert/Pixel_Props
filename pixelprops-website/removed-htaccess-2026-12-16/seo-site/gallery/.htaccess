@@ -1,0 +1,5 @@
+# Pixel Props gallery (Apache). Only upload.php is opened from the web here.
+Options -Indexes
+<FilesMatch "^(config|lib)\.php$">
+    Require all denied
+</FilesMatch>

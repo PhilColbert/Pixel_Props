@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DIY Pixel levi wand: How to Build It | Pixel Props</title>
+<meta name="description" content="Draft build guide for a DIY pixel levi wand running the open-source Pixel Props ESP32 firmware and app.">
+<link rel="canonical" href="https://www.pixelprops.co.uk/build-pixel-levi-wand.html">
+<meta name="theme-color" content="#0B0D10">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Pixel Props">
+<meta property="og:title" content="DIY Pixel levi wand: How to Build It | Pixel Props">
+<meta property="og:description" content="Draft build guide for a DIY pixel levi wand running the open-source Pixel Props ESP32 firmware and app.">
+<meta property="og:url" content="https://www.pixelprops.co.uk/build-pixel-levi-wand.html">
+<meta property="og:image" content="https://www.pixelprops.co.uk/images/pixel-props-share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="en_GB">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Exo+2:wght@500;600;700;800&amp;family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0B0D10}
+a{color:#FF8A3D}a:hover{color:#FFB07A}
+@keyframes ppIn{from{opacity:0;transform:scale(.85)}to{opacity:1;transform:none}}
+@keyframes ppLed{0%,100%{opacity:.3}50%{opacity:1}}
+@keyframes ppShine{from{background-position:130% 0}to{background-position:-30% 0}}
+@media (prefers-reduced-motion: reduce){*{animation:none!important}}
+html{scroll-behavior:smooth}
+img{max-width:100%;height:auto}
+.pp-dd{position:relative;display:inline-flex;align-items:center}.pp-dd-btn{min-height:40px;min-width:32px;margin-left:-8px;padding:0 8px;border:0;border-radius:8px;background:none;color:inherit;font-size:13px;cursor:pointer}.pp-dd-menu{display:none;position:absolute;top:100%;left:0;z-index:50;min-width:220px;padding:8px;margin:0;list-style:none;background:#151A21;border:1px solid #273140;border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.5)}@media (hover:hover){.pp-dd:hover .pp-dd-menu{display:block}}.pp-dd.open .pp-dd-menu{display:block}.pp-dd-menu a{display:flex;align-items:center;min-height:40px;padding:0 12px;border-radius:8px;color:#E9EEF5;text-decoration:none;font-family:'Exo 2',sans-serif;font-weight:600;font-size:15px}.pp-dd-menu a:hover,.pp-dd-menu a:focus,.pp-dd-menu a[aria-current]{background:#1C232D;color:#40E0FF}@media (max-width:700px){nav[aria-label="Main menu"]{position:relative}.pp-dd{position:static}.pp-dd-menu{left:0;right:0;min-width:0;columns:2;column-gap:4px}.pp-dd-menu li{break-inside:avoid}.pp-dd-menu li:first-child a{border-radius:8px}}.pp-dd-menu li:first-child a{border-bottom:1px solid #273140;border-radius:8px 8px 0 0}
+.bg{max-width:860px;margin:0 auto;padding:0 20px}
+.tbc{color:#FF8A3D;font-weight:600}
+.bg h2{margin:0;font-family:'Exo 2',sans-serif;font-weight:800;font-size:clamp(26px,4vw,34px);line-height:1.15}
+.bg h3{margin:0;font-family:'Exo 2',sans-serif;font-weight:700;font-size:21px;line-height:1.25}
+.bg p,.bg li{color:#B8C2D0;font-size:17px;line-height:1.6}
+.bg p{margin:0}
+.bg ul,.bg ol{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+.part{padding:44px 0;border-top:1px solid #273140;display:flex;flex-direction:column;gap:22px;scroll-margin-top:16px}
+details.fold{padding:0;gap:0;scroll-margin-top:70px}
+details.fold>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:14px;padding:20px 4px;min-height:44px;border-radius:10px}
+details.fold>summary::-webkit-details-marker{display:none}
+details.fold>summary:hover .ft{color:#40E0FF}
+details.fold>summary:focus-visible{outline:2px solid #40E0FF;outline-offset:2px}
+.fh{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.fh .ft{font-family:'Exo 2',sans-serif;font-weight:800;font-size:clamp(21px,3.4vw,28px);line-height:1.2;color:#E9EEF5}
+.fold .pc{font-size:14px;white-space:nowrap}
+.fold .pc.all{color:#0B0D10;background:#3DDC84;border-radius:999px;padding:2px 10px}
+.arrow{flex:none;width:40px;height:40px;border-radius:50%;border:1px solid #273140;background:#151A21;display:flex;align-items:center;justify-content:center;color:#40E0FF;transition:transform .2s}
+.arrow::before{content:'';width:10px;height:10px;border-right:3px solid currentColor;border-bottom:3px solid currentColor;transform:translateY(-3px) rotate(45deg)}
+details[open]>summary .arrow{transform:rotate(180deg)}
+.fbody{display:flex;flex-direction:column;gap:22px;padding:4px 0 40px}
+.topbar{position:sticky;top:0;z-index:20;background:rgba(11,13,16,.94);backdrop-filter:blur(6px);border-bottom:1px solid #273140;margin:0 -20px;padding:8px 20px}
+.topbar .row{justify-content:space-between;gap:12px;flex-wrap:nowrap}
+.topbar b{font-family:'Exo 2',sans-serif;font-size:14px;color:#E9EEF5;white-space:nowrap}
+.topbar .bar{flex:1;height:10px}
+.topbar a{font-size:14px;color:#40E0FF;white-space:nowrap}
+.skill{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.skill-k{font-family:'Exo 2',sans-serif;font-weight:700;font-size:14px;letter-spacing:1px;text-transform:uppercase;color:#8A96A8}
+.skill-bar{display:flex;gap:5px}
+.skill-bar i{width:44px;height:12px;border-radius:4px;background:#0B0D10;border:1.5px solid #40E0FF}
+.skill-bar i.on{background:#40E0FF;box-shadow:0 0 8px rgba(64,224,255,.45)}
+.skill-v{font-family:'Exo 2',sans-serif;font-weight:700;font-size:16px;color:#E9EEF5}
+@media (max-width:500px){.skill{gap:8px}.skill-k{font-size:12px}.skill-bar i{width:26px}}
+.plink{flex:none;width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#8A96A8;text-decoration:none;position:relative}
+.plink:hover,.plink:focus-visible{color:#40E0FF;background:#151A21}
+.plink::before{content:'';width:14px;height:8px;border:2px solid currentColor;border-radius:5px;transform:rotate(-45deg) translate(-3px,0)}
+.plink::after{content:'';position:absolute;width:14px;height:8px;border:2px solid currentColor;border-radius:5px;transform:rotate(-45deg) translate(3px,0)}
+.plink.copied::before,.plink.copied::after{border-color:#3DDC84}
+.copied-tip{position:absolute;right:0;top:-30px;background:#3DDC84;color:#0B0D10;font-size:13px;font-weight:700;padding:3px 8px;border-radius:6px;white-space:nowrap}
+.foldall{display:flex;gap:16px;justify-content:flex-end;margin-top:8px}
+.part-k{font-family:'Exo 2',sans-serif;font-weight:700;color:#40E0FF;font-size:14px;letter-spacing:1.5px;text-transform:uppercase}
+.contents{background:#151A21;border:1px solid #273140;border-radius:14px;padding:18px 20px}
+.contents h2{font-size:20px}
+.contents ol{list-style:none;padding:0;margin:10px 0 0;gap:6px}
+.contents ol ol{padding-left:16px;margin:4px 0 6px;gap:2px}
+.contents a{color:#E9EEF5;text-decoration:none}.contents a:hover{color:#40E0FF}
+.contents ol ol a{color:#8A96A8;font-size:15px}
+.contents .prog{color:#8A96A8;font-size:14px;margin-top:10px}
+.step{background:#151A21;border:1px solid #273140;border-radius:14px;padding:18px;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:18px;scroll-margin-top:60px}
+.step.done{border-color:#3DDC84}
+.step-body{display:flex;flex-direction:column;gap:10px}
+.step h3 a{color:inherit;text-decoration:none}.step h3 a:hover{color:#40E0FF}
+.step-n{color:#FF8A3D}
+.bg pre{background:#0B0D10;border:1px solid #273140;border-radius:8px;padding:12px;overflow-x:auto;color:#E9EEF5;font-size:14px;line-height:1.5;margin:0}
+.bg code{color:#40E0FF}
+.shot{border:2px dashed #3A4556;border-radius:10px;background:#0B0D10;aspect-ratio:4/3;display:flex;flex-direction:column;justify-content:center;gap:6px;padding:12px;color:#8A96A8;font-size:14px;text-align:center}
+.shot b{color:#E9EEF5;font-family:'Exo 2',sans-serif}
+.shot code{color:#40E0FF;font-size:11px;word-break:break-all}
+.step.nophoto{grid-template-columns:minmax(0,1fr)}
+.viewer.big{aspect-ratio:auto;height:min(72vh,720px);min-height:300px}
+@media (max-width:700px){.viewer.big{height:62vh}}
+.vmore{display:inline-flex;align-items:center;gap:6px;margin-top:10px;min-height:44px;padding:8px 16px;border-radius:999px;border:1.5px solid #40E0FF;color:#40E0FF;font-weight:600;text-decoration:none}
+.vmore:hover,.vmore:focus-visible{background:#40E0FF;color:#0B0D10}
+.vfull{position:absolute;top:8px;right:8px;z-index:2;display:inline-flex;align-items:center;gap:4px;min-height:36px;padding:6px 12px;border-radius:999px;border:1.5px solid #40E0FF;background:rgba(11,13,16,.85);color:#40E0FF;font-weight:600;font-size:14px;font-family:inherit;line-height:1;text-decoration:none;cursor:pointer}
+.vfull:hover,.vfull:focus-visible{background:#40E0FF;color:#0B0D10}
+.viewer:fullscreen{border-radius:0;aspect-ratio:auto}
+.viewer.solo:not(.live){height:0;aspect-ratio:auto;border:0;visibility:hidden}.photo .viewer.solo.live{margin-bottom:10px}
+.viewer{position:relative;border:1px solid #273140;border-radius:12px;background:#0B0D10;aspect-ratio:4/3;overflow:hidden;display:flex;align-items:center;justify-content:center}
+.viewer img{width:100%;height:100%;object-fit:cover;opacity:.55}
+.viewer .vnote{position:absolute;left:12px;right:12px;bottom:12px;text-align:center;font-size:14px;color:#E9EEF5;background:rgba(11,13,16,.8);border-radius:8px;padding:8px}
+.viewer.big{aspect-ratio:16/9}
+.viewer.live{cursor:grab}.viewer.live .vnote{bottom:8px;font-size:12px;opacity:.8;pointer-events:none}
+.plist{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0;list-style:none}
+.plist a{display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border:1px solid #273140;border-radius:8px;background:#151A21;color:#E9EEF5;text-decoration:none;font-weight:600}
+.plist a[aria-current=true]{border-color:#40E0FF;color:#40E0FF;background:#0E3A44}
+.ppart{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start;background:#151A21;border:1px solid #273140;border-radius:12px;padding:18px;scroll-margin-top:70px}
+.ppart h3{margin:0 0 6px;font-family:'Exo 2',sans-serif}
+.howprint{background:#0B0D10;border:1px solid #273140;border-radius:10px;padding:12px 14px}
+.howprint ul{margin:6px 0 0;padding-left:18px}
+@media (max-width:700px){.ppart{grid-template-columns:1fr}}
+.photo img{width:100%;height:auto;border-radius:10px;border:1px solid #273140;display:block}
+.tip,.warn{border-radius:10px;padding:10px 14px;font-size:16px;line-height:1.5}
+.tip{background:#0E3A44;border-left:4px solid #40E0FF;color:#D7F6FF}
+.warn{background:#3A1F12;border-left:4px solid #FF8A3D;color:#FFE3D1}
+.tip b,.warn b{font-family:'Exo 2',sans-serif}
+.done-box{display:flex;align-items:center;gap:10px;margin-top:4px;color:#8A96A8;font-size:15px;cursor:pointer;min-height:44px;user-select:none}
+.done-box input{width:22px;height:22px;accent-color:#3DDC84;cursor:pointer}
+.wide{grid-column:1/-1}
+.tbl{overflow-x:auto;border:1px solid #273140;border-radius:10px}
+.tbl table{width:100%;border-collapse:collapse;font-size:15px}
+.tbl th,.tbl td{text-align:left;vertical-align:top;padding:9px 11px;border-bottom:1px solid #273140;color:#B8C2D0}
+.tbl th{font-family:'Exo 2',sans-serif;color:#40E0FF;font-size:13px;text-transform:uppercase;letter-spacing:.5px}
+.pic{width:64px;height:64px;border:2px dashed #3A4556;border-radius:8px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:10px;line-height:1.2;color:#8A96A8}
+.tools{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.tools .shot{aspect-ratio:1/1;font-size:12px}
+.badges{display:flex;gap:8px;flex-wrap:wrap}
+.badges span{font-size:14px;font-weight:600;color:#E9EEF5;border:1px solid #273140;background:#151A21;border-radius:999px;padding:4px 12px}
+.btn{min-height:44px;display:inline-flex;align-items:center;padding:0 20px;border-radius:8px;background:#FF8A3D;color:#0B0D10;font-weight:700;text-decoration:none;font-family:'Exo 2',sans-serif;font-size:16px}
+.btn2{min-height:44px;display:inline-flex;align-items:center;padding:0 20px;border-radius:8px;border:1px solid #273140;background:#151A21;color:#E9EEF5;font-weight:600;text-decoration:none;font-family:'Exo 2',sans-serif;font-size:16px}
+.btn[aria-disabled=true]{opacity:.5;cursor:not-allowed}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.progress-card{background:#151A21;border:1px solid #273140;border-radius:14px;padding:16px 18px;display:flex;flex-direction:column;gap:12px}
+.bar{height:12px;border-radius:999px;background:#0B0D10;border:1.5px solid #40E0FF;box-shadow:0 0 6px rgba(64,224,255,.25);overflow:hidden}
+.bar span{display:block;height:100%;width:0;background:linear-gradient(90deg,#40E0FF,#3DDC84);transition:width .3s}
+.linkbtn{background:none;border:0;padding:6px 0;color:#40E0FF;text-decoration:underline;font:inherit;cursor:pointer;min-height:36px}
+.confirm{display:flex;gap:10px;flex-wrap:wrap;align-items:center;color:#E9EEF5}
+.linkout{width:100%;min-height:40px;background:#0B0D10;color:#E9EEF5;border:1px solid #273140;border-radius:8px;padding:6px 10px;font-size:14px}
+.pc{color:#3DDC84;font-size:13px;font-weight:600}
+[hidden]{display:none!important}
+@media (max-width:700px){.step{grid-template-columns:1fr}}
+</style>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://www.pixelprops.co.uk/"}, {"@type": "ListItem", "position": 2, "name": "LED Pixel Props", "item": "https://www.pixelprops.co.uk/led-pixel-props.html"}, {"@type": "ListItem", "position": 3, "name": "Pixel levi wand", "item": "https://www.pixelprops.co.uk/led-levi-wand.html"}, {"@type": "ListItem", "position": 4, "name": "Build guide", "item": "https://www.pixelprops.co.uk/build-pixel-levi-wand.html"}]}</script>
+</head>
+<body>
+<div style="background: #0B0D10; color: #E9EEF5; font-family: Inter, system-ui, sans-serif; font-size: 16px; line-height: 1.55">
+<header style="background: #151A21; border-bottom: 2px solid #FF8A3D; font-family: Inter, system-ui, sans-serif; color: #E9EEF5">
+<div style="max-width: 1200px; margin: 0 auto; padding: 12px 24px; display: flex; align-items: center; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap">
+<a href="/" style="display: flex; align-items: center; gap: 12px; text-decoration: none; color: #E9EEF5">
+<span aria-hidden="true" style="position: relative; flex: none; width: 44px; height: 44px; border-radius: 50%; background: #0B0D10; animation: ppIn 1.1s cubic-bezier(.34,1.56,.64,1) both"><span style="position: absolute; left: 50%; top: 50%; width: 38.2px; height: 38.2px; margin: -19.1px 0 0 -19.1px; border-radius: 50%; border: 3px solid #3A4556; box-sizing: border-box"></span><span style="position: absolute; left: 50%; top: 50%; width: 4.8px; height: 4.8px; margin: -2.4px 0 0 -2.4px; border-radius: 50%; background: #FF3D3D; box-shadow: 0 0 4px #FF3D3D; transform: rotate(0.0deg) translateY(-17.6px); animation: ppLed 1.4s ease-in-out infinite; animation-delay: -1.400s"></span><span style="position: absolute; left: 50%; top: 50%; width: 4.8px; height: 4.8px; margin: -2.4px 0 0 -2.4px; border-radius: 50%; background: #FF8A3D; box-shadow: 0 0 4px #FF8A3D; transform: rotate(25.7deg) translateY(-17.6px); animation: ppLed 1.4s ease-in-out infinite; animation-delay: -1.302s"></span><span style="position: absolute; left: 50%; top: 50%; width: 4.8px; height: 4.8px; margin: -2.4px 0 0 -2.4px; border-radius: 50%; background: #FFD23D; box-shadow: 0 0 4px #FFD23D; transform: rotate(51.4deg) translateY(-17.6px); animation: ppLed 1.4s ease-in-out infinite; animation-delay: -1.204s"></span><span style="position: absolute; left: 50%; top: 50%; width: 4.8px; height: 4.8px; margin: -2.4px 0 0 -2.4px; border-radius: 50%; background: #3DFF8A; box-shadow: 0 0 4px #3DFF8A; transform: rotate(77.1deg) translateY(-17.6px); animation: ppLed 1.4s ease-in-out infinite; animation-delay: -1.106s"></span><span style="position: absolute; left: 50%; top: 50%; width: 4.8px; height: 4.8px; margin: -2.4px 0 0 -2.4px; border-radius: 50%; background: #40E0FF; box-shadow: 0 0 4px #40E0FF; transform: rotate(102.9deg) translateY(-17.6px); animation: ppLed 1.4s ease-in-out infinite; animation-delay: -1.008s"></span><span style="position: absolute; left: 50%; top: 50%; width: 4.8px; height: 4.8px; margin: -2.4px 0 0 -2.4px; border-radius: 50%; background: #7A5CFF; box-shadow: 0 0 4px #7A5CFF; transform: rotate(128.6deg) translateY(-17.6px); animation: ppLed 1.4s ease-in-out infinite; animation-delay: -0.910s"></span><span style="position: absolute; left: 50%; top: 50%; width: 4.8px; height: 4.8px; margin: -2.4px 0 0 -2.4px; border-radius: 50%; background: #FF3DC8; box-shadow: 0 0 4px #FF3DC8; transform: rotate(154.3deg) translateY(-17.6px); animation: ppLed 1.4s ease-in-out infinite; animation-delay: -0.812s"></span><span style="position: absolute; left: 50%; top: 50%; width: 4.8px; height: 4.8px; margin: -2.4px 0 0 -2.4px; border-radius: 50%; background: #FF3D3D; box-shadow: 0 0 4px #FF3D3D; transform: rotate(180.0deg) translateY(-17.6px); animation: ppLed 1.4s ease-in-out infinite; animation-delay: -0.714s"></span><span style="position: absolute; left: 50%; top: 50%; width: 4.8px; height: 4.8px; margin: -2.4px 0 0 -2.4px; border-radius: 50%; background: #FF8A3D; box-shadow: 0 0 4px #FF8A3D; transform: rotate(205.7deg) translateY(-17.6px); animation: ppLed 1.4s ease-in-out infinite; animation-delay: -0.616s"></span><span style="position: absolute; left: 50%; top: 50%; width: 4.8px; height: 4.8px; margin: -2.4px 0 0 -2.4px; border-radius: 50%; background: #FFD23D; box-shadow: 0 0 4px #FFD23D; transform: rotate(231.4deg) translateY(-17.6px); animation: ppLed 1.4s ease-in-out infinite; animation-delay: -0.518s"></span><span style="position: absolute; left: 50%; top: 50%; width: 4.8px; height: 4.8px; margin: -2.4px 0 0 -2.4px; border-radius: 50%; background: #3DFF8A; box-shadow: 0 0 4px #3DFF8A; transform: rotate(257.1deg) translateY(-17.6px); animation: ppLed 1.4s ease-in-out infinite; animation-delay: -0.420s"></span><span style="position: absolute; left: 50%; top: 50%; width: 4.8px; height: 4.8px; margin: -2.4px 0 0 -2.4px; border-radius: 50%; background: #40E0FF; box-shadow: 0 0 4px #40E0FF; transform: rotate(282.9deg) translateY(-17.6px); animation: ppLed 1.4s ease-in-out infinite; animation-delay: -0.322s"></span><span style="position: absolute; left: 50%; top: 50%; width: 4.8px; height: 4.8px; margin: -2.4px 0 0 -2.4px; border-radius: 50%; background: #7A5CFF; box-shadow: 0 0 4px #7A5CFF; transform: rotate(308.6deg) translateY(-17.6px); animation: ppLed 1.4s ease-in-out infinite; animation-delay: -0.224s"></span><span style="position: absolute; left: 50%; top: 50%; width: 4.8px; height: 4.8px; margin: -2.4px 0 0 -2.4px; border-radius: 50%; background: #FF3DC8; box-shadow: 0 0 4px #FF3DC8; transform: rotate(334.3deg) translateY(-17.6px); animation: ppLed 1.4s ease-in-out infinite; animation-delay: -0.126s"></span><span style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-family: 'Exo 2', sans-serif; font-weight: 800; font-size: 15px; letter-spacing: -0.5px"><span style="color: #40E0FF">P</span><span style="color: #FF8A3D">P</span></span></span>
+<span style="display: flex; flex-direction: column"><span style="font-family: 'Exo 2', sans-serif; font-weight: 800; font-size: 21px; line-height: 1.1; display: flex; gap: 6px"><span style="background: linear-gradient(100deg, #40E0FF 40%, #FFFFFF 50%, #40E0FF 60%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 6px rgba(64,224,255,0.6)); animation: ppShine 1.6s linear infinite; animation-delay: 0s">Pixel</span><span style="background: linear-gradient(100deg, #FF8A3D 40%, #FFFFFF 50%, #FF8A3D 60%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 6px rgba(255,138,61,0.6)); animation: ppShine 1.6s linear infinite; animation-delay: -0.56s">Props</span></span><span style="font-size: 13px; color: #40E0FF">LED Pixel Props</span></span>
+</a>
+<nav aria-label="Main menu" style="display: flex; align-items: center; gap: 2px; flex-wrap: wrap">
+<a href="/" style="min-height: 40px; display: inline-flex; align-items: center; padding: 0 10px; border-radius: 8px; text-decoration: none; font-family: 'Exo 2', sans-serif; font-weight: 600; font-size: 15px; color: #E9EEF5">Home</a>
+<a href="build-your-first-led-prop.html" style="min-height: 40px; display: inline-flex; align-items: center; padding: 0 10px; border-radius: 8px; text-decoration: none; font-family: 'Exo 2', sans-serif; font-weight: 600; font-size: 15px; color: #E9EEF5">Start here</a><a href="about.html" style="min-height: 40px; display: inline-flex; align-items: center; padding: 0 10px; border-radius: 8px; text-decoration: none; font-family: 'Exo 2', sans-serif; font-weight: 600; font-size: 15px; color: #E9EEF5">About</a>
+<div class="pp-dd"><a href="led-pixel-props.html" style="min-height: 40px; display: inline-flex; align-items: center; padding: 0 10px; border-radius: 8px; text-decoration: none; font-family: 'Exo 2', sans-serif; font-weight: 600; font-size: 15px; color: #40E0FF; background: #0E3A44">LED Pixel Props</a><button type="button" class="pp-dd-btn" aria-expanded="false" aria-controls="pp-props-menu" aria-label="Show the LED Pixel Props menu" style="color: #40E0FF">▾</button><ul class="pp-dd-menu" id="pp-props-menu"><li><a href="led-pixel-props.html">All LED Pixel Props</a></li><li><a href="led-hoop.html">Pixel Hoop</a></li><li><a href="led-pixel-poi.html">Pixel Poi</a></li><li><a href="led-contact-poi.html">Contact Poi</a></li><li><a href="led-dragon-staff.html">Pixel Dragon Staff</a></li><li><a href="led-pixel-fans.html">Pixel Fans</a></li><li><a href="led-pixel-grenades.html">Pixel Grenades</a></li><li><a href="led-pixel-handles.html">Pixel Handles</a></li><li><a href="led-pixel-sword.html">Pixel Sword</a></li><li><a href="led-pixel-rope-dart.html">Pixel Rope Dart</a></li><li><a href="led-levi-wand.html">Pixel Levi Wand</a></li><li><a href="laser-poi.html">Laser Poi</a></li><li><a href="laser-hoop.html">Laser Hoop</a></li></ul></div>
+<a href="led-pixel-prop-videos.html" style="min-height: 40px; display: inline-flex; align-items: center; padding: 0 10px; border-radius: 8px; text-decoration: none; font-family: 'Exo 2', sans-serif; font-weight: 600; font-size: 15px; color: #E9EEF5">Videos</a>
+<a href="led-prop-gallery.html" style="min-height: 40px; display: inline-flex; align-items: center; padding: 0 10px; border-radius: 8px; text-decoration: none; font-family: 'Exo 2', sans-serif; font-weight: 600; font-size: 15px; color: #E9EEF5">Gallery</a>
+<a href="led-prop-app.html" style="min-height: 40px; display: inline-flex; align-items: center; padding: 0 10px; border-radius: 8px; text-decoration: none; font-family: 'Exo 2', sans-serif; font-weight: 600; font-size: 15px; color: #E9EEF5">App</a>
+<a href="esp32-led-prop-firmware.html" style="min-height: 40px; display: inline-flex; align-items: center; padding: 0 10px; border-radius: 8px; text-decoration: none; font-family: 'Exo 2', sans-serif; font-weight: 600; font-size: 15px; color: #E9EEF5">Firmware</a>
+<a href="diy-led-pixel-prop-hardware.html" style="min-height: 40px; display: inline-flex; align-items: center; padding: 0 10px; border-radius: 8px; text-decoration: none; font-family: 'Exo 2', sans-serif; font-weight: 600; font-size: 15px; color: #E9EEF5">Hardware</a>
+<a href="now-and-next.html" style="min-height: 40px; display: inline-flex; align-items: center; padding: 0 10px; border-radius: 8px; text-decoration: none; font-family: 'Exo 2', sans-serif; font-weight: 600; font-size: 15px; color: #E9EEF5">Now &amp; next</a>
+<a href="progress.html" style="min-height: 40px; display: inline-flex; align-items: center; padding: 0 10px; border-radius: 8px; text-decoration: none; font-family: 'Exo 2', sans-serif; font-weight: 600; font-size: 15px; color: #E9EEF5">Progress</a>
+<a href="https://www.facebook.com/groups/701839046932081" style="margin-left: 8px; min-height: 40px; display: inline-flex; align-items: center; padding: 0 16px; border-radius: 8px; background: #FF8A3D; color: #0B0D10; text-decoration: none; font-family: 'Exo 2', sans-serif; font-weight: 700; font-size: 15px">Join the group</a>
+</nav>
+</div>
+</header>
+<main class="bg">
+<div class="topbar"><div class="row"><b data-prog-text aria-live="off">0 steps done</b><div class="bar" role="progressbar" aria-label="Steps done" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span data-bar></span></div><a id="top-continue" href="#part-1">Start</a></div></div>
+<div style="padding: 48px 0 28px; display: flex; flex-direction: column; gap: 16px">
+<nav aria-label="Breadcrumb" style="font-size: 14px; color: #8A96A8"><a href="/">Home</a> / <a href="led-pixel-props.html">LED Pixel Props</a> / <a href="led-levi-wand.html">Pixel levi wand</a> / <span aria-current="page">Build guide</span></nav>
+<span class="part-k">Build guide</span>
+<h1 style="margin: 0; font-family: 'Exo 2', sans-serif; font-weight: 800; font-size: clamp(30px, 5vw, 46px); line-height: 1.1">DIY pixel levi wand: how to build it</h1>
+<div class="skill" role="img" aria-label="Skill required: Intermediate (2 of 3)"><span class="skill-k">Skill required</span><span class="skill-bar skill-2" aria-hidden="true"><i class="on"></i><i class="on"></i><i></i></span><span class="skill-v" aria-hidden="true">Intermediate</span></div>
+<p><span class="tbc" style="display:inline-block;margin-bottom:8px;font-weight:700">Draft: best guesses, P to check</span><br>A step-by-step guide to building your own pixel levi wand. Take your time, tick off each step as you go, and ask in the Facebook group whenever you get stuck: we are happy to help.</p>
+<div class="badges"><span>Time: <span class="tbc">[P to confirm: about 3 hours]</span></span><span>Soldering: yes</span><span>3D printing: yes <span class="tbc">[P to confirm: check]</span></span></div>
+<div class="progress-card"><div class="row" style="justify-content: space-between"><b data-prog-text aria-live="polite">0 steps done</b><a class="btn" id="prog-continue" href="#part-1" data-start="Start the build">Start the build</a></div><div class="bar" role="progressbar" aria-label="Build progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span data-bar></span></div><div class="row" style="font-size: 15px"><button type="button" class="linkbtn" id="prog-copy">Copy my progress link</button><button type="button" class="linkbtn" id="prog-reset" aria-expanded="false" aria-controls="prog-reset-confirm">Reset progress</button><span id="prog-msg" role="status" style="color: #3DDC84"></span></div><div id="prog-reset-confirm" class="confirm" hidden><span>Untick every step on this guide?</span><button type="button" class="btn2" data-yes>Yes, reset</button><button type="button" class="btn2" data-no>Cancel</button></div><input id="prog-link" type="text" readonly hidden aria-label="Your progress link" class="linkout"><p class="prog">Your ticks are saved only in this browser, on this device. No account, nothing sent anywhere.</p></div>
+</div>
+<div class="foldall"><button type="button" class="linkbtn" id="open-all">Open all parts</button><button type="button" class="linkbtn" id="close-all">Close all</button></div>
+<details class="part fold" id="part-1"><summary><span class="fh"><span class="part-k">Part 1</span><h2 class="ft">Before you start</h2></span><span class="pc" data-part-count="1"></span><a class="plink" href="#part-1" title="Copy a link to Part 1" aria-label="Copy a link to Part 1"></a><span class="arrow" aria-hidden="true"></span></summary><div class="fbody">
+<article class="step" id="step-1-1"><div class="photo"><div class="shot" role="img" aria-label="Photo to come: The finished pixel levi wand"><b>Photo to come</b><span>The finished pixel levi wand</span><code>images/build/pixel-levi-wand-finished.jpg</code></div></div><div class="step-body"><h3><a href="#step-1-1"><span class="step-n">Step 1.1:</span> What you will build</a></h3><p>A pixel levi wand.</p><p><span class="tbc">[P to confirm: check this description]</span></p><label class="done-box"><input type="checkbox" data-step="step-1-1"> Done? Tick when this step is finished</label></div></article>
+<article class="step" id="step-1-2"><div class="photo"><div class="shot" role="img" aria-label="Photo to come: Hands soldering a wire onto an LED strip pad"><b>Photo to come</b><span>Hands soldering a wire onto an LED strip pad</span><code>images/build/skills-soldering.jpg</code></div></div><div class="step-body"><h3><a href="#step-1-2"><span class="step-n">Step 1.2:</span> Skills you need</a></h3><ul><li>Basic soldering: wires onto pads, then heat shrink</li><li>3D printing, or someone who can print the parts for you</li><li>Using a phone app</li><li>No coding: the firmware is ready to install</li></ul><div class="tip"><b>Tip:</b> Skill level guess: Intermediate <span class="tbc">[P to confirm: check]</span></div><label class="done-box"><input type="checkbox" data-step="step-1-2"> Done? Tick when this step is finished</label></div></article>
+<article class="step" id="step-1-3"><div class="photo"><div class="shot" role="img" aria-label="Photo to come: The parts laid out on the bench"><b>Photo to come</b><span>The parts laid out on the bench</span><code>images/build/pixel-levi-wand-parts-laid-out.jpg</code></div></div><div class="step-body"><h3><a href="#step-1-3"><span class="step-n">Step 1.3:</span> How long it takes</a></h3><ul><li>Building: <span class="tbc">[P to confirm: about 3 hours]</span></li><li>Installing the firmware: a few minutes</li></ul><label class="done-box"><input type="checkbox" data-step="step-1-3"> Done? Tick when this step is finished</label></div></article>
+<article class="step" id="step-1-4"><div class="photo"><div class="shot" role="img" aria-label="Photo to come: The stages of the build"><b>Photo to come</b><span>The stages of the build</span><code>images/build/pixel-levi-wand-overview.jpg</code></div></div><div class="step-body"><h3><a href="#step-1-4"><span class="step-n">Step 1.4:</span> How the build goes</a></h3><p>First you install the firmware on the bare ESP32 board and check it appears in the app. Then you make the wand tube, fit the LED strip, fit the electronics and battery, and add the end caps, test everything, and close it up. <span class="tbc">[P to confirm: check]</span></p><label class="done-box"><input type="checkbox" data-step="step-1-4"> Done? Tick when this step is finished</label></div></article>
+</div></details>
+<details class="part fold" id="part-2"><summary><span class="fh"><span class="part-k">Part 2</span><h2 class="ft">What you need (parts and tools)</h2></span><span class="pc" data-part-count="2"></span><a class="plink" href="#part-2" title="Copy a link to Part 2" aria-label="Copy a link to Part 2"></a><span class="arrow" aria-hidden="true"></span></summary><div class="fbody">
+<article class="step" id="step-2-1"><div class="photo"><div class="shot" role="img" aria-label="Photo to come: All the prop materials together"><b>Photo to come</b><span>All the prop materials together</span><code>images/build/parts/pixel-levi-wand-materials.jpg</code></div></div><div class="step-body"><h3><a href="#step-2-1"><span class="step-n">Step 2.1:</span> Prop materials</a></h3><p><span class="tbc">[P to confirm: one line about the materials]</span></p><label class="done-box"><input type="checkbox" data-step="step-2-1"> Done? Tick when this step is finished</label></div><div class="wide"><div class="tbl"><table><thead><tr><th scope="col">Picture</th><th scope="col">Part</th><th scope="col">Qty</th><th scope="col">Notes</th><th scope="col">Where to buy</th><th scope="col">Rough cost</th></tr></thead><tbody><tr><td><div class="pic" role="img" aria-label="Photo to come: Wand tube" title="images/build/parts/pixel-levi-wand-wand-tube.jpg">Photo to come</div></td><td><b style="color:#E9EEF5">Wand tube</b></td><td><span class="tbc">[P to confirm: qty]</span></td><td><span class="tbc">[P to confirm: notes]</span></td><td><span class="tbc">[P to confirm: shop]</span></td><td><span class="tbc">[P to confirm: cost]</span></td></tr><tr><td><div class="pic" role="img" aria-label="Photo to come: Printed end caps" title="images/build/parts/pixel-levi-wand-printed-end-caps.jpg">Photo to come</div></td><td><b style="color:#E9EEF5">Printed end caps</b></td><td><span class="tbc">[P to confirm: qty]</span></td><td><span class="tbc">[P to confirm: notes]</span></td><td><span class="tbc">[P to confirm: shop]</span></td><td><span class="tbc">[P to confirm: cost]</span></td></tr><tr><td><div class="pic" role="img" aria-label="Photo to come: Levi string" title="images/build/parts/pixel-levi-wand-levi-string.jpg">Photo to come</div></td><td><b style="color:#E9EEF5">Levi string</b></td><td><span class="tbc">[P to confirm: qty]</span></td><td><span class="tbc">[P to confirm: notes]</span></td><td><span class="tbc">[P to confirm: shop]</span></td><td><span class="tbc">[P to confirm: cost]</span></td></tr></tbody></table></div></div></article>
+<article class="step" id="step-2-2"><div class="photo"><div class="shot" role="img" aria-label="Photo to come: All the electronics together"><b>Photo to come</b><span>All the electronics together</span><code>images/build/parts/pixel-levi-wand-electronics.jpg</code></div></div><div class="step-body"><h3><a href="#step-2-2"><span class="step-n">Step 2.2:</span> Electronics</a></h3><p>Use APA102 or HD107 LEDs only.</p><label class="done-box"><input type="checkbox" data-step="step-2-2"> Done? Tick when this step is finished</label></div><div class="wide"><div class="tbl"><table><thead><tr><th scope="col">Picture</th><th scope="col">Part</th><th scope="col">Qty</th><th scope="col">Notes</th><th scope="col">Where to buy</th><th scope="col">Rough cost</th></tr></thead><tbody><tr><td><div class="pic" role="img" aria-label="Photo to come: ESP32 board" title="images/build/parts/esp32-board.jpg">Photo to come</div></td><td><b style="color:#E9EEF5">ESP32 board</b></td><td>1</td><td>Any ESP32 board with 4, 8 or 16 MB flash, or the Pixel Props board (charger built in).</td><td><span class="tbc">[P to confirm: shop]</span></td><td><span class="tbc">[P to confirm: cost]</span></td></tr><tr><td><div class="pic" role="img" aria-label="Photo to come: APA102 or HD107 LED strip" title="images/build/parts/apa102-strip.jpg">Photo to come</div></td><td><b style="color:#E9EEF5">APA102 or HD107 LED strip</b></td><td><span class="tbc">[P to confirm: how many]</span></td><td>144 LEDs per metre. APA102 or HD107 only.</td><td><span class="tbc">[P to confirm: shop]</span></td><td><span class="tbc">[P to confirm: cost]</span></td></tr><tr><td><div class="pic" role="img" aria-label="Photo to come: Battery" title="images/build/parts/battery.jpg">Photo to come</div></td><td><b style="color:#E9EEF5">Battery</b></td><td><span class="tbc">[P to confirm: how many]</span></td><td><span class="tbc">[P to confirm: cell type and size]</span></td><td><span class="tbc">[P to confirm: shop]</span></td><td><span class="tbc">[P to confirm: cost]</span></td></tr><tr><td><div class="pic" role="img" aria-label="Photo to come: Power switch" title="images/build/parts/power-switch.jpg">Photo to come</div></td><td><b style="color:#E9EEF5">Power switch</b></td><td>1</td><td><span class="tbc">[P to confirm: type]</span></td><td><span class="tbc">[P to confirm: shop]</span></td><td><span class="tbc">[P to confirm: cost]</span></td></tr><tr><td><div class="pic" role="img" aria-label="Photo to come: Resistors for the battery level" title="images/build/parts/resistors.jpg">Photo to come</div></td><td><b style="color:#E9EEF5">Resistors for the battery level</b></td><td>2</td><td><span class="tbc">[P to confirm: values]</span></td><td><span class="tbc">[P to confirm: shop]</span></td><td><span class="tbc">[P to confirm: cost]</span></td></tr></tbody></table></div></div></article>
+<article class="step" id="step-2-3"><div class="photo"><div class="shot" role="img" aria-label="Photo to come: The tools laid out"><b>Photo to come</b><span>The tools laid out</span><code>images/build/tools/tools-together.jpg</code></div></div><div class="step-body"><h3><a href="#step-2-3"><span class="step-n">Step 2.3:</span> Tools</a></h3><p>A basic soldering kit covers most of it.</p><label class="done-box"><input type="checkbox" data-step="step-2-3"> Done? Tick when this step is finished</label></div><div class="wide"><div class="tools"><div class="shot" role="img" aria-label="Photo to come: Soldering iron, solder and flux"><b>Photo to come</b><span>Soldering iron, solder and flux</span><code>images/build/tools/soldering-iron.jpg</code></div><div class="shot" role="img" aria-label="Photo to come: Wire strippers"><b>Photo to come</b><span>Wire strippers</span><code>images/build/tools/wire-strippers.jpg</code></div><div class="shot" role="img" aria-label="Photo to come: Side cutters"><b>Photo to come</b><span>Side cutters</span><code>images/build/tools/side-cutters.jpg</code></div><div class="shot" role="img" aria-label="Photo to come: Multimeter"><b>Photo to come</b><span>Multimeter</span><code>images/build/tools/multimeter.jpg</code></div><div class="shot" role="img" aria-label="Photo to come: Heat gun or lighter for heat shrink"><b>Photo to come</b><span>Heat gun or lighter for heat shrink</span><code>images/build/tools/heat-gun.jpg</code></div><div class="shot" role="img" aria-label="Photo to come: USB data cable and a computer"><b>Photo to come</b><span>USB data cable and a computer</span><code>images/build/tools/usb-cable-computer.jpg</code></div><div class="shot" role="img" aria-label="Photo to come: Phone with the Pixel Props app"><b>Photo to come</b><span>Phone with the Pixel Props app</span><code>images/build/tools/phone-app.jpg</code></div><div class="shot" role="img" aria-label="Photo to come: 3D printer (or printed parts from the group)"><b>Photo to come</b><span>3D printer (or printed parts from the group)</span><code>images/build/tools/3d-printer.jpg</code></div></div></div></article>
+<article class="step" id="step-2-4"><div class="photo"><div class="shot" role="img" aria-label="Photo to come: Screenshot: the downloads"><b>Photo to come</b><span>Screenshot: the downloads</span><code>images/build/downloads-page.png</code></div></div><div class="step-body"><h3><a href="#step-2-4"><span class="step-n">Step 2.4:</span> Downloads</a></h3><ul><li><a href="download-3d-print-files.html">3D print files</a> <span class="tbc">[P to confirm: add this prop to the downloads page]</span></li><li>The firmware: nothing to download, the <a href="install-firmware-and-app.html">web flasher</a> installs it</li><li><a href="led-prop-app.html">The Pixel Props app</a></li></ul><label class="done-box"><input type="checkbox" data-step="step-2-4"> Done? Tick when this step is finished</label></div></article>
+</div></details>
+<details class="part fold" id="part-3"><summary><span class="fh"><span class="part-k">Part 3</span><h2 class="ft">Flash the ESP32 first</h2></span><span class="pc" data-part-count="3"></span><a class="plink" href="#part-3" title="Copy a link to Part 3" aria-label="Copy a link to Part 3"></a><span class="arrow" aria-hidden="true"></span></summary><div class="fbody">
+<p>Do this before any soldering. If the bare board takes the firmware and shows up in the app, you know it is good.</p>
+<article class="step" id="step-3-1"><div class="photo"><div class="shot" role="img" aria-label="Photo to come: The bare ESP32 board plugged into a laptop by USB"><b>Photo to come</b><span>The bare ESP32 board plugged into a laptop by USB</span><code>images/build/flash-01-usb.jpg</code></div></div><div class="step-body"><h3><a href="#step-3-1"><span class="step-n">Step 3.1:</span> Plug in the bare board</a></h3><p>Plug the bare ESP32 board into your computer with a USB data cable.</p><label class="done-box"><input type="checkbox" data-step="step-3-1"> Done? Tick when this step is finished</label></div></article>
+<article class="step" id="step-3-2"><div class="photo"><div class="shot" role="img" aria-label="Photo to come: Screenshot: the web flasher installing"><b>Photo to come</b><span>Screenshot: the web flasher installing</span><code>images/build/pixel-props-web-flasher.png</code></div></div><div class="step-body"><h3><a href="#step-3-2"><span class="step-n">Step 3.2:</span> Install with the web flasher</a></h3><p>Open the web flasher in Chrome or Edge. Press Connect, choose the board's USB port, then Install. Full instructions are on the <a href="install-firmware-and-app.html">install page</a>.</p><div class="warn"><b>Warning:</b> Don't unplug the board while it is installing.</div><div class="row"><a class="btn" href="web-flasher.html">Open the web flasher</a></div><label class="done-box"><input type="checkbox" data-step="step-3-2"> Done? Tick when this step is finished</label></div></article>
+<article class="step" id="step-3-3"><div class="photo"><div class="shot" role="img" aria-label="Photo to come: Screenshot: the board in the app"><b>Photo to come</b><span>Screenshot: the board in the app</span><code>images/build/flash-02-app.png</code></div></div><div class="step-body"><h3><a href="#step-3-3"><span class="step-n">Step 3.3:</span> Check it shows up in the app</a></h3><p>Power the board again and check it appears in the Pixel Props app.</p><label class="done-box"><input type="checkbox" data-step="step-3-3"> Done? Tick when this step is finished</label></div></article>
+</div></details>
+<details class="part fold" id="part-4"><summary><span class="fh"><span class="part-k">Part 4</span><h2 class="ft">Build the pixel levi wand</h2></span><span class="pc" data-part-count="4"></span><a class="plink" href="#part-4" title="Copy a link to Part 4" aria-label="Copy a link to Part 4"></a><span class="arrow" aria-hidden="true"></span></summary><div class="fbody">
+<article class="step" id="step-4-1"><div class="photo"><div class="shot" role="img" aria-label="Photo to come: [P to confirm: photo: prepare the tube]"><b>Photo to come</b><span><span class="tbc">[P to confirm: photo: prepare the tube]</span></span><code>images/build/pixel-levi-wand-prepare-the-tube.jpg</code></div></div><div class="step-body"><h3><a href="#step-4-1"><span class="step-n">Step 4.1:</span> Prepare the tube</a></h3><p>Cut the wand tube to length. <span class="tbc">[P to confirm: guess: check how you do it]</span></p><label class="done-box"><input type="checkbox" data-step="step-4-1"> Done? Tick when this step is finished</label></div></article>
+<article class="step" id="step-4-2"><div class="photo"><div class="shot" role="img" aria-label="Photo to come: [P to confirm: photo: fit the led strip]"><b>Photo to come</b><span><span class="tbc">[P to confirm: photo: fit the led strip]</span></span><code>images/build/pixel-levi-wand-fit-the-led-strip.jpg</code></div></div><div class="step-body"><h3><a href="#step-4-2"><span class="step-n">Step 4.2:</span> Fit the LED strip</a></h3><p>Slide the LED strip into the tube. <span class="tbc">[P to confirm: guess: check how you do it]</span></p><label class="done-box"><input type="checkbox" data-step="step-4-2"> Done? Tick when this step is finished</label></div></article>
+<article class="step" id="step-4-3"><div class="photo"><div class="shot" role="img" aria-label="Photo to come: [P to confirm: photo: fit the electronics and battery]"><b>Photo to come</b><span><span class="tbc">[P to confirm: photo: fit the electronics and battery]</span></span><code>images/build/pixel-levi-wand-fit-the-electronics-and-battery.jpg</code></div></div><div class="step-body"><h3><a href="#step-4-3"><span class="step-n">Step 4.3:</span> Fit the electronics and battery</a></h3><p>The board, switch and battery go in one end. <span class="tbc">[P to confirm: guess: check how you do it]</span></p><label class="done-box"><input type="checkbox" data-step="step-4-3"> Done? Tick when this step is finished</label></div></article>
+<article class="step" id="step-4-4"><div class="photo"><div class="shot" role="img" aria-label="Photo to come: [P to confirm: photo: fit the end caps]"><b>Photo to come</b><span><span class="tbc">[P to confirm: photo: fit the end caps]</span></span><code>images/build/pixel-levi-wand-fit-the-end-caps.jpg</code></div></div><div class="step-body"><h3><a href="#step-4-4"><span class="step-n">Step 4.4:</span> Fit the end caps</a></h3><p>Fit the end caps. <span class="tbc">[P to confirm: guess: check how you do it]</span></p><label class="done-box"><input type="checkbox" data-step="step-4-4"> Done? Tick when this step is finished</label></div></article>
+<article class="step" id="step-4-5"><div class="photo"><div class="shot" role="img" aria-label="Photo to come: [P to confirm: photo of the wiring]"><b>Photo to come</b><span><span class="tbc">[P to confirm: photo of the wiring]</span></span><code>images/build/pixel-levi-wand-wiring.jpg</code></div></div><div class="step-body"><h3><a href="#step-4-5"><span class="step-n">Step 4.5:</span> Wire it up</a></h3><p>The LEDs connect with four wires: +, GND, data and clock. Battery + goes through the switch to the board and the LED power. See our <a href="wire-apa102-hd107-leds-to-esp32.html">LED wiring guide</a> and <a href="led-prop-battery-and-power.html">battery and power guide</a>.</p><p>Cover every joint with heat shrink.</p><label class="done-box"><input type="checkbox" data-step="step-4-5"> Done? Tick when this step is finished</label></div><div class="wide"><div class="tbl"><table><thead><tr><th scope="col">Connects</th><th scope="col">ESP32 pin</th><th scope="col">Wire colour</th></tr></thead><tbody><tr><td>LED output 1 data / clock</td><td>GPIO 4 / GPIO 12</td><td>Green / yellow</td></tr><tr><td>Battery level</td><td>GPIO 34 (through the divider)</td><td>Light blue</td></tr><tr><td>LED power</td><td>Battery + after the switch, and GND</td><td>Red / grey</td></tr></tbody></table></div></div></article>
+</div></details>
+<details class="part fold" id="part-5"><summary><span class="fh"><span class="part-k">Part 5</span><h2 class="ft">Finish and test</h2></span><span class="pc" data-part-count="5"></span><a class="plink" href="#part-5" title="Copy a link to Part 5" aria-label="Copy a link to Part 5"></a><span class="arrow" aria-hidden="true"></span></summary><div class="fbody">
+<article class="step" id="step-5-1"><div class="photo"><div class="shot" role="img" aria-label="Photo to come: The prop open on the bench, all LEDs lit"><b>Photo to come</b><span>The prop open on the bench, all LEDs lit</span><code>images/build/pixel-levi-wand-test.jpg</code></div></div><div class="step-body"><h3><a href="#step-5-1"><span class="step-n">Step 5.1:</span> Test before closing</a></h3><p>In the app's Prop settings, set the prop type to pixel levi wand and the LED count to <span class="tbc">[P to confirm: how many]</span>, then try a pattern and check every LED lights.</p><div class="warn"><b>Warning:</b> Only close it up when everything works.</div><label class="done-box"><input type="checkbox" data-step="step-5-1"> Done? Tick when this step is finished</label></div></article>
+<article class="step" id="step-5-2"><div class="photo"><div class="shot" role="img" aria-label="Photo to come: [P to confirm: photo]"><b>Photo to come</b><span><span class="tbc">[P to confirm: photo]</span></span><code>images/build/pixel-levi-wand-assembly.jpg</code></div></div><div class="step-body"><h3><a href="#step-5-2"><span class="step-n">Step 5.2:</span> Put it together</a></h3><p><span class="tbc">[P to confirm: how it closes up]</span></p><label class="done-box"><input type="checkbox" data-step="step-5-2"> Done? Tick when this step is finished</label></div></article>
+<article class="step" id="step-5-3"><div class="photo"><div class="shot" role="img" aria-label="Photo to come: Checking the balance"><b>Photo to come</b><span>Checking the balance</span><code>images/build/pixel-levi-wand-balance.jpg</code></div></div><div class="step-body"><h3><a href="#step-5-3"><span class="step-n">Step 5.3:</span> Check the balance</a></h3><p>A spinning prop should be evenly balanced, or it wobbles. See our <a href="balance-a-spinning-led-prop.html">balancing guide</a>. <span class="tbc">[P to confirm: what to balance on this prop]</span></p><label class="done-box"><input type="checkbox" data-step="step-5-3"> Done? Tick when this step is finished</label></div></article>
+<article class="step" id="step-5-4"><div class="photo"><div class="shot" role="img" aria-label="Photo to come: The pixel levi wand showing a pattern"><b>Photo to come</b><span>The pixel levi wand showing a pattern</span><code>images/build/pixel-levi-wand-first-light.jpg</code></div></div><div class="step-body"><h3><a href="#step-5-4"><span class="step-n">Step 5.4:</span> First light</a></h3><p>Send a pattern or picture from the app and try it out in a dark room.</p><label class="done-box"><input type="checkbox" data-step="step-5-4"> Done? Tick when this step is finished</label></div></article>
+<article class="step" id="step-5-5"><div class="photo"><div class="shot" role="img" aria-label="Photo to come: Screenshot: Install new prop software"><b>Photo to come</b><span>Screenshot: Install new prop software</span><code>images/build/app-wifi-update.png</code></div></div><div class="step-body"><h3><a href="#step-5-5"><span class="step-n">Step 5.5:</span> Updates over Wi-Fi</a></h3><p>From now on, new firmware comes over Wi-Fi: in the app, open Install new prop software and enter your Wi-Fi details.</p><label class="done-box"><input type="checkbox" data-step="step-5-5"> Done? Tick when this step is finished</label></div></article>
+</div></details>
+<details class="part fold" id="safety"><summary><span class="fh"><h2 class="ft">Stay safe</h2></span><span class="arrow" aria-hidden="true"></span></summary><div class="fbody"><p>Lithium batteries and soldering irons both need a bit of care.</p><ul><li>Never short a lithium battery's + and -. Tape the ends while you work.</li><li>Use a battery with protection, charge it with a proper charger, and don't leave it charging unattended.</li><li>Solder in a ventilated room, and put the iron back in its stand every time.</li><li>Check for loose parts before spinning near people.</li></ul></div></details>
+<details class="part fold" id="mistakes"><summary><span class="fh"><h2 class="ft">Common mistakes</h2></span><span class="arrow" aria-hidden="true"></span></summary><div class="fbody"><ul><li>Soldering before installing the firmware: if the board is faulty, everything has to come off again.</li><li>Using LEDs other than APA102 or HD107: they won't work properly with Pixel Props.</li><li>Strip the wrong way round: data must go in at the end the arrows point away from.</li><li>Data and clock swapped: the LEDs stay dark or flicker.</li><li>Closing it up before testing everything.</li></ul></div></details>
+<details class="part fold" id="troubleshooting"><summary><span class="fh"><h2 class="ft">Troubleshooting</h2></span><span class="arrow" aria-hidden="true"></span></summary><div class="fbody"><div class="tbl"><table><thead><tr><th scope="col">What you see</th><th scope="col">What to try</th></tr></thead><tbody><tr><td>The web flasher can't find the board</td><td>Try another USB cable (some only charge), another USB port, and Chrome or Edge.</td></tr><tr><td>The board doesn't show up in the app</td><td>Check it is powered and the install finished. Close and reopen the app, and keep the phone close.</td></tr><tr><td>Only some LEDs light</td><td>Check the LED count in Prop settings, then the clock wire.</td></tr><tr><td><span class="tbc">[P to confirm: what you see]</span></td><td><span class="tbc">[P to confirm: what to try]</span></td></tr></tbody></table></div></div></details>
+<section class="part" id="next"><h2>Next steps</h2><p>Share your pixel levi wand in the gallery and the Facebook group, and try your own pictures from the app.</p><div class="row"><a class="btn" href="https://www.facebook.com/groups/701839046932081">Ask in the Facebook group</a><a class="btn2" href="led-levi-wand.html">About the pixel levi wand</a><a class="btn2" href="led-prop-app.html">The app</a><a class="btn2" href="led-prop-gallery.html">Gallery</a></div></section>
+</main>
+<script>
+(function(){
+var key='pp-build:'+location.pathname, saved={};
+try{saved=JSON.parse(localStorage.getItem(key)||'{}')||{};}catch(e){}
+var boxes=[].slice.call(document.querySelectorAll('.done-box input'));
+var ids=boxes.map(function(b){return b.getAttribute('data-step');});
+// progress carried over in a link: #done=1-1.1-2.3-1
+var m=location.hash.match(/^#done=([0-9.-]*)$/);
+if(m){m[1].split('.').forEach(function(id){if(ids.indexOf('step-'+id)>=0)saved['step-'+id]=true;});
+ store();history.replaceState(null,'',location.pathname+location.search);}
+function store(){try{localStorage.setItem(key,JSON.stringify(saved));}catch(e){}}
+function update(){
+ var n=0;boxes.forEach(function(b){var on=!!saved[b.getAttribute('data-step')];b.checked=on;b.closest('.step').classList.toggle('done',on);if(on)n++;});
+ var pct=boxes.length?Math.round(100*n/boxes.length):0;
+ document.querySelectorAll('[data-prog-text]').forEach(function(el){el.textContent=n+' of '+boxes.length+' steps done';});
+ document.querySelectorAll('[data-bar]').forEach(function(bar){bar.style.width=pct+'%';bar.parentNode.setAttribute('aria-valuenow',pct);});
+ document.querySelectorAll('[data-part-count]').forEach(function(el){var p=el.getAttribute('data-part-count');
+  var all=boxes.filter(function(b){return b.getAttribute('data-step').indexOf('step-'+p+'-')===0;});
+  var d=all.filter(function(b){return saved[b.getAttribute('data-step')];}).length;
+  var full=d===all.length&&d>0;el.textContent=full?'All done ✓':d+' of '+all.length+' done';el.classList.toggle('all',full);});
+ var next=ids.filter(function(id){return !saved[id];})[0];
+ var c=document.getElementById('prog-continue');
+ if(c){if(n===0){c.textContent=c.getAttribute('data-start')||'Start';c.href='#'+ids[0];}else if(next){c.textContent='Continue where you left off';c.href='#'+next;}else{c.textContent='All done! Next steps';c.href='#next';}}
+ var tc=document.getElementById('top-continue');if(tc&&c){tc.href=c.href;tc.textContent=n===0?'Start':(next?'Continue':'Next steps');}
+ return next;
+}
+boxes.forEach(function(b){b.addEventListener('change',function(){var id=b.getAttribute('data-step');if(b.checked)saved[id]=true;else delete saved[id];store();update();});});
+var rs=document.getElementById('prog-reset'),rc=document.getElementById('prog-reset-confirm');
+if(rs&&rc){rs.addEventListener('click',function(){rc.hidden=false;rs.setAttribute('aria-expanded','true');rc.querySelector('button').focus();});
+ rc.querySelector('[data-yes]').addEventListener('click',function(){saved={};store();update();rc.hidden=true;rs.setAttribute('aria-expanded','false');say('Progress reset.');});
+ rc.querySelector('[data-no]').addEventListener('click',function(){rc.hidden=true;rs.setAttribute('aria-expanded','false');rs.focus();});}
+var cp=document.getElementById('prog-copy'),out=document.getElementById('prog-link');
+function say(s){var el=document.getElementById('prog-msg');if(el){el.textContent=s;setTimeout(function(){el.textContent='';},4000);}}
+if(cp){cp.addEventListener('click',function(){
+ var done=ids.filter(function(id){return saved[id];}).map(function(id){return id.replace('step-','');});
+ var url=location.origin+location.pathname+'#done='+done.join('.');
+ if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(url).then(function(){say('Link copied. Open it on another device to carry on there.');},function(){show();});}else show();
+ function show(){out.hidden=false;out.value=url;out.focus();out.select();say('Copy this link to carry on on another device.');}
+});}
+var first=update();
+// fold-out parts: open the right one for links, the Continue button and the address bar
+var folds=[].slice.call(document.querySelectorAll('details.fold'));
+function go(id,push){var el=document.getElementById(id);if(!el)return false;var d=el.closest('details');if(d)d.open=true;
+ if(push)history.pushState(null,'','#'+id);setTimeout(function(){el.scrollIntoView({block:'start'});},0);return true;}
+document.addEventListener('click',function(e){var pl=e.target.closest('.plink');if(pl){e.preventDefault();e.stopPropagation();
+ var url=location.origin+location.pathname+pl.getAttribute('href');
+ function ok(){pl.classList.add('copied');var tip=document.createElement('span');tip.className='copied-tip';tip.textContent='Link copied';pl.appendChild(tip);
+  setTimeout(function(){pl.classList.remove('copied');tip.remove();},1800);}
+ function old(){var ta=document.createElement('textarea');ta.value=url;ta.setAttribute('readonly','');ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();
+  var done=false;try{done=document.execCommand('copy');}catch(x){}ta.remove();if(done)ok();else{history.replaceState(null,'',pl.getAttribute('href'));}}
+ if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(url).then(ok,old);}else old();
+ return;}
+ var a=e.target.closest('a[href^="#"]');if(!a)return;var id=a.getAttribute('href').slice(1);
+ if(!id||id.indexOf('done=')===0)return;var el=document.getElementById(id);if(el&&el.closest('details')){e.preventDefault();go(id,true);}});
+window.addEventListener('hashchange',function(){go(location.hash.slice(1),false);});
+if(location.hash.length>1&&!go(location.hash.slice(1),false)){}
+else if(location.hash.length<2&&first&&Object.keys(saved).length){var fe=document.getElementById(first);if(fe&&fe.closest('details'))fe.closest('details').open=true;}
+var oa=document.getElementById('open-all'),ca=document.getElementById('close-all');
+if(oa)oa.addEventListener('click',function(){folds.forEach(function(d){d.open=true;});});
+if(ca)ca.addEventListener('click',function(){folds.forEach(function(d){d.open=false;});});
+})();
+</script>
+<footer style="border-top: 2px solid #FF8A3D; background: #151A21; font-family: Inter, system-ui, sans-serif; color: #8A96A8; font-size: 14px">
+<div style="max-width: 1200px; margin: 0 auto; padding: 28px 24px; display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap">
+<div style="display: flex; flex-direction: column; gap: 6px; max-width: 520px">
+<span style="font-family: 'Exo 2', sans-serif; font-weight: 700; font-size: 18px; color: #E9EEF5">Pixel Props</span>
+<span>Free to build your own props and perform with them, including paid shows. Want to build props to sell? Please ask first.</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<a href="https://www.facebook.com/groups/701839046932081" style="color: #FF8A3D">Facebook group</a>
+<a href="https://github.com/PhilColbert/Pixel_Props" style="color: #FF8A3D">GitHub</a>
+<a href="site-map.html" style="color: #FF8A3D">Site map</a>
+<a href="mailto:contact@pixelprops.co.uk" style="color: #FF8A3D">contact@pixelprops.co.uk</a>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<span style="font-family: 'Exo 2', sans-serif; font-weight: 700; font-size: 16px; color: #E9EEF5">LED Pixel Props</span>
+<a href="led-dragon-staff.html" style="color: #FF8A3D">Pixel dragon staff</a>
+<a href="led-pixel-poi.html" style="color: #FF8A3D">LED pixel poi</a>
+<a href="led-hoop.html" style="color: #FF8A3D">Smart LED hoop</a>
+<a href="led-pixel-fans.html" style="color: #FF8A3D">LED pixel fans</a>
+<a href="led-prop-gallery.html" style="color: #FF8A3D">Gallery</a>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<span style="font-family: 'Exo 2', sans-serif; font-weight: 700; font-size: 16px; color: #E9EEF5">Get started</span>
+<a href="build-your-first-led-prop.html" style="color: #FF8A3D">Your first LED prop: start here</a>
+<a href="install-firmware-and-app.html" style="color: #FF8A3D">Install the firmware and app</a>
+<a href="esp32-serial-monitor.html" style="color: #FF8A3D">ESP32 serial monitor</a>
+<a href="build-led-dragon-staff.html" style="color: #FF8A3D">Dragon staff build guide</a>
+</div>
+</div>
+</footer>
+</div>
+<script>(function(){try{if(navigator.doNotTrack==="1"||location.protocol==="file:")return;var d=JSON.stringify({p:location.pathname,r:document.referrer,w:window.innerWidth});if(navigator.sendBeacon){navigator.sendBeacon("/hit.php",new Blob([d],{type:"application/json"}))}else{fetch("/hit.php",{method:"POST",body:d,keepalive:true,headers:{"Content-Type":"application/json"}})}}catch(e){}})();</script>
+<script>document.querySelectorAll('.pp-dd-btn').forEach(function(b){var d=b.parentNode;b.addEventListener('click',function(e){e.stopPropagation();var o=d.classList.toggle('open');b.setAttribute('aria-expanded',o);});document.addEventListener('click',function(e){if(!d.contains(e.target)){d.classList.remove('open');b.setAttribute('aria-expanded','false');}});d.addEventListener('focusin',function(e){if(e.target!==b){d.classList.add('open');b.setAttribute('aria-expanded','true');}});d.addEventListener('focusout',function(e){if(!d.contains(e.relatedTarget)){d.classList.remove('open');b.setAttribute('aria-expanded','false');}});d.addEventListener('keydown',function(e){if(e.key==='Escape'){d.classList.remove('open');b.setAttribute('aria-expanded','false');b.focus();}});});</script>
+</body>
+</html>

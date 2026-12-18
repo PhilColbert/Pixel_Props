@@ -1,0 +1,18 @@
+# Pixel Props - redirects only (Apache, site root)
+RewriteEngine On
+
+# 1. Send http:// and pixelprops.co.uk (no www) to https://www. in one hop
+RewriteCond %{HTTPS} off [OR]
+RewriteCond %{HTTP_HOST} !^www\. [NC]
+RewriteRule ^ https://www.pixelprops.co.uk%{REQUEST_URI} [L,R=301]
+
+# 2. /index.html -> /
+RewriteCond %{THE_REQUEST} \s/index\.html[\s?] [NC]
+RewriteRule ^index\.html$ https://www.pixelprops.co.uk/ [L,R=301]
+
+# 3. Old page names -> new keyword page names
+RewriteRule ^props\.html$ https://www.pixelprops.co.uk/led-pixel-props.html [L,R=301]
+RewriteRule ^app\.html$ https://www.pixelprops.co.uk/led-prop-app.html [L,R=301]
+RewriteRule ^firmware\.html$ https://www.pixelprops.co.uk/esp32-led-prop-firmware.html [L,R=301]
+RewriteRule ^hardware\.html$ https://www.pixelprops.co.uk/diy-led-pixel-prop-hardware.html [L,R=301]
+RewriteRule ^videos\.html$ https://www.pixelprops.co.uk/led-pixel-prop-videos.html [L,R=301]

@@ -1,0 +1,26 @@
+# Pixel Props gallery: approved photos and videos (Apache).
+# Nothing in this folder may ever run as a script, and only media files and gallery.json are served.
+Options -Indexes -ExecCGI
+RemoveHandler .php .phtml .php3 .php4 .php5 .php7 .php8 .phar .cgi .pl .py .sh
+RemoveType .php .phtml .php3 .php4 .php5 .php7 .php8 .phar
+<IfModule mod_php.c>
+    php_flag engine off
+</IfModule>
+<IfModule mod_php7.c>
+    php_flag engine off
+</IfModule>
+<FilesMatch ".">
+    Require all denied
+</FilesMatch>
+<FilesMatch "^[A-Za-z0-9-]+\.(jpg|webp|mp4|mov|webm)$|^gallery\.json$">
+    Require all granted
+    SetHandler none
+</FilesMatch>
+<IfModule mod_headers.c>
+    Header set X-Content-Type-Options "nosniff"
+</IfModule>
+AddType video/mp4 .mp4
+AddType video/quicktime .mov
+AddType video/webm .webm
+AddType image/webp .webp
+AddType application/json .json

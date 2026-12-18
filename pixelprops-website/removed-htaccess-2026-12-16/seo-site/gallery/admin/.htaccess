@@ -1,0 +1,8 @@
+# Pixel Props gallery admin: asks for the same password as the stats page (Apache).
+# The password file must already exist (see STATS-SETUP.md / GALLERY-SETUP.md):
+#   sudo htpasswd -c /etc/apache2/.htpasswd-pixelprops phil
+AuthType Basic
+AuthName "Pixel Props gallery admin"
+AuthUserFile /etc/apache2/.htpasswd-pixelprops
+Require valid-user
+Options -Indexes
