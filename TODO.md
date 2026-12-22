@@ -8,40 +8,25 @@ Last updated: 15 December 2026, checked against the code.
 
 **** My dump of stuff
 
-Gemini has micro and dma access…. Be good to share clk?
 
-
-
-Password protect connection for prop 
-See if we can create the diagnostic page to tell me what the staff is doing
-
-Paid app subscriptyion
-Find esp32 watch and sort 
-Led pulsing in update
-Sort flasher leds 
-Add swapping pins into prop settings
-3d viewer different colours for website.
-Black noise remover - extreme 
-Environment for esp32/s3
-Change sliderfs to nice graphic ones, brightrness to have a 1-7 with 67 in the red. Info icon next to it 
 Need to be able to choose led count for dragon
 Startup - bat lights - 7 and nice rainbow effect 
-Add practice ends to site for sale 
 
 
-
-Needs 3rd bolt on cover.
-End caps center sort need more pla 
-Wiring tube for pogo
 Look into making rails a bit bigger, angled off the deck, to get more weight in right place
 Maybe reduce hub weight a little ?
 
-
-Move to dma and one clk wire
+sound controller
+3d prop animation of what its doing ?
+See if we can create the diagnostic page to tell me what the staff is doing
+Environment for esp32/s3 
+Move to dma and one clk wire - Gemini has micro and dma access…. Be good to share clk?
 CREATE multiple board compilation env
 Phone prop controller , fades, colours , patterns , hits of colours . Hues, words , smiles etc  - like a drum kitt
 New sequencing page for multiple props with music waveform.
-
+Paid app subscriptyion
+Find esp32 watch and sort 
+Add practice ends to site for sale 
 
 ## Test next
 
