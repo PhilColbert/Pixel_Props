@@ -8,22 +8,22 @@ Last updated: 15 December 2026, checked against the code.
 
 **** My dump of stuff
 
-
-
-
-hover over what things do in pattern or something and tidy pattenrs page up somehnow ?
-no pin swapper?
-move firmware into pixelprops
+soem cards missing headers- check
 
 sound controller
 3d prop animation of what its doing ?
 See if we can create the diagnostic page to tell me what the staff is doing
 Environment for esp32/s3 ( more space needed for s3 - look for more space overall )
 Move to dma and one clk wire - Gemini has micro and dma access…. Be good to share clk?
-Phone prop controller , fades, colours , patterns , hits of colours . Hues, words , smiles etc  - like a drum kitt
+Phone prop controller , fades, colours , patterns , hits of colours . Hues, words , smiles etc  - like a drum kitt  drum kit can run with multiple props ? or thru master or ?
 New sequencing page for multiple props with music waveform.
 Paid app subscriptyion - move app into private github ?
 Add practice ends to site for sale 
+
+anbythign in app to patent ?
+look into dmx to prop patent and cheap dmx controller
+
+
 
 ## Test next
 
