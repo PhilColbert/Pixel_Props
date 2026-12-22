@@ -11,19 +11,10 @@ Last updated: 15 December 2026, checked against the code.
 Gemini has micro and dma access…. Be good to share clk?
 
 
-Still amount to standby
 
-
-Phone prop controller , fades, colours , patterns , hits of colours . Hues, words , smiles etc  - like a drum kitt
 Password protect connection for prop 
-New sequencing page for multiple props with music waveform.
-Main is driving everything
-
-Transmitter - https://www.printables.com/model/127253-t-beam-v1x-case-for-meshtastic/files - page on website about this how to set up and buy .
-
 See if we can create the diagnostic page to tell me what the staff is doing
 
-First update - wifi no saved stuff, why
 Paid app subscriptyion
 Find esp32 watch and sort 
 Led pulsing in update
@@ -48,7 +39,8 @@ Maybe reduce hub weight a little ?
 
 Move to dma and one clk wire
 CREATE multiple board compilation env
-
+Phone prop controller , fades, colours , patterns , hits of colours . Hues, words , smiles etc  - like a drum kitt
+New sequencing page for multiple props with music waveform.
 
 
 ## Test next
