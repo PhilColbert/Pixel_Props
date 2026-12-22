@@ -8,15 +8,33 @@ Last updated: 15 December 2026, checked against the code.
 
 **** My dump of stuff
 
-Switch 0.5 mm smalle  sides
+
 Create nicer end cap for both
 And make space at front for wires but have a little ridge for led to sit on 
-Rename image in patterns 
-Side biggerWire space bigger
+Side bigger
+Wire space bigger
 Thicker end base 
 Bigger slot for esp  
 Bigee wiring slot compartment to 
 Move accel next to switch 
+Add bigger wiring channel and compartment space and sort acceler holding rails.
+Better wiring channels
+Needs 3rd bolt on cover.
+End caps center sort need more pla 
+Wiring tube for pogo
+Look into making rails a bit bigger, angled off the deck, to get more weight in right place
+Maybe reduce hub weight a little ?
+
+
+
+
+
+Rename image in patterns 
+
+
+
+
+
 Move to dma and one clk wire
 CREATE multiple board compilation env
 
