@@ -18,17 +18,11 @@ Phone prop controller , fades, colours , patterns , hits of colours . Hues, word
 Password protect connection for prop 
 New sequencing page for multiple props with music waveform.
 Main is driving everything
-Remember we could have a satellite transmitter.
-
-
-
 
 Transmitter - https://www.printables.com/model/127253-t-beam-v1x-case-for-meshtastic/files - page on website about this how to set up and buy .
 
-
 See if we can create the diagnostic page to tell me what the staff is doing
-Order dragon tubing
-Hd107s hd bars
+
 First update - wifi no saved stuff, why
 Paid app subscriptyion
 Find esp32 watch and sort 
