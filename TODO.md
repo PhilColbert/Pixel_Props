@@ -9,23 +9,20 @@ Last updated: 15 December 2026, checked against the code.
 **** My dump of stuff
 
 
-Need to be able to choose led count for dragon
-Startup - bat lights - 7 and nice rainbow effect 
 
 
-Look into making rails a bit bigger, angled off the deck, to get more weight in right place
-Maybe reduce hub weight a little ?
+hover over what things do in pattern or something and tidy pattenrs page up somehnow ?
+no pin swapper?
+move firmware into pixelprops
 
 sound controller
 3d prop animation of what its doing ?
 See if we can create the diagnostic page to tell me what the staff is doing
-Environment for esp32/s3 
+Environment for esp32/s3 ( more space needed for s3 - look for more space overall )
 Move to dma and one clk wire - Gemini has micro and dma access…. Be good to share clk?
-CREATE multiple board compilation env
 Phone prop controller , fades, colours , patterns , hits of colours . Hues, words , smiles etc  - like a drum kitt
 New sequencing page for multiple props with music waveform.
-Paid app subscriptyion
-Find esp32 watch and sort 
+Paid app subscriptyion - move app into private github ?
 Add practice ends to site for sale 
 
 ## Test next
