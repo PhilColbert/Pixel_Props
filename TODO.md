@@ -8,17 +8,43 @@ Last updated: 15 December 2026, checked against the code.
 
 **** My dump of stuff
 
+Gemini has micro and dma access…. Be good to share clk?
 
-Create nicer end cap for both
-And make space at front for wires but have a little ridge for led to sit on 
-Side bigger
-Wire space bigger
-Thicker end base 
-Bigger slot for esp  
-Bigee wiring slot compartment to 
-Move accel next to switch 
-Add bigger wiring channel and compartment space and sort acceler holding rails.
-Better wiring channels
+
+Still amount to standby
+
+
+Phone prop controller , fades, colours , patterns , hits of colours . Hues, words , smiles etc  - like a drum kitt
+Password protect connection for prop 
+New sequencing page for multiple props with music waveform.
+Main is driving everything
+Remember we could have a satellite transmitter.
+
+
+
+
+Transmitter - https://www.printables.com/model/127253-t-beam-v1x-case-for-meshtastic/files - page on website about this how to set up and buy .
+
+
+See if we can create the diagnostic page to tell me what the staff is doing
+Order dragon tubing
+Hd107s hd bars
+First update - wifi no saved stuff, why
+Paid app subscriptyion
+Find esp32 watch and sort 
+Led pulsing in update
+Sort flasher leds 
+Add swapping pins into prop settings
+3d viewer different colours for website.
+Black noise remover - extreme 
+Environment for esp32/s3
+Change sliderfs to nice graphic ones, brightrness to have a 1-7 with 67 in the red. Info icon next to it 
+Need to be able to choose led count for dragon
+Startup - bat lights - 7 and nice rainbow effect 
+Add practice ends to site for sale 
+
+
+
 Needs 3rd bolt on cover.
 End caps center sort need more pla 
 Wiring tube for pogo
@@ -26,19 +52,9 @@ Look into making rails a bit bigger, angled off the deck, to get more weight in 
 Maybe reduce hub weight a little ?
 
 
-
-
-
-Rename image in patterns 
-
-
-
-
-
 Move to dma and one clk wire
 CREATE multiple board compilation env
 
-contribution to project - hosting, materials, prototypes etc
 
 
 ## Test next
