@@ -28,8 +28,6 @@ look into dmx to prop patent and cheap dmx controller
 
 ### Dragon animations
 
-- [ ] Keep both ends of the staff on the same frame: share the start time over Bluetooth and work out the frame from the clock.
-- [ ] On the ESP32-PICO-V3-02 (2MB PSRAM), a whole animation could be kept in memory.
 - [ ] Compression for images and animations (line compression for BMPs), for more image space. **Marked as important.**
 
 ### General
@@ -37,20 +35,12 @@ Move uploader into pixelprops.
 Make first page of dragon have moving gfx mad thing
 
 - [ ] sort all custom cards out abd ability to go into seq
-- [ ] upload music to see the graph and show current sequence against, let user map seq to music
-- [ ] Add ability to create a release with the esp32 silent and ble downt to a min
+ [ ] Add ability to create a release with the esp32 silent and ble downt to a min
 - [ ] Add the accelerometer code to the poi and hoop.
 - [ ] When the prop isn't moving, switch all LEDs off apart from a power-saving sequence. **Part done:** the dragon plays its standby rainbow. Still to add to the poi, and to save power.
 - [ ] Look into GPIO wake with the current USB dev board.
 - [ ] Last session stats: speeds, accelerometer info? On the other CPU, maybe save as we go, then on the next connection open and transfer to the app. The app stores dates, times used and all info.
-- [ ] Angle of spokes (later).
 - [ ] Test the battery voltage against the ADC and confirm. Think we need two resistors, can't remember.
-
-### More than one prop
-
-- [ ] Multiple prop upload: show on the start screen that one is connected, then work out the best way to sync them all.
-- [ ] Add a pattern delay for the master when slaves are connected, so they match.
-- [ ] Be able to run different patterns on connected props (2 sequences or something).
 
 ## Free up RAM
 
@@ -74,7 +64,7 @@ Starter patterns held by the app instead of the firmware. **Part done.**
 - [ ] Packs are chosen by prop type (e.g. `starter_h`, `starter_d` for the dragon).
 - [ ] After a Wi-Fi update: the new firmware downloads the starter patterns and sequence itself (it has just used Wi-Fi, so the details work). It knows it has just updated by keeping the last firmware version it ran in its settings; a different version means "just updated", done once. Only files missing from the prop are fetched, so the user's own patterns are never overwritten. If it fails, it tries again at the next few start-ups. Done by the main firmware, not the updater (the updater has about 23K spare and no file-system code).
 - [ ] After Reset prop from the app: the app sends them over Bluetooth.
-- [ ] Replace the last hardcoded pattern with one made by the program, plus one simple sequence. Should the updater install the sample patterns and sequence at boot, or the main app, or something?
+- [ ] Replace the last hardcoded pattern with one made by the program, plus one simple sequence. Should the updater install the sample patterns and sequence at boot, or the main app, or something? - use a geomety one perhaps to save space?
 
 ## App
 
@@ -91,7 +81,6 @@ Starter patterns held by the app instead of the firmware. **Part done.**
 ### Set-up and look
 
 - [ ] Add fans to the dragon selector.
-- [ ] Add a start-up question: what size of dragon or fans, how many pixels, and the size of the black circle.
 - [ ] Create a how-to when you open the app for the first time, showing how to work it, plus a video and manual.
 - [ ] Different colour themes.
 - [ ] Test on smaller phones and in landscape mode.
@@ -115,9 +104,7 @@ Starter patterns held by the app instead of the firmware. **Part done.**
 
 - [ ] Sort HTTPS. We also need to make auto-update on the server or my PC.
 - [ ] Look at SEO for the website. **Part done:** page descriptions, `sitemap.xml` and `robots.txt` are there.
-- [ ] Build a web flasher.
 - [ ] Add a downloads page for the APK and firmware. **Part done:** there are app and firmware pages, but no download links on them.
-- [ ] Add Flutter to the website. It stalls on the second page? It pairs the prop, so can we work with that to make the web version work? Then I can just install it on iPhone as a PWA, or go to Wi-Fi?
 - [ ] Upload all designs so far.
 
 ## Hardware
@@ -168,9 +155,7 @@ An "SD NAND" chip is a soldered-on chip that works exactly like an SD card: no s
 
 ### Sound and lighting
 
-- [ ] Sound reactive: start with the phone's microphone (the app finds the beat and sends pulse / change-pattern commands). Later, a small I2S microphone on the ESP32-S3 board.
 - [ ] DMX: Art-Net/sACN on the prop itself is tight for RAM with Bluetooth on. Instead, the phone or a small ESP32 bridge box receives DMX and passes it on to the props.
-- [ ] Choreography timeline: line patterns up against a music track in the app; all props play the show in time.
 
 ### Multi-prop and games
 
