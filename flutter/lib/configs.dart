@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:PixelProps/app_theme.dart';
 import 'package:PixelProps/ui_kit.dart';
+import 'package:PixelProps/bar_slider.dart'; // 2.7 standby pattern sliders
+import 'package:PixelProps/prop_password.dart'; // 2.7 connection password
 import 'package:PixelProps/compat.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:PixelProps/appbar.dart';
@@ -764,6 +766,208 @@ class HoopParametersState extends State<HoopParameters> {
   int? _spokes; // 2.7
   int? _spokesPick; // 2.7 chosen on this page, sent by "Save to prop"
 
+  // 2.7 Dragon's spoke wiring, from the "pins: ..." lines in the reply to j?.
+  // null: no such line (older firmware, or not a dragon), so no buttons.
+  bool? _swap23; // 2.7 spokes 2 and 3 swapped (*dpins)
+  bool _swap24 = false; // 2.7 spokes 2 and 4 swapped (*dpins4, 4 spokes only)
+
+  /// 2.7 Reads the lines about swapped spokes: the reply to j? and to the two commands.
+  void _readPins(String line) { // 2.7
+    final m = RegExp(r'^2-([34]) (swapped|normal), restart$').firstMatch(line); // 2.7 "2-3 swapped, restart"
+    if (m != null) { // 2.7
+      final bool swapped = m.group(2) == 'swapped'; // 2.7
+      setState(() => m.group(1) == '3' ? _swap23 = swapped : _swap24 = swapped); // 2.7
+    } else if (line == 'pins: 2-4 swapped' || line == '2-4 swap (4 spk)') { // 2.7
+      setState(() => _swap24 = true); // 2.7
+    } else if (line == 'pins: 2-3 swapped') { // 2.7
+      setState(() => _swap23 = true); // 2.7
+    } else if (line == 'pins: 3 spokes' || line == 'pins: 4 spokes') { // 2.7
+      setState(() => _swap23 = false); // 2.7
+    } // 2.7
+  } // 2.7
+
+  /// 2.7 Asks first, because the prop restarts. Each send swaps them over.
+  Future<void> _swapPins(String command, String spokes) async { // 2.7
+    final bool? yes = await showDialog<bool>( // 2.7
+      context: context, // 2.7
+      builder: (context) => AlertDialog( // 2.7
+        title: Text('Swap spokes $spokes?'), // 2.7
+        content: const Text('The prop restarts to use the change, so you will need to reconnect.'), // 2.7
+        actions: [ // 2.7
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')), // 2.7
+          TextButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Swap')), // 2.7
+        ], // 2.7
+      ), // 2.7
+    ); // 2.7
+    if (yes != true) return; // 2.7
+    bleCharacteristic?.write(command.codeUnits).catchError((e) { // 2.7
+      print("Prop settings: could not send $command: $e"); // 2.7
+    }); // 2.7
+  } // 2.7
+
+  /// 2.7 "Spoke wiring": a button for *dpins and, with 4 spokes, one for *dpins4.
+  Widget _pinsCard() { // 2.7
+    final bool four = _spokes == 4; // 2.7
+    return SectionCard( // 2.7
+      title: 'Spoke wiring', // 2.7
+      icon: Icons.swap_horiz_rounded, // 2.7
+      subtitle: 'For a dragon with two spokes wired the wrong way round.', // 2.7
+      children: [ // 2.7
+        InfoRow('Spokes 2 and 3', _swap23! ? 'Swapped' : 'Normal'), // 2.7
+        SecondaryButton( // 2.7
+          icon: Icons.swap_horiz_rounded, // 2.7
+          label: 'Swap spokes 2 and 3', // 2.7
+          onPressed: () => _swapPins('*dpins', '2 and 3'), // 2.7
+        ), // 2.7
+        if (four) ...[ // 2.7
+          const SizedBox(height: 14), // 2.7
+          InfoRow('Spokes 2 and 4', _swap24 ? 'Swapped' : 'Normal'), // 2.7
+          SecondaryButton( // 2.7
+            icon: Icons.swap_horiz_rounded, // 2.7
+            label: 'Swap spokes 2 and 4', // 2.7
+            onPressed: () => _swapPins('*dpins4', '2 and 4'), // 2.7
+          ), // 2.7
+        ], // 2.7
+        HintText(four // 2.7
+            ? 'With 4 spokes, 2 and 4 is normally the one to swap. Press again to swap back.' // 2.7
+            : 'Press again to swap back.'), // 2.7
+      ], // 2.7
+    ); // 2.7
+  } // 2.7
+
+  // 2.7 Dragon's unlit centre and full width in tenths of a mm, from "size 372,4500"
+  // in the reply to j?. null: no such line (older firmware), so they can't be changed.
+  ({int unlit, int full})? _size; // 2.7
+  final TextEditingController _unlitController = TextEditingController(); // 2.7 mm
+  final TextEditingController _fullController = TextEditingController(); // 2.7 mm
+
+  /// 2.7 "37.2" as 372, or null if it isn't a number with at most one decimal.
+  int? _tenths(String? s) { // 2.7
+    final String t = (s ?? '').trim().replaceAll(',', '.'); // 2.7
+    return RegExp(r'^\d{1,4}(\.\d)?$').hasMatch(t) ? (double.parse(t) * 10).round() : null; // 2.7
+  } // 2.7
+
+  /// 2.7 Dragon: the two sizes the prop needs to draw pictures the right shape.
+  List<Widget> _sizeFields() => [ // 2.7
+        const SizedBox(height: 14), // 2.7
+        const FieldLabel('UNLIT CENTRE (MM)'), // 2.7
+        TextFormField( // 2.7
+          controller: _unlitController, // 2.7
+          keyboardType: const TextInputType.numberWithOptions(decimal: true), // 2.7
+          decoration: fieldDecoration(hint: 'e.g. 37.2', icon: Icons.adjust_rounded), // 2.7
+          validator: (v) { // 2.7
+            final int? n = _tenths(v), full = _tenths(_fullController.text); // 2.7
+            if (n == null || n > 3000) return 'Enter 0 to 300 mm'; // 2.7
+            if (full != null && n >= full) return 'Must be smaller than the full width'; // 2.7
+            return null; // 2.7
+          }, // 2.7
+        ), // 2.7
+        const HintText('The width of the middle that has no LEDs, across the staff from the first LED on one side to the first LED on the other.'), // 2.7
+        const SizedBox(height: 14), // 2.7
+        const FieldLabel('FULL WIDTH (MM)'), // 2.7
+        TextFormField( // 2.7
+          controller: _fullController, // 2.7
+          keyboardType: const TextInputType.numberWithOptions(decimal: true), // 2.7
+          decoration: fieldDecoration(hint: 'e.g. 450', icon: Icons.straighten_rounded), // 2.7
+          validator: (v) { // 2.7
+            final int? n = _tenths(v); // 2.7
+            return n == null || n < 500 || n > 20000 ? 'Enter 50 to 2000 mm' : null; // 2.7
+          }, // 2.7
+        ), // 2.7
+        const HintText('The width of the whole circle of light, to the outside of the last LEDs. The 30-LED dragon is 37.2 and 450.'), // 2.7
+      ]; // 2.7
+
+  bool? _passSet; // 2.7 "pass set 1" / "pass set 0" in the reply to j?. null: older firmware, no password
+
+  // 2.7 Dragon's standby pattern (the rainbow it plays when held still), from
+  // "rest 1,5,5" in the reply to j?: on or off, seconds still before it starts,
+  // sensitivity 1-9. null: no such line (older firmware, or not a dragon).
+  ({bool on, int secs, int sens})? _rest; // 2.7
+  int? _restSecsDrag, _restSensDrag; // 2.7 slider positions while being dragged (not sent yet)
+  DateTime? _restSentAt; // 2.7 when *drest was last sent
+  static const List<int> _restSecs = [1, 2, 3, 4, 5, 10, 20, 30, 60]; // 2.7 the middle one is the normal 5 s
+
+  /// 2.7 Sends all three, e.g. "*drest=1,5,5". The prop saves them and replies "rest 1,5,5".
+  void _sendRest({bool? on, int? secs, int? sens}) { // 2.7
+    final r = _rest; // 2.7
+    if (r == null) return; // 2.7
+    final n = (on: on ?? r.on, secs: secs ?? r.secs, sens: sens ?? r.sens); // 2.7
+    setState(() { // 2.7
+      _rest = n; // 2.7
+      _restSecsDrag = _restSensDrag = null; // 2.7
+    }); // 2.7
+    _restSentAt = DateTime.now(); // 2.7
+    final String text = '*drest=${n.on ? 1 : 0},${n.secs},${n.sens}'; // 2.7
+    bleCharacteristic?.write(text.codeUnits).catchError((e) { // 2.7
+      print("Prop settings: could not send $text: $e"); // 2.7
+    }); // 2.7
+  } // 2.7
+
+  /// 2.7 "Standby pattern": on / off, how long until it starts, how sensitive.
+  Widget _restCard() { // 2.7
+    final r = _rest; // 2.7
+    if (r == null) { // 2.7
+      return const SectionCard( // 2.7
+        title: 'Standby pattern', // 2.7
+        icon: Icons.bedtime_outlined, // 2.7
+        children: [HintText("Update the prop's firmware to change the standby pattern.")], // 2.7
+      ); // 2.7
+    } // 2.7
+    int at = _restSecs.indexWhere((s) => s >= r.secs); // 2.7 the nearest position at or above the prop's value
+    if (at < 0) at = _restSecs.length - 1; // 2.7
+    final int secs = _restSecsDrag == null ? r.secs : _restSecs[_restSecsDrag!]; // 2.7
+    final int sens = _restSensDrag ?? r.sens; // 2.7
+    Widget ends(String left, String right) => Row( // 2.7 words under a slider
+          mainAxisAlignment: MainAxisAlignment.spaceBetween, // 2.7
+          children: [ // 2.7
+            for (final t in [left, 'Normal', right]) // 2.7
+              Text(t, style: const TextStyle(color: AppColors.mutedText, fontSize: 12)), // 2.7
+          ], // 2.7
+        ); // 2.7
+    return SectionCard( // 2.7
+      title: 'Standby pattern', // 2.7
+      icon: Icons.bedtime_outlined, // 2.7
+      subtitle: 'The rainbow the dragon plays when it is held still.', // 2.7
+      children: [ // 2.7
+        SwitchListTile( // 2.7
+          contentPadding: EdgeInsets.zero, // 2.7
+          title: const Text('Play it when held still'), // 2.7
+          value: r.on, // 2.7
+          onChanged: (v) => _sendRest(on: v), // 2.7
+        ), // 2.7
+        if (r.on) ...[ // 2.7
+          InfoRow('Starts after', '$secs ${secs == 1 ? 'second' : 'seconds'}'), // 2.7
+          BarSlider( // 2.7
+            min: 0, // 2.7
+            max: _restSecs.length - 1, // 2.7
+            divisions: _restSecs.length - 1, // 2.7
+            bars: _restSecs.length, // 2.7
+            label: 'Time until standby', // 2.7
+            value: at.toDouble(), // 2.7
+            onDrag: (v) => setState(() => _restSecsDrag = v.round()), // 2.7
+            onChangeEnd: (v) => _sendRest(secs: _restSecs[v.round()]), // 2.7
+          ), // 2.7
+          ends('Sooner', 'Later'), // 2.7
+          const SizedBox(height: 14), // 2.7
+          InfoRow('Sensitivity', sens == 5 ? 'Normal' : '$sens of 9'), // 2.7
+          BarSlider( // 2.7
+            min: 1, // 2.7
+            max: 9, // 2.7
+            divisions: 8, // 2.7
+            bars: 9, // 2.7
+            label: 'Sensitivity', // 2.7
+            value: r.sens.toDouble(), // 2.7
+            onDrag: (v) => setState(() => _restSensDrag = v.round()), // 2.7
+            onChangeEnd: (v) => _sendRest(sens: v.round()), // 2.7
+          ), // 2.7
+          ends('Less', 'More'), // 2.7
+          const HintText('More: a small movement brings your pattern back. Less: it takes a bigger movement, so standby comes on more easily.'), // 2.7
+        ], // 2.7
+        const HintText('Changes are saved on the dragon straight away.'), // 2.7
+      ], // 2.7
+    ); // 2.7
+  } // 2.7
+
   /// 2.7 Sends the total adjustment, e.g. "*dtrim=-1". The prop replies "trim -1 deg".
   void _sendTrim(int n) { // 2.7
     setState(() { // 2.7
@@ -905,6 +1109,17 @@ class HoopParametersState extends State<HoopParameters> {
       } // 2.7
       await Future.delayed(Duration(milliseconds: 250)); // 2.7
     } // 2.7
+    // 2.7 Dragon size: also before the prop type, if it was changed or the staff isn't the 30-LED one
+    final int? unlit = _tenths(_unlitController.text), full = _tenths(_fullController.text); // 2.7
+    if ((prop_type ?? Constants.prop_type) == 'd' && _size != null && unlit != null && full != null && // 2.7
+        ((unlit: unlit, full: full) != _size || _dataP.number_leds != '30')) { // 2.7 until it is sent, the prop spaces the LEDs as on the 30-LED staff
+      try { // 2.7
+        await bleCharacteristic?.write('*dsize=$unlit,$full'.codeUnits); // 2.7
+      } catch (e) { // 2.7
+        print("Prop settings: could not send *dsize=$unlit,$full: $e"); // 2.7
+      } // 2.7
+      await Future.delayed(Duration(milliseconds: 250)); // 2.7
+    } // 2.7
     saveDataString("hoop_name", _dataP.hoop_name.toString());
     Constants.sendData("~" + (prop_type ?? Constants.prop_type), bleCharacteristic);
 
@@ -962,6 +1177,27 @@ class HoopParametersState extends State<HoopParameters> {
       final spokes = RegExp(r'^spokes ([34])$').firstMatch(line); // 2.7 "spokes 4"
       if (spokes != null) { // 2.7
         setState(() => _spokes = int.parse(spokes.group(1)!)); // 2.7
+      } // 2.7
+      _readPins(line); // 2.7
+      final size = Constants.parseDragonSize(line); // 2.7 "size 372,4500"
+      if (size != null) { // 2.7
+        if (_size == null) { // 2.7 only the first time: later replies must not undo typing
+          _unlitController.text = Constants.tenthsText(size.unlit); // 2.7
+          _fullController.text = Constants.tenthsText(size.full); // 2.7
+        } // 2.7
+        setState(() => _size = size); // 2.7
+      } // 2.7
+      if (line == 'pass set 1' || line == 'pass set 0') { // 2.7
+        setState(() => _passSet = line.endsWith('1')); // 2.7
+      } // 2.7
+      final rest = RegExp(r'^rest ([01]),(\d+),([1-9])$').firstMatch(line); // 2.7 "rest 1,5,5"
+      if (rest != null) { // 2.7
+        final got = (on: rest.group(1) == '1', secs: int.parse(rest.group(2)!), sens: int.parse(rest.group(3)!)); // 2.7
+        // 2.7 A late reply to an earlier change must not undo a newer one
+        final bool late = got != _rest && // 2.7
+            _restSentAt != null && // 2.7
+            DateTime.now().difference(_restSentAt!) < const Duration(seconds: 1); // 2.7
+        if (!late) setState(() => _rest = got); // 2.7
       } // 2.7
       final trim = RegExp(r'^trim (-?\d+) deg$').firstMatch(line); // 2.7 "trim -5 deg"
       if (trim != null) { // 2.7
@@ -1036,7 +1272,7 @@ class HoopParametersState extends State<HoopParameters> {
                         this._dataP.hoop_name = value ?? "";
                       }),
                   const SizedBox(height: 14),
-                  const FieldLabel('NUMBER OF LEDS'),
+                  FieldLabel(prop_type == 'd' ? 'LEDS ON ONE SPOKE' : 'NUMBER OF LEDS'), // 2.7
                   TextFormField(
                       controller: numberledsController,
                       keyboardType: TextInputType.number,
@@ -1056,9 +1292,13 @@ class HoopParametersState extends State<HoopParameters> {
                       onSaved: (String? value) {
                         this._dataP.number_leds = value ?? "";
                       }),
-                  // Dragon: 30 LEDs per spoke (144/m, new hardware; was 26). A future 2020-LED dragon will need its own count. // 2.7
-                  if (prop_type == 'd') // 2.7 only shown when Pixel Dragon is picked
-                    const HintText('Pixel Dragon: use 30, the LEDs on one spoke. Switch the prop off and on after saving.'), // was: use 26
+                  if (prop_type == 'd') ...[ // 2.7 only shown when Pixel Dragon is picked
+                    const HintText('Count the LEDs on one spoke, for example 30 or 80. Switch the prop off and on after saving.'), // 2.7 was: use 30
+                    if (_size != null) // 2.7
+                      ..._sizeFields() // 2.7
+                    else // 2.7 older firmware: always the 30-LED staff's size
+                      const HintText("Update the prop's firmware to set the size of the unlit centre."), // 2.7
+                  ], // 2.7
                 ],
               ),
               SectionCard(
@@ -1113,6 +1353,11 @@ class HoopParametersState extends State<HoopParameters> {
                   if (_trim != null) _trimControls(), // 2.7 dragon on firmware 2.7.021+ only
                 ],
               ),
+              if (prop_type == 'd' && _swap23 != null) _pinsCard(), // 2.7 dragon only
+              if (prop_type == 'd') _restCard(), // 2.7 dragon only
+              PropPasswordCard(bleCharacteristic, // 2.7
+                  // 2.7 2.7.046 has the password but no way back in if it is forgotten, so there it can only be changed or removed
+                  isSet: _passSet == true || Constants.propFirmwareAtLeast(2, 7, 47) ? _passSet : null), // 2.7
               SectionCard(
                 title: 'Start-up',
                 icon: Icons.power_settings_new_rounded,
@@ -1312,6 +1557,8 @@ class aboutHoopState extends State<aboutHoop> {
 
   StreamSubscription<String>? _infoSub; // 2.7
   bool _refreshing = false; // 2.7
+  int? _leds; // 2.7 dragon only: LEDs per spoke, from "type d, 30 LEDs" in the reply to j?
+  ({int unlit, int full})? _size; // 2.7 from "size 372,4500"
   // Full prop software version with build number, e.g. "2.7.002", from the
   // prop's "version 2.7.002" reply to j?. null: no reply (older firmware).
   String? _propVersionFull;
@@ -1335,6 +1582,16 @@ class aboutHoopState extends State<aboutHoop> {
       final upright = RegExp(r'^upright (\d+) deg$').firstMatch(line); // 2.7 "upright 137 deg"
       if (upright != null) { // 2.7
         setState(() => _uprightCal = '${upright.group(1)}°'); // 2.7
+        return; // 2.7
+      } // 2.7
+      final leds = RegExp(r'^type d, (\d+) LEDs$').firstMatch(line); // 2.7 "type d, 30 LEDs"
+      if (leds != null) { // 2.7
+        setState(() => _leds = int.parse(leds.group(1)!)); // 2.7
+        return; // 2.7
+      } // 2.7
+      final size = Constants.parseDragonSize(line); // 2.7
+      if (size != null) { // 2.7
+        setState(() => _size = size); // 2.7
         return; // 2.7
       } // 2.7
       if (line == 'upright not set') { // 2.7 other "upright ..." lines are ignored
@@ -1697,6 +1954,13 @@ class aboutHoopState extends State<aboutHoop> {
                   '${Constants.propvMa}.${Constants.propvMi ?? "0"}'),
             if (_uprightCal != null) // 2.7 dragon only
               InfoRow('Upright calibration', _uprightCal!), // 2.7
+            if (_leds != null) ...[ // 2.7 dragon only
+              InfoRow('LEDs on one spoke', '$_leds'), // 2.7
+              if (_size != null) ...[ // 2.7
+                InfoRow('Unlit centre', '${Constants.tenthsText(_size!.unlit)} mm'), // 2.7
+                InfoRow('Full width', '${Constants.tenthsText(_size!.full)} mm'), // 2.7
+              ], // 2.7
+            ], // 2.7
           ],
         ),
         SectionCard(

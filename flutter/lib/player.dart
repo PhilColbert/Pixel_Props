@@ -212,7 +212,7 @@ class _PlayerDisplay extends State<PlayerDisplay> {
                           style: heading(size: 17, colour: AppColors.text)),
                       const SizedBox(height: 6),
                       Row(children: [
-                        _chip(Icons.timer_outlined, "${now[2]}s"),
+                        _chip(Icons.timer_outlined, Constants.seqTimeText(now[2], "s")),
                         _chip(Icons.brightness_6_outlined, "${now[3]}"),
                         _chip(Icons.speed_rounded, "${now[4]}"),
                       ]),
@@ -281,7 +281,7 @@ class _PlayerDisplay extends State<PlayerDisplay> {
                                       ? FontWeight.w600
                                       : FontWeight.w400)),
                         ),
-                        Text("${row[2]}s · ${row[3]} · ${row[4]}",
+                        Text("${Constants.seqTimeText(row[2], "s")} · ${row[3]} · ${row[4]}",
                             style: const TextStyle(
                                 color: AppColors.mutedText, fontSize: 12)),
                       ]),

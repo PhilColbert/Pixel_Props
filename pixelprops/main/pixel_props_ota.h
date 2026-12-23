@@ -33,6 +33,9 @@ void update_log(const char *fmt, ...); // 2.7
 void update_leds(int filled, bool blink); // 2.7
 /* 2.7.029 LED 5 flashing purple while the prop gets ready for the download: turn it on/off. */ // 2.7
 void update_busy_blink(void); // 2.7
+/* 2.7.050 LED 8 pulsing purple all through an update: delay(ms) that keeps it going, and stop. */ // 2.7
+void update_wait(int ms); // 2.7
+void update_pulse_stop(void); // 2.7
 
 
 #endif /* OTA_H */

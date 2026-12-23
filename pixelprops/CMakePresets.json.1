@@ -1,0 +1,23 @@
+{
+  "version": 3,
+  "configurePresets": [
+    {
+      "name": "esp32",
+      "displayName": "Classic ESP32",
+      "generator": "Ninja",
+      "binaryDir": "build_esp32",
+      "cacheVariables": {
+        "IDF_TARGET": "esp32"
+      }
+    },
+    {
+      "name": "s3",
+      "displayName": "ESP32-S3",
+      "generator": "Ninja",
+      "binaryDir": "build_s3",
+      "cacheVariables": {
+        "IDF_TARGET": "esp32s3"
+      }
+    }
+  ]
+}

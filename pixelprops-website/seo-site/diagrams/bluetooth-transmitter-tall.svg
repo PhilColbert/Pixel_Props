@@ -1,0 +1,263 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 1160" width="600" height="1160" role="img" aria-labelledby="t d" font-family="Inter, system-ui, sans-serif">
+<title id="t">Pixel Conductor controlling several LED props</title>
+<desc id="d">A phone running the Pixel Props app connects over Bluetooth to a Pixel Conductor, a Bluetooth transmitter. It is an ESP32 board with an 18650 battery in a holder. Dashed Bluetooth lines join it to four props with example names: My hoop, My poi, My dragon and My fans.</desc>
+<rect width="600" height="1160" rx="20" fill="#0B0D10"/>
+<text x="300" y="52" fill="#E9EEF5" font-size="32" font-weight="800" text-anchor="middle">One conductor, all your props</text>
+<text x="300" y="88" fill="#8A96A8" font-size="25" font-weight="500" text-anchor="middle">Dashed lines are Bluetooth</text>
+<g transform="translate(46 250) scale(1)">
+<rect x="0" y="0" width="110" height="210" rx="16" fill="#1C232D" stroke="#8A96A8" stroke-width="3"/>
+<rect x="9" y="22" width="92" height="164" rx="4" fill="#0B0D10" stroke="#273140" stroke-width="2"/>
+<path d="M44,11 H66" fill="none" stroke="#8A96A8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="55" cy="198" r="5" fill="#8A96A8"/>
+<rect x="16" y="32" width="78" height="29" rx="6" fill="#151A21" stroke="#273140" stroke-width="2"/>
+<circle cx="30" cy="46.5" r="7" fill="#40E0FF"/>
+<path d="M44,46.5 H84" fill="none" stroke="#8A96A8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="16" y="69" width="78" height="29" rx="6" fill="#151A21" stroke="#273140" stroke-width="2"/>
+<circle cx="30" cy="83.5" r="7" fill="#FF8A3D"/>
+<path d="M44,83.5 H72" fill="none" stroke="#8A96A8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="16" y="106" width="78" height="29" rx="6" fill="#151A21" stroke="#273140" stroke-width="2"/>
+<circle cx="30" cy="120.5" r="7" fill="#3DDC84"/>
+<path d="M44,120.5 H84" fill="none" stroke="#8A96A8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="16" y="143" width="78" height="29" rx="6" fill="#151A21" stroke="#273140" stroke-width="2"/>
+<circle cx="30" cy="157.5" r="7" fill="#B98CFF"/>
+<path d="M44,157.5 H72" fill="none" stroke="#8A96A8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="101" y="496" fill="#E9EEF5" font-size="26" font-weight="700" text-anchor="middle">Pixel</text>
+<text x="101" y="527" fill="#E9EEF5" font-size="26" font-weight="700" text-anchor="middle">Props app</text>
+<path d="M170,355 H240" fill="none" stroke="#40E0FF" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 11"/>
+<text x="410" y="142" fill="#40E0FF" font-size="34" font-weight="800" text-anchor="middle">Pixel Conductor</text>
+<g transform="translate(256 160) scale(1.1)">
+<rect x="0" y="0" width="280" height="400" rx="14" fill="#14324A" stroke="#40E0FF" stroke-width="3"/>
+<rect x="7" y="29" width="10" height="10" rx="2" fill="#FFC23D"/>
+<circle cx="12" cy="34" r="2" fill="#0B0D10"/>
+<rect x="133" y="29" width="10" height="10" rx="2" fill="#FFC23D"/>
+<circle cx="138" cy="34" r="2" fill="#0B0D10"/>
+<rect x="7" y="51" width="10" height="10" rx="2" fill="#FFC23D"/>
+<circle cx="12" cy="56" r="2" fill="#0B0D10"/>
+<rect x="133" y="51" width="10" height="10" rx="2" fill="#FFC23D"/>
+<circle cx="138" cy="56" r="2" fill="#0B0D10"/>
+<rect x="7" y="73" width="10" height="10" rx="2" fill="#FFC23D"/>
+<circle cx="12" cy="78" r="2" fill="#0B0D10"/>
+<rect x="133" y="73" width="10" height="10" rx="2" fill="#FFC23D"/>
+<circle cx="138" cy="78" r="2" fill="#0B0D10"/>
+<rect x="7" y="95" width="10" height="10" rx="2" fill="#FFC23D"/>
+<circle cx="12" cy="100" r="2" fill="#0B0D10"/>
+<rect x="133" y="95" width="10" height="10" rx="2" fill="#FFC23D"/>
+<circle cx="138" cy="100" r="2" fill="#0B0D10"/>
+<rect x="7" y="117" width="10" height="10" rx="2" fill="#FFC23D"/>
+<circle cx="12" cy="122" r="2" fill="#0B0D10"/>
+<rect x="133" y="117" width="10" height="10" rx="2" fill="#FFC23D"/>
+<circle cx="138" cy="122" r="2" fill="#0B0D10"/>
+<rect x="7" y="139" width="10" height="10" rx="2" fill="#FFC23D"/>
+<circle cx="12" cy="144" r="2" fill="#0B0D10"/>
+<rect x="133" y="139" width="10" height="10" rx="2" fill="#FFC23D"/>
+<circle cx="138" cy="144" r="2" fill="#0B0D10"/>
+<rect x="7" y="161" width="10" height="10" rx="2" fill="#FFC23D"/>
+<circle cx="12" cy="166" r="2" fill="#0B0D10"/>
+<rect x="133" y="161" width="10" height="10" rx="2" fill="#FFC23D"/>
+<circle cx="138" cy="166" r="2" fill="#0B0D10"/>
+<rect x="7" y="183" width="10" height="10" rx="2" fill="#FFC23D"/>
+<circle cx="12" cy="188" r="2" fill="#0B0D10"/>
+<rect x="133" y="183" width="10" height="10" rx="2" fill="#FFC23D"/>
+<circle cx="138" cy="188" r="2" fill="#0B0D10"/>
+<rect x="7" y="205" width="10" height="10" rx="2" fill="#FFC23D"/>
+<circle cx="12" cy="210" r="2" fill="#0B0D10"/>
+<rect x="133" y="205" width="10" height="10" rx="2" fill="#FFC23D"/>
+<circle cx="138" cy="210" r="2" fill="#0B0D10"/>
+<rect x="7" y="227" width="10" height="10" rx="2" fill="#FFC23D"/>
+<circle cx="12" cy="232" r="2" fill="#0B0D10"/>
+<rect x="133" y="227" width="10" height="10" rx="2" fill="#FFC23D"/>
+<circle cx="138" cy="232" r="2" fill="#0B0D10"/>
+<rect x="7" y="249" width="10" height="10" rx="2" fill="#FFC23D"/>
+<circle cx="12" cy="254" r="2" fill="#0B0D10"/>
+<rect x="133" y="249" width="10" height="10" rx="2" fill="#FFC23D"/>
+<circle cx="138" cy="254" r="2" fill="#0B0D10"/>
+<rect x="7" y="271" width="10" height="10" rx="2" fill="#FFC23D"/>
+<circle cx="12" cy="276" r="2" fill="#0B0D10"/>
+<rect x="133" y="271" width="10" height="10" rx="2" fill="#FFC23D"/>
+<circle cx="138" cy="276" r="2" fill="#0B0D10"/>
+<rect x="7" y="293" width="10" height="10" rx="2" fill="#FFC23D"/>
+<circle cx="12" cy="298" r="2" fill="#0B0D10"/>
+<rect x="133" y="293" width="10" height="10" rx="2" fill="#FFC23D"/>
+<circle cx="138" cy="298" r="2" fill="#0B0D10"/>
+<rect x="7" y="315" width="10" height="10" rx="2" fill="#FFC23D"/>
+<circle cx="12" cy="320" r="2" fill="#0B0D10"/>
+<rect x="133" y="315" width="10" height="10" rx="2" fill="#FFC23D"/>
+<circle cx="138" cy="320" r="2" fill="#0B0D10"/>
+<rect x="7" y="337" width="10" height="10" rx="2" fill="#FFC23D"/>
+<circle cx="12" cy="342" r="2" fill="#0B0D10"/>
+<rect x="133" y="337" width="10" height="10" rx="2" fill="#FFC23D"/>
+<circle cx="138" cy="342" r="2" fill="#0B0D10"/>
+<rect x="7" y="359" width="10" height="10" rx="2" fill="#FFC23D"/>
+<circle cx="12" cy="364" r="2" fill="#0B0D10"/>
+<rect x="133" y="359" width="10" height="10" rx="2" fill="#FFC23D"/>
+<circle cx="138" cy="364" r="2" fill="#0B0D10"/>
+<rect x="28" y="16" width="94" height="134" rx="4" fill="#0B0D10" stroke="#8A96A8" stroke-width="2"/>
+<path d="M38,44 V26 H50 V44 H62 V26 H74 V44 H86 V26 H98 V44 H110 V26" fill="none" stroke="#FFC23D" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="36" y="56" width="78" height="84" rx="4" fill="#B8C2D0" stroke="#E9EEF5" stroke-width="2"/>
+<text x="75" y="104" fill="#0B0D10" font-size="20" font-weight="800" text-anchor="middle">ESP32</text>
+<rect x="44" y="176" width="28" height="28" rx="3" fill="#0B0D10" stroke="#8A96A8" stroke-width="2"/>
+<rect x="86" y="180" width="22" height="18" rx="3" fill="#0B0D10" stroke="#8A96A8" stroke-width="2"/>
+<circle cx="58" cy="236" r="5" fill="#FF4D4D"/>
+<circle cx="92" cy="236" r="5" fill="#3DDC84"/>
+<rect x="30" y="300" width="28" height="28" rx="4" fill="#B8C2D0" stroke="#8A96A8" stroke-width="2"/>
+<circle cx="44" cy="314" r="8" fill="#273140"/>
+<rect x="92" y="300" width="28" height="28" rx="4" fill="#B8C2D0" stroke="#8A96A8" stroke-width="2"/>
+<circle cx="106" cy="314" r="8" fill="#273140"/>
+<rect x="50" y="366" width="50" height="44" rx="5" fill="#B8C2D0" stroke="#E9EEF5" stroke-width="2"/>
+<rect x="59" y="392" width="32" height="9" rx="3" fill="#0B0D10" stroke="#0B0D10" stroke-width="2"/>
+<rect x="158" y="14" width="108" height="372" rx="8" fill="#0B0D10" stroke="#8A96A8" stroke-width="2"/>
+<path d="M192,26 H232" fill="none" stroke="#8A96A8" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M196,374 q4,-10 8,0 t8,0 t8,0 t8,0" fill="none" stroke="#8A96A8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="196" y="32" width="32" height="14" rx="3" fill="#B8C2D0" stroke="#E9EEF5" stroke-width="2"/>
+<rect x="172" y="44" width="80" height="318" rx="10" fill="#1F7A4D" stroke="#3DDC84" stroke-width="2"/>
+<rect x="172" y="44" width="80" height="34" rx="8" fill="#0B0D10" stroke="#3DDC84" stroke-width="2"/>
+<text x="212" y="70" fill="#E9EEF5" font-size="26" font-weight="800" text-anchor="middle">+</text>
+<text transform="translate(223 220) rotate(-90)" fill="#E9EEF5" font-size="32" font-weight="800" text-anchor="middle" letter-spacing="2">18650</text>
+<text x="212" y="350" fill="#E9EEF5" font-size="26" font-weight="800" text-anchor="middle">–</text>
+</g>
+<text x="338" y="646" fill="#E9EEF5" font-size="26" font-weight="700" text-anchor="middle">ESP32</text>
+<text x="338" y="676" fill="#E9EEF5" font-size="26" font-weight="700" text-anchor="middle">board</text>
+<text x="489" y="646" fill="#E9EEF5" font-size="26" font-weight="700" text-anchor="middle">18650</text>
+<text x="489" y="676" fill="#E9EEF5" font-size="26" font-weight="700" text-anchor="middle">battery</text>
+<path d="M289.7,702.3 A16,16 0 0 0 310.3,702.3" fill="none" stroke="#40E0FF" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M279.4,714.5 A32,32 0 0 0 320.6,714.5" fill="none" stroke="#40E0FF" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M269.1,726.8 A48,48 0 0 0 330.9,726.8" fill="none" stroke="#40E0FF" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M285,756 V848 H269" fill="none" stroke="#40E0FF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 10"/>
+<rect x="24" y="730" width="240" height="192" rx="14" fill="#151A21" stroke="#273140" stroke-width="2"/>
+<g transform="translate(66 744) scale(1.2)">
+<circle cx="65" cy="55" r="48" fill="none" stroke="#3A4556" stroke-width="11"/>
+<circle cx="113" cy="55" r="4" fill="#FF4D4D"/>
+<circle cx="111.4" cy="67.4" r="4" fill="#FF8A3D"/>
+<circle cx="106.6" cy="79" r="4" fill="#FFC23D"/>
+<circle cx="98.9" cy="88.9" r="4" fill="#3DDC84"/>
+<circle cx="89" cy="96.6" r="4" fill="#40E0FF"/>
+<circle cx="77.4" cy="101.4" r="4" fill="#6E7BFF"/>
+<circle cx="65" cy="103" r="4" fill="#B98CFF"/>
+<circle cx="52.6" cy="101.4" r="4" fill="#FF4D4D"/>
+<circle cx="41" cy="96.6" r="4" fill="#FF8A3D"/>
+<circle cx="31.1" cy="88.9" r="4" fill="#FFC23D"/>
+<circle cx="23.4" cy="79" r="4" fill="#3DDC84"/>
+<circle cx="18.6" cy="67.4" r="4" fill="#40E0FF"/>
+<circle cx="17" cy="55" r="4" fill="#6E7BFF"/>
+<circle cx="18.6" cy="42.6" r="4" fill="#B98CFF"/>
+<circle cx="23.4" cy="31" r="4" fill="#FF4D4D"/>
+<circle cx="31.1" cy="21.1" r="4" fill="#FF8A3D"/>
+<circle cx="41" cy="13.4" r="4" fill="#FFC23D"/>
+<circle cx="52.6" cy="8.6" r="4" fill="#3DDC84"/>
+<circle cx="65" cy="7" r="4" fill="#40E0FF"/>
+<circle cx="77.4" cy="8.6" r="4" fill="#6E7BFF"/>
+<circle cx="89" cy="13.4" r="4" fill="#B98CFF"/>
+<circle cx="98.9" cy="21.1" r="4" fill="#FF4D4D"/>
+<circle cx="106.6" cy="31" r="4" fill="#FF8A3D"/>
+<circle cx="111.4" cy="42.6" r="4" fill="#FFC23D"/>
+</g>
+<text x="144" y="908" fill="#E9EEF5" font-size="27" font-weight="700" text-anchor="middle">My hoop</text>
+<path d="M315,756 V848 H331" fill="none" stroke="#40E0FF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 10"/>
+<rect x="336" y="730" width="240" height="192" rx="14" fill="#151A21" stroke="#273140" stroke-width="2"/>
+<g transform="translate(378 744) scale(1.2)">
+<g transform="rotate(8 34 8)">
+<circle cx="34" cy="8" r="7" fill="none" stroke="#8A96A8" stroke-width="3"/>
+<path d="M34,15 V48" fill="none" stroke="#8A96A8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="25" y="46" width="18" height="62" rx="9" fill="#1C232D" stroke="#8A96A8" stroke-width="2"/>
+<circle cx="34" cy="56" r="4" fill="#FF4D4D"/>
+<circle cx="34" cy="64.4" r="4" fill="#FF8A3D"/>
+<circle cx="34" cy="72.8" r="4" fill="#FFC23D"/>
+<circle cx="34" cy="81.2" r="4" fill="#3DDC84"/>
+<circle cx="34" cy="89.6" r="4" fill="#40E0FF"/>
+<circle cx="34" cy="98" r="4" fill="#6E7BFF"/>
+</g>
+<g transform="rotate(-8 92 8)">
+<circle cx="92" cy="8" r="7" fill="none" stroke="#8A96A8" stroke-width="3"/>
+<path d="M92,15 V48" fill="none" stroke="#8A96A8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="83" y="46" width="18" height="62" rx="9" fill="#1C232D" stroke="#8A96A8" stroke-width="2"/>
+<circle cx="92" cy="56" r="4" fill="#3DDC84"/>
+<circle cx="92" cy="64.4" r="4" fill="#40E0FF"/>
+<circle cx="92" cy="72.8" r="4" fill="#6E7BFF"/>
+<circle cx="92" cy="81.2" r="4" fill="#B98CFF"/>
+<circle cx="92" cy="89.6" r="4" fill="#FF4D4D"/>
+<circle cx="92" cy="98" r="4" fill="#FF8A3D"/>
+</g>
+</g>
+<text x="456" y="908" fill="#E9EEF5" font-size="27" font-weight="700" text-anchor="middle">My poi</text>
+<path d="M295,756 V1054 H269" fill="none" stroke="#40E0FF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 10"/>
+<rect x="24" y="936" width="240" height="192" rx="14" fill="#151A21" stroke="#273140" stroke-width="2"/>
+<g transform="translate(66 950) scale(1.2)">
+<path d="M34,55 H96" fill="none" stroke="#8A96A8" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M54,55 H76" fill="none" stroke="#3A4556" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M34,55 L5,55" fill="none" stroke="#3A4556" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="22" cy="55" r="3.8" fill="#FF4D4D"/>
+<circle cx="13.5" cy="55" r="3.8" fill="#FF8A3D"/>
+<circle cx="5" cy="55" r="3.8" fill="#FFC23D"/>
+<path d="M34,55 L48.5,26.4" fill="none" stroke="#3A4556" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="40" cy="43.7" r="3.8" fill="#FFC23D"/>
+<circle cx="44.2" cy="35.1" r="3.8" fill="#3DDC84"/>
+<circle cx="48.5" cy="26.4" r="3.8" fill="#40E0FF"/>
+<path d="M34,55 L48.5,83.6" fill="none" stroke="#3A4556" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="40" cy="66.3" r="3.8" fill="#40E0FF"/>
+<circle cx="44.2" cy="74.9" r="3.8" fill="#6E7BFF"/>
+<circle cx="48.5" cy="83.6" r="3.8" fill="#B98CFF"/>
+<circle cx="34" cy="55" r="8" fill="#E9EEF5"/>
+<path d="M96,55 L125,55" fill="none" stroke="#3A4556" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="108" cy="55" r="3.8" fill="#FF4D4D"/>
+<circle cx="116.5" cy="55" r="3.8" fill="#FF8A3D"/>
+<circle cx="125" cy="55" r="3.8" fill="#FFC23D"/>
+<path d="M96,55 L81.5,83.6" fill="none" stroke="#3A4556" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="90" cy="66.3" r="3.8" fill="#FFC23D"/>
+<circle cx="85.8" cy="74.9" r="3.8" fill="#3DDC84"/>
+<circle cx="81.5" cy="83.6" r="3.8" fill="#40E0FF"/>
+<path d="M96,55 L81.5,26.4" fill="none" stroke="#3A4556" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="90" cy="43.7" r="3.8" fill="#40E0FF"/>
+<circle cx="85.8" cy="35.1" r="3.8" fill="#6E7BFF"/>
+<circle cx="81.5" cy="26.4" r="3.8" fill="#B98CFF"/>
+<circle cx="96" cy="55" r="8" fill="#E9EEF5"/>
+</g>
+<text x="144" y="1114" fill="#E9EEF5" font-size="27" font-weight="700" text-anchor="middle">My dragon</text>
+<path d="M305,756 V1054 H331" fill="none" stroke="#40E0FF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 10"/>
+<rect x="336" y="936" width="240" height="192" rx="14" fill="#151A21" stroke="#273140" stroke-width="2"/>
+<g transform="translate(378 950) scale(1.2)">
+<g transform="rotate(0 32 88)">
+<path d="M29.4,74.6 L3.1,20.7" fill="none" stroke="#3A4556" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="22.4" cy="60.2" r="3.6" fill="#FF4D4D"/>
+<circle cx="17.5" cy="50.3" r="3.6" fill="#FF8A3D"/>
+<circle cx="12.7" cy="40.5" r="3.6" fill="#FFC23D"/>
+<circle cx="7.9" cy="30.6" r="3.6" fill="#3DDC84"/>
+<circle cx="3.1" cy="20.7" r="3.6" fill="#40E0FF"/>
+<path d="M32,74 L32,14" fill="none" stroke="#3A4556" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="32" cy="58" r="3.6" fill="#FFC23D"/>
+<circle cx="32" cy="47" r="3.6" fill="#3DDC84"/>
+<circle cx="32" cy="36" r="3.6" fill="#40E0FF"/>
+<circle cx="32" cy="25" r="3.6" fill="#6E7BFF"/>
+<circle cx="32" cy="14" r="3.6" fill="#B98CFF"/>
+<path d="M34.6,74.6 L60.9,20.7" fill="none" stroke="#3A4556" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="41.6" cy="60.2" r="3.6" fill="#40E0FF"/>
+<circle cx="46.5" cy="50.3" r="3.6" fill="#6E7BFF"/>
+<circle cx="51.3" cy="40.5" r="3.6" fill="#B98CFF"/>
+<circle cx="56.1" cy="30.6" r="3.6" fill="#FF4D4D"/>
+<circle cx="60.9" cy="20.7" r="3.6" fill="#FF8A3D"/>
+<circle cx="32" cy="92" r="12" fill="#0B0D10" stroke="#8A96A8" stroke-width="5"/>
+</g>
+<g transform="rotate(0 98 88)">
+<path d="M95.4,74.6 L69.1,20.7" fill="none" stroke="#3A4556" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="88.4" cy="60.2" r="3.6" fill="#3DDC84"/>
+<circle cx="83.5" cy="50.3" r="3.6" fill="#40E0FF"/>
+<circle cx="78.7" cy="40.5" r="3.6" fill="#6E7BFF"/>
+<circle cx="73.9" cy="30.6" r="3.6" fill="#B98CFF"/>
+<circle cx="69.1" cy="20.7" r="3.6" fill="#FF4D4D"/>
+<path d="M98,74 L98,14" fill="none" stroke="#3A4556" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="98" cy="58" r="3.6" fill="#6E7BFF"/>
+<circle cx="98" cy="47" r="3.6" fill="#B98CFF"/>
+<circle cx="98" cy="36" r="3.6" fill="#FF4D4D"/>
+<circle cx="98" cy="25" r="3.6" fill="#FF8A3D"/>
+<circle cx="98" cy="14" r="3.6" fill="#FFC23D"/>
+<path d="M100.6,74.6 L126.9,20.7" fill="none" stroke="#3A4556" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="107.6" cy="60.2" r="3.6" fill="#FF4D4D"/>
+<circle cx="112.5" cy="50.3" r="3.6" fill="#FF8A3D"/>
+<circle cx="117.3" cy="40.5" r="3.6" fill="#FFC23D"/>
+<circle cx="122.1" cy="30.6" r="3.6" fill="#3DDC84"/>
+<circle cx="126.9" cy="20.7" r="3.6" fill="#40E0FF"/>
+<circle cx="98" cy="92" r="12" fill="#0B0D10" stroke="#8A96A8" stroke-width="5"/>
+</g>
+</g>
+<text x="456" y="1114" fill="#E9EEF5" font-size="27" font-weight="700" text-anchor="middle">My fans</text>
+</svg>

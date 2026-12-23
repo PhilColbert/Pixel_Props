@@ -3,7 +3,7 @@
 // firmware 2.7.027 or later; older firmware (2.7.024+) plays it in plain fire
 // colours.
 //
-// The animations are in assets/images (fireblaze, firedragon, fireswirl .bmp).
+// The animations are in assets/images (firering, firetorch, firewhirl, fireblaze .bmp). // 2.7 firedragon and fireswirl are no longer used
 // They are dragon animation files in which each pixel's colour number is its
 // heat (0 black - 255 hottest) and bytes 50-53 hold "FIRE", so the prop can
 // recolour them by changing only the colour table.
@@ -35,9 +35,11 @@ import 'package:PixelProps/constants.dart' as Constants;
 
 /// Name on the prop (and of the asset file) -> name on screen.
 const Map<String, String> fireAnimations = {
+  'firering': 'Ring', // 2.7
+  'firetorch': 'Torch', // 2.7
+  'firewhirl': 'Whirl', // 2.7
   'fireblaze': 'Blaze',
-  'firedragon': 'Flicker',
-  'fireswirl': 'Swirl',
+  // 2.7 were: 'firedragon': 'Flicker' and 'fireswirl': 'Swirl'
 };
 
 /// Speeds a colour can start at: 0.5 to 4 turns a second in halves (in tenths).
@@ -60,6 +62,8 @@ class FireDragonCard extends StatelessWidget {
     required this.changed, // 2.7
     required this.upload,
     required this.play,
+    required this.addToSequence, // 2.7
+    required this.startWith, // 2.7
   });
 
   final BluetoothCharacteristic? bleCharacteristic;
@@ -74,6 +78,13 @@ class FireDragonCard extends StatelessWidget {
   /// Sends one animation from the app's assets. True when it is on the prop.
   final Future<bool> Function(String name) upload;
   final void Function(String name) play;
+
+  /// 2.7 Adds an animation to the end of the sequence on the Sequence page.
+  final void Function(String name) addToSequence; // 2.7
+
+  /// 2.7 Replaces the prop's sequence with this one animation, played for good.
+  /// True when it was sent.
+  final Future<bool> Function(String name) startWith; // 2.7
 
   @override
   Widget build(BuildContext context) {
@@ -92,7 +103,9 @@ class FireDragonCard extends StatelessWidget {
                 onProp: onProp,
                 changed: changed, // 2.7
                 upload: upload,
-                play: play))),
+                play: play,
+                addToSequence: addToSequence, // 2.7
+                startWith: startWith))), // 2.7
       ),
     );
   }
@@ -116,6 +129,8 @@ class FireDragonPage extends StatefulWidget {
     required this.changed, // 2.7
     required this.upload,
     required this.play,
+    required this.addToSequence, // 2.7
+    required this.startWith, // 2.7
   });
 
   final BluetoothCharacteristic? bleCharacteristic;
@@ -124,6 +139,13 @@ class FireDragonPage extends StatefulWidget {
   final Future<bool> Function(String name) changed; // 2.7
   final Future<bool> Function(String name) upload;
   final void Function(String name) play;
+
+  /// 2.7 Adds an animation to the end of the sequence on the Sequence page.
+  final void Function(String name) addToSequence; // 2.7
+
+  /// 2.7 Replaces the prop's sequence with this one animation, played for good.
+  /// True when it was sent.
+  final Future<bool> Function(String name) startWith; // 2.7
 
   @override
   State<FireDragonPage> createState() => _FireDragonPageState();
@@ -391,6 +413,64 @@ class _FireDragonPageState extends State<FireDragonPage> {
     widget.play(_anim);
   }
 
+  /// 2.7 The animation is on the dragon, and it will remember these colours
+  /// when it is switched off. A sequence plays the fire in the saved colours.
+  Future<bool> _readyForSequence() async { // 2.7
+    if (!widget.isConnected()) { // 2.7
+      Constants.pleaseconnect(context); // 2.7
+      return false; // 2.7
+    } // 2.7
+    if (!widget.onProp(_anim) && !await _offerUpload(only: _anim)) return false; // 2.7
+    if (!mounted) return false; // 2.7
+    if (_loaded && _unsaved) await _save(); // 2.7
+    return mounted; // 2.7
+  } // 2.7
+
+  Future<void> _addToSequence() async { // 2.7
+    final String name = _anim; // 2.7
+    if (!await _readyForSequence()) return; // 2.7
+    widget.addToSequence(name); // 2.7
+    _say('Added ${fireAnimations[name]} to the end of the sequence. Set its time on the Sequence page, then press Run on prop.'); // 2.7
+  } // 2.7
+
+  Future<void> _startWith() async { // 2.7
+    final String name = _anim; // 2.7
+    if (!widget.isConnected()) { // 2.7
+      Constants.pleaseconnect(context); // 2.7
+      return; // 2.7
+    } // 2.7
+    final yes = await showDialog<bool>( // 2.7
+      context: context, // 2.7
+      builder: (c) => AlertDialog( // 2.7
+        title: Text('Run Fire Dragon at start-up?'), // 2.7
+        content: Text( // 2.7
+            'This replaces the sequence on the dragon with just ${fireAnimations[name]}, which plays until you choose something else.\n\n' // 2.7
+            'Sequences saved on this phone are not changed. If the one on the dragon isn\'t saved on a phone, it will be lost.'), // 2.7
+        actions: [ // 2.7
+          TextButton( // 2.7
+              onPressed: () => Navigator.of(c).pop(false), // 2.7
+              child: const Text('Cancel')), // 2.7
+          FilledButton( // 2.7
+              onPressed: () => Navigator.of(c).pop(true), // 2.7
+              child: const Text('Replace')), // 2.7
+        ], // 2.7
+      ), // 2.7
+    ); // 2.7
+    if (yes != true || !mounted || !await _readyForSequence()) return; // 2.7
+    setState(() => _uploading = true); // 2.7
+    bool ok = false; // 2.7
+    try { // 2.7
+      ok = await widget.startWith(name); // 2.7
+    } catch (e) { // 2.7
+      print('Fire Dragon: could not send the sequence: $e'); // 2.7
+    } // 2.7
+    if (!mounted) return; // 2.7
+    setState(() => _uploading = false); // 2.7
+    _say(ok // 2.7
+        ? 'Sent. Fire Dragon (${fireAnimations[name]}) will run at start-up.' // 2.7
+        : 'The sequence was not sent to the dragon.'); // 2.7
+  } // 2.7
+
   // ------------------------------------------------------------------ colours
 
   List<int> get _freeSpeeds => [
@@ -551,6 +631,18 @@ class _FireDragonPageState extends State<FireDragonPage> {
               icon: Icons.play_arrow_rounded,
               onPressed: _uploading ? null : _play,
             ),
+            const SizedBox(height: 8), // 2.7
+            SecondaryButton( // 2.7
+              label: 'Add to sequence', // 2.7
+              icon: Icons.playlist_add_rounded, // 2.7
+              onPressed: _uploading ? null : _addToSequence, // 2.7
+            ), // 2.7
+            const SizedBox(height: 8), // 2.7
+            SecondaryButton( // 2.7
+              label: 'Run Fire Dragon at start-up', // 2.7
+              icon: Icons.all_inclusive_rounded, // 2.7
+              onPressed: _uploading ? null : _startWith, // 2.7
+            ), // 2.7
           ],
         ),
         if (!widget.isConnected())

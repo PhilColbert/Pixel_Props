@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'package:PixelProps/pattern_card.dart'; // 2.7
 import 'package:PixelProps/app_theme.dart';
 import 'package:PixelProps/appbar.dart';
 import 'package:PixelProps/ui_kit.dart';
@@ -171,55 +172,34 @@ class _PatternSearchPageState extends State<PatternSearchPage> {
     }
   }
 
-  Widget _row(_Found f) {
-    return Card(
-      margin: const EdgeInsets.fromLTRB(10, 4, 10, 4),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
-        child: Row(children: [
-          Expanded(
-            child: InkWell(
-              onTap: () => _play(f),
-              child: Row(children: [
-                SizedBox(
-                    width: 52,
-                    height: 50,
-                    child: PatternThumb(f.file, width: 48)),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(f.name.replaceAll('_', ' '),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: heading(size: 14.5, colour: AppColors.text)),
-                      Text(f.folder.replaceAll('_', ' '),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              color: AppColors.subtitleText, fontSize: 12.5)),
-                    ],
-                  ),
-                ),
-              ]),
-            ),
-          ),
-          Switch(
-            value: widget.isConnected() && widget.onProp(f.name),
-            onChanged: _busy ? null : (v) => _switch(f, v),
-          ),
-          IconButton(
-            tooltip: 'Add to the sequence',
-            icon: const Icon(Icons.playlist_add_rounded,
-                color: AppColors.cyan, size: 30),
-            onPressed: () {
-              widget.addToSequence(f.name, f.folder);
-              _say('Added "${f.name}" to the sequence (speed ${Constants.defaultspeed}).');
-            },
-          ),
-        ]),
+  Widget _row(_Found f) { // 2.7 the same card as the Patterns pages
+    return PatternCard(
+      picture: GestureDetector(
+        onTap: () => _play(f),
+        child: PatternThumb(f.file, width: 64, height: 64, fit: BoxFit.contain),
       ),
+      name: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _play(f),
+        child: Text(f.name.replaceAll('_', ' ')),
+      ),
+      subtitle: Text(f.folder.replaceAll('_', ' '),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(color: AppColors.subtitleText, fontSize: 12.5)),
+      onProp: Switch(
+        value: widget.isConnected() && widget.onProp(f.name),
+        onChanged: _busy ? null : (v) => _switch(f, v),
+      ),
+      actions: [
+        GestureDetector(
+          onTap: () {
+            widget.addToSequence(f.name, f.folder);
+            _say('Added "${f.name}" to the sequence (speed ${Constants.defaultspeed}).');
+          },
+          child: const PatternActionIcon(Icons.playlist_add_rounded, 'Add to the sequence'),
+        ),
+      ],
     );
   }
 

@@ -26,8 +26,15 @@ import 'dart:math' as math; // 2.7 upload piece size
 import 'package:PixelProps/constants.dart' as Constants;
 import 'package:PixelProps/drag_list.dart';
 import 'package:PixelProps/image_lab.dart'; // Image Lab card and page
+import 'package:PixelProps/bar_slider.dart'; // 2.7 green 3D bar sliders (Settings)
 import 'package:PixelProps/pattern_search.dart'; // 2.7 Patterns > Search
+import 'package:PixelProps/prop_password.dart'; // 2.7 connection password
+import 'package:PixelProps/pattern_card.dart'; // 2.7 the card for one pattern
+import 'package:PixelProps/pattern_rename.dart'; // 2.7 rename in My Patterns
+import 'package:PixelProps/live_motion.dart'; // 2.7 Live Motion card and page (Custom)
+import 'package:PixelProps/pixel_jam.dart'; // 2.7 Pixel Jam card and page (Custom)
 import 'package:PixelProps/fire_dragon.dart'; // 2.7 Fire Dragon card and page (Custom, dragon only)
+import 'package:PixelProps/advanced_sequences.dart'; // 2.7 Advanced sequences page (Sequences)
 import 'package:PixelProps/voice.dart'; // 2.7 Voice: speak and listen (Settings > Voice)
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'dart:io' show Platform;
@@ -74,6 +81,31 @@ class _PagesState extends State<Pages> {
   // Watching the Bluetooth link to the prop.
   StreamSubscription<BluetoothConnectionState>? _connSub;
   bool _propConnected = false;
+
+  // 2.7 A prop with a password answers "pass needed" until it gets the right one.
+  PropPasswordGate? _passwordGate; // 2.7
+  PropPasswordGate _newPasswordGate(BluetoothDevice dev) => PropPasswordGate( // 2.7
+        propId: dev.remoteId.str, // 2.7
+        send: (text) async => await bleCharacteristic?.write(text.codeUnits), // 2.7
+        ask: (wrong) async => mounted // 2.7
+            ? await askPropPassword(context, // 2.7
+                propName: dev.platformName.isNotEmpty ? dev.platformName : 'This prop', // 2.7
+                wrong: wrong) // 2.7
+            : null, // 2.7
+        onOpen: () { // 2.7 unlocked: ask for the prop's details again
+          bleCharacteristic?.write([0x71, 0x70]).catchError((e) { // 2.7 'qp'
+            print("Couldn't ask for prop details: $e"); // 2.7
+          }); // 2.7
+        }, // 2.7
+        onCancel: () { // 2.7
+          if (!mounted) return; // 2.7
+          if (_result == null) { // 2.7 still connecting: the same as "Cancel and try again"
+            Navigator.of(context).pop(); // 2.7
+          } else { // 2.7 after a reconnect: shows "Prop disconnected" with its Reconnect button
+            dev.disconnect().catchError((e) => print("Couldn't disconnect: $e")); // 2.7
+          } // 2.7
+        }, // 2.7
+      ); // 2.7
 
   // First-time setup: a prop whose name, LED count and type are all still
   // the firmware's defaults hasn't been set up, so offer the Prop setup page
@@ -134,6 +166,8 @@ class _PagesState extends State<Pages> {
   final TextEditingController myController = TextEditingController();
 
   double _sliderValue = 5.0;
+  // 2.7 the brightness slider's level, for new patterns in a sequence (was always 5)
+  String get _sliderLevel => math.min(_sliderValue.toInt(), Constants.maxBrightness()).toString(); // 2.7
   String _lastPattern = ""; // 2.7 Voice: the last pattern played (next / previous / speed)
   double _speedValue = 20.0;
 
@@ -230,7 +264,15 @@ class _PagesState extends State<Pages> {
     //await bleCharacteristicRX.setNotifyValue(true);
     print("setting  value listen>>>>>>>>>>>>>>>>>>>>>>");
     _rxSubscription?.cancel();
+    if (device != null) _passwordGate = _newPasswordGate(device!); // 2.7 a new connection starts locked
     _rxSubscription = rx.onValueReceived.listen((value) {
+      { // 2.7 Live Motion angles, 25 a second: only its page uses them, not the log
+        final String angle = String.fromCharCodes(value); // 2.7
+        if (isLiveAngleLine(angle)) { // 2.7
+          Constants.propMessages.add(angle); // 2.7
+          return; // 2.7
+        } // 2.7
+      } // 2.7
       print(new String.fromCharCodes(value));
       String vString = String.fromCharCodes(value);
       Constants.addPropLog(vString.replaceAll('\u0000', '').trimRight()); // every line, for the Diagnostics terminal
@@ -238,7 +280,13 @@ class _PagesState extends State<Pages> {
       { // 2.7 firmware build, from the reply to j?: "version 2.7.007"
         final m = RegExp(r'version\s+(\d+\.\d+\.\d+)') // 2.7 anywhere in the packet, extra text ignored
             .firstMatch(vString.replaceAll('\u0000', ''));
+        final int topBefore = Constants.maxBrightness(); // 2.7
         if (m != null) Constants.propFirmware = m.group(1); // 2.7 e.g. "2.7.009"
+        if (mounted && topBefore != Constants.maxBrightness()) setState(() {}); // 2.7 redraw the Brightness slider as 1 to 7
+      } // 2.7
+      { // 2.7 dragon: unlit centre and full width
+        final size = Constants.parseDragonSize(vString.replaceAll('\u0000', '').trim()); // 2.7 "size 372,4500"
+        if (size != null) Constants.dragonSizeMm = size; // 2.7
       } // 2.7
       { // 2.7 gyro or slider: decides whether the Sequence page shows Speed
         final String s = vString.replaceAll('\u0000', '').trim(); // 2.7
@@ -249,9 +297,12 @@ class _PagesState extends State<Pages> {
           if (mounted && before != Constants.dragonOnGyro()) setState(() {}); // 2.7
         } // 2.7
       } // 2.7
+      if (_passwordGate?.handle(vString) ?? false) return; // 2.7 connection password
       if (isDiagnosticsLine(vString)) return; // 2.7 gyro readings and their replies: only the Diagnostics page uses them
       if (vString.replaceAll('\u0000', '').trimLeft().startsWith("ft ")) return; // Image Lab replies: only the Image Lab page uses them
       if (vString.replaceAll('\u0000', '').trimLeft().startsWith("fd ")) return; // 2.7 Fire Dragon replies: only its page uses them
+      if (vString.replaceAll('\u0000', '').trimLeft().startsWith("live ")) return; // 2.7 Live Motion replies: only its page uses them
+      if (vString.replaceAll('\u0000', '').trimLeft().startsWith("jam ")) return; // 2.7 Pixel Jam replies: only its page uses them
       String vMa, vMi;
 
       if (vString.startsWith("@")) {
@@ -279,8 +330,8 @@ class _PagesState extends State<Pages> {
         saveDataString("brightness", vString.substring(3));
         Constants.brightness =
             _sliderValue = double.parse(vString.substring(3));
-        if (_sliderValue > 5) {
-          _sliderValue = 5.0;
+        if (_sliderValue > 7) { // 2.7 was 5; the slider itself stops at the prop's top level
+          _sliderValue = 7.0; // 2.7
         }
         Constants.brightness = double.parse(vString.substring(3));
       }
@@ -292,6 +343,7 @@ class _PagesState extends State<Pages> {
         Constants.offlineLeds = null; // a real prop: use its own LED count
         Constants.imageLabSupported = null; // check this prop's firmware afresh
         Constants.propFirmware = null; // 2.7 asked again with j? (see {-i)
+        Constants.dragonSizeMm = null; // 2.7 asked by the same j?
         Constants.propSpinFrom = null; // 2.7 asked by the same j?
         Constants.propGyroMissing = false; // 2.7
         saveDataString("number_leds", vString.substring(3));
@@ -1098,7 +1150,7 @@ dbval='5';
               }, // 2.7
               addToSequence: (n, folder) { // 2.7 the same row as the folder pages add
                 sequence.add( // 2.7
-                    [n, folder + "/" + n + ".bmp", "10", "5", Constants.defaultspeed]); // 2.7
+                    [n, folder + "/" + n + ".bmp", "10", _sliderLevel, Constants.defaultspeed]); // 2.7
                 Constants.sequence_changed = true; // 2.7
               }, // 2.7
             ))); // 2.7
@@ -1138,6 +1190,93 @@ dbval='5';
       return; // 2.7
     } // 2.7
     if (choice == 'delete') delete_pattern(pattern); // 2.7
+  } // 2.7
+
+  // 2.7 Renames a pattern in My Patterns, and in the sequences that use it.
+  // 2.7 The prop has no rename command, so if the pattern is on the connected
+  // 2.7 prop it is sent again under the new name, then the old one is removed.
+  Future<void> _renamePattern(File pattern) async { // 2.7
+    final String old = p.basename(pattern.path).split(".").first; // 2.7 the name on the card and on the prop
+    final String folder = pattern.parent.path; // 2.7
+    final bool onProp = connect && patterns_on_hoop.contains(old); // 2.7
+    final String? name = await askNewPatternName( // 2.7
+      context, // 2.7
+      old: old, // 2.7
+      message: onProp // 2.7
+          ? 'This pattern is on the prop, so it will be sent again with the new name and the old one removed. ' // 2.7
+              'If a sequence on the prop uses it, press Run on prop again afterwards.' // 2.7
+          : 'Sequences on this phone that use it are updated too. ' // 2.7
+              'A prop that already has this pattern keeps the old name.', // 2.7
+      problem: (n) { // 2.7
+        final bool onlyCase = n.toLowerCase() == old.toLowerCase(); // 2.7 "cat" -> "Cat" is the same file on some phones
+        if (!onlyCase && File("$folder/$n.bmp").existsSync()) { // 2.7
+          return 'My Patterns already has a pattern called "$n".'; // 2.7
+        } // 2.7
+        if (connect && patterns_on_hoop.contains(n)) { // 2.7
+          return 'The prop already has a pattern called "$n".'; // 2.7
+        } // 2.7
+        return null; // 2.7
+      }, // 2.7
+    ); // 2.7
+    if (name == null || !mounted) return; // 2.7
+
+    final Directory seqs = Directory( // 2.7
+        (await getApplicationDocumentsDirectory()).path + "/" + Constants.SEQUENCE_DIRECTORY); // 2.7
+    final File renamed; // 2.7
+    try { // 2.7
+      renamed = await pattern.rename("$folder/$name.bmp"); // 2.7
+      if (renameInSequence(sequence, Constants.MY_PATTERNS, old, name)) { // 2.7
+        Constants.sequence_changed = true; // 2.7 the prop's copy still has the old name
+      } // 2.7
+      renameInSavedSequences(seqs, Constants.MY_PATTERNS, old, name); // 2.7
+    } catch (e) { // 2.7
+      _renameMessage('Could not rename: $e'); // 2.7
+      return; // 2.7
+    } // 2.7
+    if (!mounted) return; // 2.7
+    final int at = patternlist.indexWhere((f) => f.path == pattern.path); // 2.7
+    setState(() { // 2.7 show the new name
+      if (at >= 0) patternlist[at] = renamed; // 2.7
+    }); // 2.7
+
+    if (!onProp) { // 2.7
+      _renameMessage('Renamed to "$name"'); // 2.7
+      return; // 2.7
+    } // 2.7
+    _uploadSentAll = false; // 2.7
+    try { // 2.7
+      await upload_pattern(renamed); // 2.7
+    } catch (e) { // 2.7
+      print("Rename: upload failed: $e"); // 2.7
+      _uploadSentAll = false; // 2.7
+    } // 2.7
+    if (!_uploadSentAll || !connect || !patterns_on_hoop.contains(name)) { // 2.7 keep the old one on the prop
+      patterns_on_hoop.removeWhere((n) => n == name); // 2.7 a part-sent upload is still listed: take it off
+      saveStringList(Constants.chipid_patterns_string, patterns_on_hoop); // 2.7
+      if (old.toLowerCase() != name.toLowerCase()) await remove_file_from_patterns_on_hoop(name); // 2.7
+      _renameMessage('Renamed on this phone, but the prop still has it as "$old".'); // 2.7
+      return; // 2.7
+    } // 2.7
+    try { // 2.7
+      await bleCharacteristic?.write([99, ...old.codeUnits]); // 2.7 'c' + name: take the old one off the prop
+      patterns_on_hoop.removeWhere((n) => n == old); // 2.7
+      saveStringList(Constants.chipid_patterns_string, patterns_on_hoop); // 2.7
+      if (old.toLowerCase() != name.toLowerCase()) { // 2.7 only the case changed: may be the file just saved
+        await remove_file_from_patterns_on_hoop(old); // 2.7
+      } // 2.7
+      if (Constants.propPatternCount > 0) Constants.propPatternCount--; // 2.7 upload_pattern counted the new one
+      if (renameInSequence(sequence, chipid, old, name)) Constants.sequence_changed = true; // 2.7 rows added from Patterns on Prop
+      renameInSavedSequences(seqs, chipid, old, name); // 2.7
+      _renameMessage('Renamed to "$name", on the prop too'); // 2.7
+    } catch (e) { // 2.7
+      _renameMessage('"$name" is on the prop, but the old "$old" could not be removed: $e'); // 2.7
+    } // 2.7
+    if (mounted) setState(() {}); // 2.7
+  } // 2.7
+
+  void _renameMessage(String text) { // 2.7
+    if (!mounted) return; // 2.7
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text))); // 2.7
   } // 2.7
 
   Future<bool> delete_pattern(File pattern) async {
@@ -1226,18 +1365,18 @@ dbval='5';
   }
 
   // 2.7 Sequence times: "Custom" lets any time be typed. Fractions of a second
-  // 2.7 need firmware 2.7.038 or later; older firmware reads whole seconds only.
+  // 2.7 need firmware 2.7.041 or later; older firmware reads whole seconds only.
   static const List<String> _seqTimeChoices = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '15', '20', '30']; // 2.7 the times in the list
   static const String _seqTimeCustom = '__custom'; // 2.7 the "Custom" entry
 
-  bool _seqTimeFractions() { // 2.7 true for firmware 2.7.038 or later; false when the build isn't known
+  bool _seqTimeFractions() { // 2.7 true for firmware 2.7.041 or later; false when the build isn't known
     final String? v = Constants.propFirmware;
     if (v == null) return false;
     final parts = v.split('.').map((x) => int.tryParse(x.trim()) ?? 0).toList();
     while (parts.length < 3) parts.add(0);
     if (parts[0] != 2) return parts[0] > 2;
     if (parts[1] != 7) return parts[1] > 7;
-    return parts[2] >= 38;
+    return parts[2] >= 41;
   }
 
   // 2.7 "1.50" -> "1.5", "2.0" -> "2". Null if not a time this prop can play.
@@ -1282,7 +1421,7 @@ dbval='5';
                 Text(fractions
                     ? "Seconds to play the pattern, for example 0.25, 1.5 or 45."
                     : "Whole seconds to play the pattern, for example 45. "
-                        "Fractions of a second need prop firmware 2.7.038 or later."),
+                        "Fractions of a second need prop firmware 2.7.041 or later."),
                 const SizedBox(height: 12),
                 TextField(
                   controller: c,
@@ -1454,6 +1593,40 @@ dbval='5';
     return _uploadSentAll && patterns_on_hoop.contains(name); // 2.7 was: only contains
   } // 2.7
 
+  // 2.7 Fire Dragon: one sequence row for an animation, the same form as adding
+  // 2.7 from Patterns on Prop. The brightness is the Settings slider's.
+  List _fireRow(String name, String time) => // 2.7
+      [name, chipid + "/" + name + ".bmp", time, _sliderLevel, Constants.defaultspeed]; // 2.7
+
+  // 2.7 The picture for a sequence row. Rows added from Patterns on Prop or Fire
+  // 2.7 Dragon use the phone's copy of what is on the prop, which is in another folder.
+  File _sequenceThumb(dynamic path) { // 2.7
+    final File f = File("$myApplicationDocumentsDirectory/${Constants.PATTERN_DIRECTORY}/$path"); // 2.7
+    if (f.existsSync()) return f; // 2.7
+    final File sent = File("$myApplicationDocumentsDirectory/$path"); // 2.7
+    return sent.existsSync() ? sent : f; // 2.7
+  } // 2.7
+
+  void _addFireToSequence(String name) { // 2.7
+    sequence.add(_fireRow(name, "10")); // 2.7
+    Constants.sequence_changed = true; // 2.7
+    if (mounted) setState(() {}); // 2.7
+  } // 2.7
+
+  // 2.7 Fire Dragon: puts a sequence with only this animation, played for good, on
+  // 2.7 the prop, which plays its sequence at every switch-on. The sequence on
+  // 2.7 screen and the ones saved on the phone are not touched.
+  Future<bool> _startWithFire(String name) async { // 2.7
+    final Directory tmp = Directory( // 2.7
+        (await getApplicationDocumentsDirectory()).path + "/" + Constants.TMP_DIRECTORY); // 2.7
+    if (!tmp.existsSync()) tmp.createSync(recursive: true); // 2.7
+    final File seq = File(tmp.path + "/sequence.tmp"); // 2.7
+    seq.writeAsStringSync(json.encode([_fireRow(name, Constants.SEQ_FOREVER)])); // 2.7
+    final bool sent = await upload_sequence(seq); // 2.7
+    if (sent) Constants.sequence_changed = true; // 2.7 the one on screen is not the one on the prop
+    return sent && connect; // 2.7
+  } // 2.7
+
   // 2.7 Uploads the sample pictures the prop hasn't got (normal upload path,
   // 2.7 one at a time with progress), then the sample sequence if asked.
   // 2.7 Stops if one can't be saved (prop full). True when all went.
@@ -1509,13 +1682,13 @@ dbval='5';
     return true;
   }
 
-  // 2.7 A small grey column heading (Patterns on Prop page)
-  Widget _colHead(String text, double width, {bool left = false}) => SizedBox(
-      width: width,
-      child: Text(text,
-          textAlign: left ? TextAlign.left : TextAlign.center,
-          style: const TextStyle(
-              color: AppColors.mutedText, fontSize: 11, height: 1.15)));
+  // 2.7 A line of help above the cards (Patterns on Prop page)
+  Widget _patternsHint(String text) => Padding( // 2.7
+      padding: const EdgeInsets.fromLTRB(16, 2, 16, 4), // 2.7
+      child: Align( // 2.7
+          alignment: Alignment.centerLeft, // 2.7
+          child: Text(text, // 2.7
+              style: const TextStyle(color: AppColors.mutedText, fontSize: 12)))); // 2.7
 
   // 2.7 Voice: a pattern name as it should be said ("!03Cloud_5" -> "Cloud 5")
   String _spokenName(String f) {
@@ -1655,7 +1828,16 @@ dbval='5';
     } // 2.7
   } // 2.7
 
-  Future<bool> upload_pattern(File pattern) async {
+  Future<bool> upload_pattern(File pattern) async { // 2.7 counts the upload, so Live Motion keeps quiet
+    Constants.patternUploads++; // 2.7
+    try { // 2.7
+      return await _uploadPattern(pattern); // 2.7
+    } finally { // 2.7
+      Constants.patternUploads--; // 2.7
+    } // 2.7
+  } // 2.7
+
+  Future<bool> _uploadPattern(File pattern) async { // 2.7 was upload_pattern
     Uint8List? dragonBytes; // 2.7 dragon: the pattern fitted to the dragon size
     if (Constants.prop_type == 'd') { // 2.7
       dragonBytes = await dragonPatternBytes(context, pattern); // 2.7 asks how to fit if it isn't dragon size
@@ -2236,7 +2418,7 @@ dbval='5';
     if (roundedTimes && mounted) { // 2.7
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar( // 2.7
           content: Text("This prop's firmware plays whole seconds only, so times " // 2.7
-              "with fractions were rounded. Update the firmware to 2.7.038 or later."), // 2.7
+              "with fractions were rounded. Update the firmware to 2.7.041 or later."), // 2.7
           duration: Duration(seconds: 6))); // 2.7
     } // 2.7
     tmp_sequence.writeAsStringSync(json.encode(toSend)); // 2.7 was: the sequence, or a copy with speeds at 100%
@@ -2983,27 +3165,20 @@ dbval='5';
     }
   }
 
-  /// A pattern row inside a folder, as a card: the name (first item) takes  // 2.7
-  /// the spare width and wraps to two lines; the other items keep their size.  // 2.7
-  Widget _tidyPatternRow(Widget w) {  // 2.7
-    if (w is! Row || w.children.length < 2) return w;  // 2.7
-    final kids = List<Widget>.from(w.children);  // 2.7
-    kids[0] = Expanded(  // 2.7
-      child: DefaultTextStyle.merge(  // 2.7
-        style: heading(size: 14.5, colour: AppColors.text),  // 2.7
-        maxLines: 2,  // 2.7
-        overflow: TextOverflow.ellipsis,  // 2.7
-        child: kids[0],  // 2.7
-      ),  // 2.7
-    );  // 2.7
-    return Card(  // 2.7
-      margin: const EdgeInsets.fromLTRB(10, 4, 10, 4),  // 2.7
-      child: Padding(  // 2.7
-        padding: const EdgeInsets.fromLTRB(14, 6, 4, 6),  // 2.7
-        child: Row(children: kids),  // 2.7
-      ),  // 2.7
-    );  // 2.7
-  }  // 2.7
+  /// 2.7 A pattern row inside a folder, as a card. The row is: name, picture,
+  /// the "On prop" switch (not on every page), then the action buttons.
+  Widget _tidyPatternRow(Widget w) { // 2.7
+    if (w is! Row || w.children.length < 2) return w; // 2.7
+    final kids = w.children; // 2.7
+    bool deletes(Widget k) => k is GestureDetector && k.child is PatternActionIcon && (k.child as PatternActionIcon).danger; // 2.7
+    final buttons = [for (final k in kids.skip(2)) if (k is! Switch) k]; // 2.7
+    return PatternCard( // 2.7
+      name: kids[0], // 2.7
+      picture: kids[1], // 2.7
+      onProp: kids.whereType<Switch>().firstOrNull, // 2.7
+      actions: [...buttons.where((k) => !deletes(k)), ...buttons.where(deletes)], // 2.7 Delete always last
+    ); // 2.7
+  } // 2.7
 
   /// Small icon-over-label button used on the sequences page.
   Widget _seqAction(IconData icon, String label, VoidCallback onTap) {
@@ -3344,15 +3519,7 @@ dbval='5';
 
                     if (currentPatternDirectory == Constants.PATTERNS_ON_HOOP && // 2.7 say what each column does
                         patternlist.isNotEmpty) {
-                      rowlist.add(Padding(
-                          padding: const EdgeInsets.only(bottom: 4),
-                          child: Row(children: [
-                            _colHead('Pattern\n(tap to play)', 80, left: true),
-                            _colHead('', 64),
-                            _colHead('On prop\n(off removes)', 60),
-                            _colHead('Delete', 40),
-                            _colHead('Add to\nseq', 40),
-                          ])));
+                      rowlist.add(_patternsHint('Tap a pattern to play it. Switch it off to take it off the prop.')); // 2.7 was column headings
                     }
 
                     //list_dir.list(recursive: true, followLinks: false)
@@ -3444,8 +3611,7 @@ dbval='5';
                                   }
                                 },
                                 child: Container(
-                                  width: 60,
-                                  child: Text(filename),
+                                  child: Text(filename.replaceAll('_', ' ')), // 2.7 PatternCard sets the width
                                 ),
                               ),
                               GestureDetector(
@@ -3494,9 +3660,9 @@ dbval='5';
                                   },
                                   child: Container(
                                       width: 64,  // 2.7
-                                      height: 50,
+                                      height: 64, // 2.7 was 50
                                       child:
-                                          PatternThumb(patternlist[i], width: 48)  // 2.7
+                                          PatternThumb(patternlist[i], width: 64, height: 64, fit: BoxFit.contain, quarterTurns: 1)  // 2.7 the right way up, as in Sequence
                                       //Image.asset(entity.path,
                                       //  height: 40.0),
                                       )),
@@ -3547,22 +3713,14 @@ dbval='5';
                                     }
                                   }),
 
+                              GestureDetector( // 2.7 rename
+                                  onTap: () => _renamePattern(patternlist[i]), // 2.7
+                                  child: const PatternActionIcon(Icons.edit_outlined, 'Rename')), // 2.7
                               GestureDetector(
                                   onTap: () {
                                     _confirmDelete(patternlist[i]); // 2.7 was: delete_pattern() straight away
                                   },
-                                  child: Container(
-                                    width: 40,
-                                    child:
-                                        //Image.file(patternlist[i], width:30)
-                                        //Image.asset(entity.path,
-                                        //  height: 40.0),
-                                        //Image.asset('assets/images/gif/upload.gif'),
-                                        Icon(
-                                      Icons.delete_outline_rounded, color: Color(0xFFFF6B6B),  // 2.7
-                                      //              color: Colors.white54,
-                                    ),
-                                  )),
+                                  child: const PatternActionIcon(Icons.delete_outline_rounded, 'Delete', danger: true)), // 2.7 was a bare icon
                               GestureDetector(
                                   onTap: () {
                                     /////////////////////////////////////////////////////////////////////////////
@@ -3578,7 +3736,7 @@ dbval='5';
                                         filename +
                                         ".bmp");
                                     sequenceRow.add("10");
-                                    sequenceRow.add("5");
+                                    sequenceRow.add(_sliderLevel); // 2.7 was "5"
                                     sequenceRow.add(Constants.defaultspeed);
                                     sequence.add(sequenceRow);
 
@@ -3613,36 +3771,13 @@ dbval='5';
                                       },
                                     );
                                   },
-                                  child: Container(
-                                    width: 40,
-                                    child:
-                                        //Image.file(patternlist[i], width:30)
-                                        //Image.asset(entity.path,
-                                        //  height: 40.0),
-                                        //Image.asset('assets/images/gif/upload.gif'),
-                                        Icon(
-                                      Icons.playlist_add_rounded, color: AppColors.cyan,  // 2.7
-                                      size: 30.0,
-                                      //              color: Colors.white54,
-                                    ),
-                                  )),
+                                  child: const PatternActionIcon(Icons.playlist_add_rounded, 'Add to the sequence')), // 2.7 was a bare icon
                               GestureDetector(
                                   onTap: () {
                                     // delete_pattern(patternlist[i]);
                                     upload_file(patternlist[i]);
                                   },
-                                  child: Container(
-                                    width: 40,
-                                    child:
-                                        //Image.file(patternlist[i], width:30)
-                                        //Image.asset(entity.path,
-                                        //  height: 40.0),
-                                        //Image.asset('assets/images/gif/upload.gif'),
-                                        Icon(
-                                      Icons.cloud_upload_outlined, color: AppColors.orange,  // 2.7
-                                      //              color: Colors.white54,
-                                    ),
-                                  )),
+                                  child: const PatternActionIcon(Icons.cloud_upload_outlined, 'Upload to the website')), // 2.7 was a bare icon
                             ]));
                       } else {
                         if (currentPatternDirectory == "Specials") {
@@ -3650,13 +3785,12 @@ dbval='5';
                               //  mainAxisAlignment: MainAxisAlignment.center,
                               children: [
                                 Container(
-                                  width: 80,
-                                  child: Text(filename),
+                                  child: Text(filename.replaceAll('_', ' ')), // 2.7 PatternCard sets the width
                                 ),
                                 Container(
                                     width: 64,  // 2.7
-                                    height: 50,
-                                    child: PatternThumb(patternlist[i], width: 48)  // 2.7
+                                    height: 64, // 2.7 was 50
+                                    child: PatternThumb(patternlist[i], width: 64, height: 64, fit: BoxFit.contain)  // 2.7
                                     //Image.asset(entity.path,
                                     //  height: 40.0),
                                     )
@@ -3682,7 +3816,7 @@ dbval='5';
                                           filename +
                                           ".bmp");
                                       sequenceRow.add("10");
-                                      sequenceRow.add("5");
+                                      sequenceRow.add(_sliderLevel); // 2.7 was "5"
                                       sequenceRow.add(Constants.defaultspeed);
                                       sequence.add(sequenceRow);
                                       Constants.sequence_changed = true;
@@ -3717,19 +3851,7 @@ dbval='5';
                                         },
                                       );
                                     },
-                                    child: Container(
-                                      width: 40,
-                                      child:
-                                          //Image.file(patternlist[i], width:30)
-                                          //Image.asset(entity.path,
-                                          //  height: 40.0),
-                                          //Image.asset('assets/images/gif/upload.gif'),
-                                          Icon(
-                                        Icons.playlist_add_rounded, color: AppColors.cyan,  // 2.7
-                                        size: 30.0,
-                                        //              color: Colors.white54,
-                                      ),
-                                    )),
+                                    child: const PatternActionIcon(Icons.playlist_add_rounded, 'Add to the sequence')), // 2.7 was a bare icon
                               ]));
                         } else {
                           double screenwidth =
@@ -3796,8 +3918,7 @@ dbval='5';
                                     }
                                   },
                                   child: Container(
-                                    width: 80,
-                                    child: Text(filename),
+                                    child: Text(filename.replaceAll('_', ' ')), // 2.7 PatternCard sets the width
                                   ),
                                 ),
                                 GestureDetector(
@@ -3848,9 +3969,10 @@ dbval='5';
                                     },
                                     child: Container(
                                         width: 64,  // 2.7
-                                        height: 50,
+                                        height: 64, // 2.7 was 50
                                         child: PatternThumb(patternlist[i],  // 2.7
-                                            width: 48)  // 2.7
+                                            width: 64, height: 64, fit: BoxFit.contain, // 2.7
+                                            quarterTurns: currentPatternDirectory == Constants.PATTERNS_ON_HOOP ? 1 : 0)  // 2.7 Patterns on Prop: the right way up
                                         //Image.asset(entity.path,
                                         //  height: 40.0),
                                         )),
@@ -3908,18 +4030,7 @@ dbval='5';
                                     onTap: () {
                                       _confirmDelete(patternlist[i]); // 2.7 was: delete_pattern() straight away
                                     },
-                                    child: Container(
-                                      width: 40,
-                                      child:
-                                          //Image.file(patternlist[i], width:30)
-                                          //Image.asset(entity.path,
-                                          //  height: 40.0),
-                                          //Image.asset('assets/images/gif/upload.gif'),
-                                          Icon(
-                                        Icons.delete_outline_rounded, color: Color(0xFFFF6B6B),  // 2.7
-                                        //              color: Colors.white54,
-                                      ),
-                                    )),
+                                    child: const PatternActionIcon(Icons.delete_outline_rounded, 'Delete', danger: true)), // 2.7 was a bare icon
                                 GestureDetector(
                                     onTap: () {
                                       /////////////////////////////////////////////////////////////////////////////
@@ -3944,7 +4055,7 @@ dbval='5';
                                                 ".bmp");
                                       }
                                       sequenceRow.add("10");
-                                      sequenceRow.add("5");
+                                      sequenceRow.add(_sliderLevel); // 2.7 was "5"
                                       sequenceRow.add(Constants.defaultspeed);
                                       sequence.add(sequenceRow);
                                       Constants.sequence_changed = true;
@@ -3979,19 +4090,7 @@ dbval='5';
                                         },
                                       );
                                     },
-                                    child: Container(
-                                      width: 40,
-                                      child:
-                                          //Image.file(patternlist[i], width:30)
-                                          //Image.asset(entity.path,
-                                          //  height: 40.0),
-                                          //Image.asset('assets/images/gif/upload.gif'),
-                                          Icon(
-                                        Icons.playlist_add_rounded, color: AppColors.cyan,  // 2.7
-                                        size: 30.0,
-                                        //              color: Colors.white54,
-                                      ),
-                                    )),
+                                    child: const PatternActionIcon(Icons.playlist_add_rounded, 'Add to the sequence')), // 2.7 was a bare icon
                               ]));
                         }
                       }
@@ -4003,12 +4102,7 @@ dbval='5';
                       ]));
                     }
                     if (currentPatternDirectory == Constants.PATTERNS_ON_HOOP) {
-                      rowlist.add(Padding( // 2.7 say what each column does
-                          padding: const EdgeInsets.only(top: 6, bottom: 4),
-                          child: Row(children: [
-                            _colHead('Built-in patterns\n(tap to play)', 144, left: true),
-                            _colHead('Add to\nseq', 40),
-                          ])));
+                      rowlist.add(_patternsHint('Built-in patterns. Tap one to play it.')); // 2.7 was column headings
                       for (int i = 0; i < imageslist.length; i++) {
                         rowlist.add(new Row(
                             //  mainAxisAlignment: MainAxisAlignment.center,
@@ -4047,7 +4141,7 @@ dbval='5';
                                     width: 64,  // 2.7
                                     child: Image.asset(
                                         'assets/images/bmp/${imageslist[i]}.bmp',
-                                        height: 40.0),
+                                        height: 64.0, fit: BoxFit.contain), // 2.7 was 40
                                   )),
                               GestureDetector(
                                   onTap: () {
@@ -4071,7 +4165,7 @@ dbval='5';
                                     sequenceRow.add(imagelistloc[i]);
 
                                     sequenceRow.add("10");
-                                    sequenceRow.add("5");
+                                    sequenceRow.add(_sliderLevel); // 2.7 was "5"
                                     sequenceRow.add(Constants.defaultspeed);
                                     sequence.add(sequenceRow);
                                     Constants.sequence_changed = true;
@@ -4105,19 +4199,7 @@ dbval='5';
                                       },
                                     );
                                   },
-                                  child: Container(
-                                    width: 40,
-                                    child:
-                                        //Image.file(patternlist[i], width:30)
-                                        //Image.asset(entity.path,
-                                        //  height: 40.0),
-                                        //Image.asset('assets/images/gif/upload.gif'),
-                                        Icon(
-                                      Icons.playlist_add_rounded, color: AppColors.cyan,  // 2.7
-                                      size: 30.0,
-                                      //              color: Colors.white54,
-                                    ),
-                                  )),
+                                  child: const PatternActionIcon(Icons.playlist_add_rounded, 'Add to the sequence')), // 2.7 was a bare icon
                             ]));
                       }
                     }
@@ -4339,7 +4421,18 @@ dbval='5';
                                     fontSize: Constants.sequencefontsize)),
                             value: '30',
                           ),
-                          if (!_seqTimeChoices.contains(sequence.elementAt(i)[2])) // 2.7 a custom time, so the list can show it
+                          if (Constants.seqIsForever(sequence.elementAt(i)[2]) || // 2.7 stay on this one for good
+                              Constants.seqCanBeForever('${sequence.elementAt(i)[0]}')) // 2.7
+                            DropdownMenuItem<String>( // 2.7
+                              child: Text('\u221E', // 2.7 the infinity sign
+                                  style: TextStyle( // 2.7
+                                      fontSize: Constants.sequencefontsize + 5)), // 2.7
+                              value: Constants.seqIsForever(sequence.elementAt(i)[2]) // 2.7
+                                  ? sequence.elementAt(i)[2] // 2.7
+                                  : Constants.SEQ_FOREVER, // 2.7
+                            ), // 2.7
+                          if (!_seqTimeChoices.contains(sequence.elementAt(i)[2]) && // 2.7 a custom time, so the list can show it
+                              !Constants.seqIsForever(sequence.elementAt(i)[2])) // 2.7
                             DropdownMenuItem<String>( // 2.7
                               child: Text('${sequence.elementAt(i)[2]}', // 2.7
                                   style: TextStyle( // 2.7
@@ -4377,6 +4470,12 @@ dbval='5';
                             //       brightnessvalues[currentVal[i]] = value;
                             dbval = value;
                           });
+                          if (Constants.seqIsForever(value)) { // 2.7 say what it does
+                            final int after = sequence.length - 1 - i; // 2.7
+                            ScaffoldMessenger.of(context).showSnackBar(SnackBar( // 2.7
+                                content: Text("The sequence will stop here and keep playing this one." // 2.7
+                                    "${after == 0 ? '' : after == 1 ? " The one after it won't play." : " The $after after it won't play."}"))); // 2.7
+                          } // 2.7
                         },
                         //       hint: Text('Select Item'),
                         //   value: _value,
@@ -4390,36 +4489,14 @@ dbval='5';
                         //     value: brightnessvalues[currentVal[i]],
                         value: sequence.elementAt(i)[3],
                         items: [
-                          DropdownMenuItem<String>(
-                            child: Text('1',
-                                style: TextStyle(
-                                    fontSize: Constants.sequencefontsize)),
-                            value: '1',
-                          ),
-                          DropdownMenuItem<String>(
-                            child: Text('2',
-                                style: TextStyle(
-                                    fontSize: Constants.sequencefontsize)),
-                            value: '2',
-                          ),
-                          DropdownMenuItem<String>(
-                            child: Text('3',
-                                style: TextStyle(
-                                    fontSize: Constants.sequencefontsize)),
-                            value: '3',
-                          ),
-                          DropdownMenuItem<String>(
-                            child: Text('4',
-                                style: TextStyle(
-                                    fontSize: Constants.sequencefontsize)),
-                            value: '4',
-                          ),
-                          DropdownMenuItem<String>(
-                            child: Text('5',
-                                style: TextStyle(
-                                    fontSize: Constants.sequencefontsize)),
-                            value: '5',
-                          ),
+                          // 2.7 1 to 5 or 1 to 7, whichever the prop has. A higher level already in the sequence stays in the list.
+                          for (int b = 1; b <= math.max(Constants.maxBrightness(), int.tryParse('${sequence.elementAt(i)[3]}') ?? 0); b++) // 2.7
+                            DropdownMenuItem<String>( // 2.7
+                              child: Text('$b', // 2.7
+                                  style: TextStyle(
+                                      fontSize: Constants.sequencefontsize)),
+                              value: '$b', // 2.7
+                            ),
                         ],
                         onChanged: (String? value) {
                           setState(() {
@@ -4638,11 +4715,7 @@ dbval='5';
                             child: ClipRRect(
                               borderRadius: BorderRadius.circular(4),
                               child: PatternThumb(
-                                  File(myApplicationDocumentsDirectory +
-                                      "/" +
-                                      Constants.PATTERN_DIRECTORY +
-                                      "/" +
-                                      sequence.elementAt(i)[1]),
+                                  _sequenceThumb(sequence.elementAt(i)[1]), // 2.7 was: only the patterns folder
                                   quarterTurns: 1, // 2.7 the right way up, as in the image editor
                                   fit: BoxFit.cover,
                                   errorBuilder: (c, e, st) => const Icon(
@@ -4880,7 +4953,7 @@ dbval='5';
                                 : p.basename(f.path));
                         name = p.basenameWithoutExtension(f.path);
                         sequence.add(
-                            [name, rel, "10", "5", Constants.defaultspeed]);
+                            [name, rel, "10", _sliderLevel, Constants.defaultspeed]); // 2.7 was "5"
                       }  // 2.7
                       Constants.sequence_changed = true;
                       if (!mounted) return;
@@ -4912,7 +4985,7 @@ dbval='5';
                                                           spacing: 6,  // 2.7
                                                           runSpacing: 6,  // 2.7
                                                           children: [  // 2.7
-                                                            for (final v in const ['1', '2', '3', '4', '5'])  // 2.7
+                                                            for (final v in [for (int b = 1; b <= Constants.maxBrightness(); b++) '$b'])  // 2.7 1 to 5 or 1 to 7
                                                               choiceChip(  // 2.7
                                                                 label: v,  // 2.7
                                                                 selected: _bright == v,  // 2.7
@@ -5347,6 +5420,17 @@ dbval='5';
                                             Icons.smart_display_outlined,
                                             'Player',
                                             () => playerAction()),
+                                        _seqAction( // 2.7
+                                            Icons.view_timeline_outlined, // 2.7
+                                            'Advanced', // 2.7
+                                            () => Navigator.push( // 2.7 a show for several props
+                                                context,
+                                                MaterialPageRoute( // 2.7
+                                                    builder: (_) => AdvancedSequencesPage( // 2.7
+                                                        propName: connect // 2.7
+                                                            ? (device?.platformName ?? '') // 2.7
+                                                            : '', // 2.7
+                                                        brightness: _sliderLevel)))), // 2.7
                                         // Times, Bright and Speed moved to the "..." menu above // 2.7
                                       ]),
                                     ],
@@ -5440,6 +5524,35 @@ dbval='5';
                           changed: _fireChanged, // 2.7
                           upload: _uploadFire, // 2.7
                           play: (n) => run_pattern(n), // 2.7
+                          addToSequence: _addFireToSequence, // 2.7
+                          startWith: _startWithFire, // 2.7
+                        ), // 2.7
+                        LiveMotionCard( // 2.7 3D staff
+                          bleCharacteristic: () => bleCharacteristic, // 2.7
+                          isConnected: () => connect && _propConnected, // 2.7
+                        ), // 2.7
+                        PixelJamCard( // 2.7 play the prop live
+                          bleCharacteristic: () => bleCharacteristic, // 2.7
+                          isConnected: () => connect && _propConnected, // 2.7
+                          patterns: () => patterns_on_hoop, // 2.7
+                          playing: () => _lastPattern, // 2.7
+                          play: (n, bright) { // 2.7
+                            leds_on = true; // 2.7
+                            run_pattern(n, bright: bright); // 2.7
+                          }, // 2.7
+                          ledsOn: () => leds_on, // 2.7
+                          setLeds: (on) { // 2.7 as the LEDs on/off switch below
+                            leds_on = on; // 2.7
+                            bleCharacteristic?.write([on ? 0x5F : 0x6F]); // 2.7
+                          }, // 2.7
+                          brightness: () => _sliderValue.toInt(), // 2.7
+                          setBrightness: (v) { // 2.7 as the Brightness slider in Settings
+                            _sliderValue = v.toDouble(); // 2.7
+                            sendData("b$v"); // 2.7
+                          }, // 2.7
+                          closed: () { // 2.7
+                            if (mounted) setState(() {}); // 2.7 the LEDs switch and the slider
+                          }, // 2.7
                         ), // 2.7
                         // Text, colour swatch and send button share the row
                         // width instead of fixed 120-pixel boxes (overflowed).
@@ -5606,10 +5719,13 @@ dbval='5';
                     child: ListView(
                   padding: const EdgeInsets.only(top: 8, bottom: 8),
                   children: <Widget>[
-                  Card(child: Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 4), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Row(children: [Icon(Icons.brightness_high, color: AppColors.orange), const SizedBox(width: 10), Text('Brightness', style: const TextStyle(fontSize: 16))]), Slider(
+                  Card(child: Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 4), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Row(children: [Icon(Icons.brightness_high, color: AppColors.orange), const SizedBox(width: 10), Text('Brightness', style: const TextStyle(fontSize: 16)), if (Constants.maxBrightness() == 7) const BrightnessInfoButton()]), const SizedBox(height: 6), BarSlider( // 2.7 was Slider
                       min: 1.0,
-                      max: 5.0,
-                      divisions: 4,
+                      max: Constants.maxBrightness().toDouble(), // 2.7 7, or 5 on older firmware
+                      divisions: Constants.maxBrightness() - 1, // 2.7
+                      bars: Constants.maxBrightness(), // 2.7
+                      redFrom: Constants.maxBrightness(), // 2.7 only the top level is red
+                      numbers: true, // 2.7
                       label: 'Set Brightness',
                       onChangeEnd: (double newValue) {
                         if (!connect) {
@@ -5624,8 +5740,7 @@ dbval='5';
                           sendData("b$numS");
                         }
                       },
-                      onChanged: (newRating) {},
-                      value: _sliderValue),
+                      value: math.min(_sliderValue, Constants.maxBrightness().toDouble())), // 2.7 onChanged is inside BarSlider
                       Align(  // 2.7 was the "Save brightness" card
                         alignment: Alignment.centerRight,  // 2.7
                         child: TextButton.icon(  // 2.7
@@ -5638,7 +5753,7 @@ dbval='5';
                               List<int> send = [];  // 2.7
                               send.add('s'.toString().codeUnits[0]);  // 2.7
                               send.add('b'.toString().codeUnits[0]);  // 2.7
-                              send.add(_sliderValue.toInt().toString().codeUnits[0]);  // 2.7
+                              send.add(math.min(_sliderValue.toInt(), Constants.maxBrightness()).toString().codeUnits[0]);  // 2.7
                               bleCharacteristic?.write(send);  // 2.7
                               showDialog(  // 2.7
                                 context: context,  // 2.7
@@ -5664,10 +5779,11 @@ dbval='5';
                       ),  // 2.7
                       ]))),  // 2.7
                       // 2.7 the separate "Save brightness" card is now a button on the Brightness card
-                      Card(child: Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 4), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Row(children: [Icon(Icons.speed_rounded, color: AppColors.orange), const SizedBox(width: 10), Text('Pattern play speed', style: const TextStyle(fontSize: 16))]), Slider(
+                      Card(child: Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 4), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Row(children: [Icon(Icons.speed_rounded, color: AppColors.orange), const SizedBox(width: 10), Text('Pattern play speed', style: const TextStyle(fontSize: 16))]), const SizedBox(height: 6), BarSlider( // 2.7 was Slider
                           min: 0.0,
                           max: 20.0,
                           divisions: 21,
+                          bars: 20, // 2.7
                           label: 'Set Speed',
                           onChangeEnd: (double newValue) {
                             if (!connect) {
@@ -5689,8 +5805,7 @@ dbval='5';
                               sendData("y$numS");
                             }
                           },
-                          onChanged: (newRating) {},
-                          value: _speedValue)]))),
+                          value: _speedValue)]))), // 2.7 onChanged is inside BarSlider
                       Card(child: ListTile(
                           leading: const Icon(Icons.add_photo_alternate_rounded, color: AppColors.orange), // 2.7
                           title: Text('Add a pattern'),

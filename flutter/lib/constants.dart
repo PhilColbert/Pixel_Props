@@ -52,6 +52,28 @@ bool propFirmwareAtLeast(int a, int b, int c) {
   return p[2] >= c;
 }
 
+/// 2.7 A sequence time that means "stay on this item for good", shown as the
+/// infinity sign. Written as a very long time in seconds (about 11.5 days) so
+/// older firmware stays on the item too; 2.7.042 and later treat it as endless.
+const String SEQ_FOREVER = '1000000'; // 2.7
+bool seqIsForever(dynamic time) => (double.tryParse('$time') ?? 0) >= 1000000; // 2.7
+String seqTimeText(dynamic time, [String unit = '']) => seqIsForever(time) ? '\u221E' : '$time$unit'; // 2.7
+
+/// 2.7 Whether a sequence item can be played for good. Pictures, animations, No
+/// Light and Random always can. A fade never: it would take days. The moving
+/// effects (rainbow, flash, sparkles) need 2.7.042: older firmware ignores
+/// next, back, pause and stop while it holds one.
+bool seqCanBeForever(String name) { // 2.7
+  if (!name.startsWith('!') || RegExp(r'^!\d\d').hasMatch(name)) return true; // 2.7 a file, or a built-in picture
+  if (name == '!Fade In' || name == '!Fade Out') return false; // 2.7
+  if (name == '!No Light' || name == '!Random') return true; // 2.7
+  return propFirmwareAtLeast(2, 7, 42); // 2.7
+} // 2.7
+
+/// 2.7 The top brightness level: 7 on a prop whose firmware has 7 levels, 5 on
+/// older firmware (it ignores 6 and 7) or when the build isn't known.
+int maxBrightness() => propFirmwareAtLeast(2, 7, 40) ? 7 : 5; // 2.7
+
 /// 2.7 Biggest single pattern upload, in bytes. Firmware 2.7.009+ streams
 /// uploads over 30 KB to flash, so about 200 KB (or more if the prop's {-u
 /// says so). Older firmware: its {-u reply, or 30,000.
@@ -68,6 +90,28 @@ int? offlineLeds;
 /// Whether the connected prop's firmware has Image Lab (answers "*ft ?"):
 /// null = not checked yet this connection. Cleared when a prop connects.
 bool? imageLabSupported;
+/// 2.7 Dragon size in tenths of a mm, from the prop's "size 372,4500" (reply to
+/// j?): the unlit centre and the full width, both diameters. null: the prop
+/// hasn't said (none connected, or older firmware), so the 30-LED staff is used.
+({int unlit, int full})? dragonSizeMm; // 2.7
+
+/// 2.7 Reads "size 372,4500", or null if [line] is anything else.
+({int unlit, int full})? parseDragonSize(String line) { // 2.7
+  final m = RegExp(r'^size (\d+),(\d+)$').firstMatch(line); // 2.7
+  if (m == null) return null; // 2.7
+  final s = (unlit: int.parse(m.group(1)!), full: int.parse(m.group(2)!)); // 2.7
+  return s.full > 0 && s.unlit < s.full ? s : null; // 2.7
+} // 2.7
+
+/// 2.7 The unlit centre as a part of the full width, 0 to 1 (30-LED staff: 18.61 / 225 mm).
+double dragonHubPart() { // 2.7
+  final s = dragonSizeMm; // 2.7
+  // 372,4500 is the 30-LED staff to the nearest tenth: use its exact figures, as before
+  return s == null || s == (unlit: 372, full: 4500) ? 18.61 / 225.0 : s.unlit / s.full; // 2.7
+} // 2.7
+
+/// 2.7 "37.2 mm" from 372; "450 mm" from 4500.
+String tenthsText(int t) => t % 10 == 0 ? '${t ~/ 10}' : '${t ~/ 10}.${t % 10}'; // 2.7
 const String DEFAULT_NUMBER_LEDS = "288";
 const String DEFAULT_PROP_TYPE = "h";
 
@@ -78,6 +122,10 @@ String propName="";
 /// 2.7 True while the Update prop screen is waiting for the prop to finish
 /// installing (it restarts, so losing Bluetooth is expected then).
 bool updateInProgress = false; // 2.7
+
+/// 2.7 How many pattern uploads are running. Live Motion sends nothing until it
+/// is 0, as the prop would take its message as part of the pattern.
+int patternUploads = 0; // 2.7
 
 const String FIRST_START="first_start";
 const String SUCCESS_MESSAGE=" You will be contacted by us very soon.";

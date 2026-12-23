@@ -28,6 +28,7 @@
 #include <ArduinoJson.h>
 #include <esp_task_wdt.h>
 #include "hal/wdt_hal.h"
+#include "esp_timer.h" // 2.7 2.7.047
 static void feed_hardware_watchdog();
 
 
@@ -86,9 +87,9 @@ command
 'ra' - rainbow
 'rr' - rainbow rotate
 '00' - play pattern no
-'b1-5' - brightness 1-5
+'b1-7' - brightness 1-7 (1-5 before 2.7.040) // 2.7
 'n10-600' - no leds
-'bs1-5' - brightness save
+'sb1-7' - brightness save (1-5 before 2.7.040) // 2.7
 'h{name}' - hoop name
 'w{wifiname}' - wifi name
 'p{wifipw}' - wifi pw
@@ -177,7 +178,7 @@ char last_command;
 
 int versionMain = 2;
 int versionDot = 7; // 2.7 was 6
-int versionBuild = 37; // 2.7 build number, shown as 2.7.027 (three digits): add 1 every time the code is changed
+int versionBuild = 56; // 2.7 build number, shown as 2.7.027 (three digits): add 1 every time the code is changed
 
 #define clockPin 12   // GPIO-PIN
 
@@ -207,6 +208,10 @@ uint8_t led_clock_pin = CLOCK_PIN_1; // 2.7
 // (for a staff wired the wrong way round); typing it again swaps them back. Saved as // 2.7
 // "dragon_swap23" and used from the next start-up.                                  // 2.7
 bool dragon_swap23 = false;                                                          // 2.7 false = spoke 2 on 25/27, spoke 3 on 21/23, as before
+// 2.7.038 4-spoke dragon only: typing *dpins4 swaps the pins of spokes 2 and 4 (for a staff // 2.7
+// wired round the other way); typing it again swaps them back. Saved as "dragon_swap24" and // 2.7
+// used from the next start-up. Does nothing with 3 spokes. *dpins (2 and 3) is unchanged.  // 2.7
+bool dragon_swap24 = false;                                                          // 2.7 false = spoke 2 and spoke 4 on their own pins, as before
 // 2.7.037 Dragon with 3 or 4 spokes: *dspokes=3 / *dspokes=4 (the app's Prop settings). Saved as // 2.7
 // "dragon_spokes" and used from the next start-up. Every other prop type always runs as 3. // 2.7
 int dragon_spokes = 3;                // 2.7 spokes in use, set once at start-up (also read by Bitmap.cpp)
@@ -226,7 +231,7 @@ int pattern_delay=500;
 #define ARDUINO_RUNNING_CORE1 1
 
 int number_leds=0;
-int brightness=5;
+int brightness=6; // 2.7 2.7.040 was 5: a prop with nothing saved starts at 6
 String hoopname="";
 String wifiname="";
 String wifipasswd="";
@@ -238,7 +243,16 @@ String ble_connect_prop_name="";
 #define BRIGHTNESS2 12
 #define BRIGHTNESS3 24
 #define BRIGHTNESS4 45
-#define BRIGHTNESS5 255
+#define BRIGHTNESS5 80   // 2.7 2.7.040 was 255: 5 and 6 are new steps, 7 is full
+#define BRIGHTNESS6 143  // 2.7 2.7.040
+#define BRIGHTNESS7 255  // 2.7 2.7.040 what 5 used to be
+// 2.7.040 Where a fade starts or ends for each brightness. 1 to 4 are as before (51 a step), 7 is full. // 2.7
+static double fade_level(long level)                                                  // 2.7
+{                                                                                     // 2.7
+  if (level <= 4) return 255*(((double)level)/5);                                     // 2.7 as before
+  if (level >= 7) return 255;                                                         // 2.7
+  return level == 5 ? 221 : 238;                                                      // 2.7 even steps from 204 (4) to 255 (7)
+}                                                                                     // 2.7
 
 #define PATTERN_FILE_NO 1 // 2.7 was 20: the no-pattern logo is now images[1] (built-in pictures removed)
 
@@ -257,6 +271,7 @@ int pattern_size=0;
 bool incoming_pattern=false;
 bool incoming_sequence=false;
 int incoming_pattern_time=0;
+static volatile int upload_bar_last = -1; // 2.7 2.7.048 how much of the upload bar is drawn; -1 = a new upload, draw it from the start
 int number_bytes;
 int number_bytes_seq;
 int current_byte=0;
@@ -345,7 +360,7 @@ static bool upload_late_piece(int conn, const uint8_t *d, int len)              
 // 2.7.007: the start sequence (written only when a prop has no sequence yet) just shows the // 2.7
 // built-in fabricbl. The app offers to upload the sample sequence and pictures on first connection. // 2.7
 // Was the 28-entry sample sequence using the removed built-in pictures !01-!19. // 2.7
-unsigned char sequence_to_save[7000]="[[\"!00fabricbl\",\"Rainbows/fabricbl.bmp\",\"10\",\"5\",\"100%\"]]"; // 2.7 buffer size unchanged (also used to receive sequences)
+unsigned char sequence_to_save[7000]="[[\"!00fabricbl\",\"Rainbows/fabricbl.bmp\",\"10\",\"6\",\"100%\"]]"; // 2.7 2.7.040 brightness was 5; buffer size unchanged (also used to receive sequences)
 
 
 #define max_incoming_time 30000
@@ -565,11 +580,196 @@ float seaLevelPressure = SENSORS_PRESSURE_SEALEVELHPA;
 
 MPU9250_asukiaaa mySensor;
 float gyro_bias[3] = {0, 0, 0}; // 2.7 gyro reading when still (deg/s), taken off (moved out of SENSOR_DIAG: the dragon uses it)
+// 2.7.039 The gyro zero is saved as "gyro_zero" (3 floats). At start-up the saved zero is used, // 2.7
+// so the prop no longer has to be held still at switch-on; it is only measured at start-up // 2.7
+// if none has been saved yet. A dragon re-measures it each time it comes to rest (see     // 2.7
+// dragon_rest_tick) and saves it if it has changed, so it follows the gyro as it warms up. // 2.7
+bool gyro_zero_from_saved = false;                                                  // 2.7 2.7.039 true: the start-up zero came from the saved value
+#define GYRO_ZERO_SPREAD_DPS 3.0f  // 2.7 2.7.039 rest re-zero: each gyro axis must stay within this (deg/s, highest - lowest reading)
+#define GYRO_ZERO_ACCEL_G    0.05f // 2.7 2.7.039 rest re-zero: each accelerometer axis must stay within this (g)
+#define GYRO_ZERO_MIN_READS  100   // 2.7 2.7.039 rest re-zero: readings needed (about 2 s at one every 20 ms)
+#define GYRO_ZERO_SAVE_DPS   0.2f  // 2.7 2.7.039 only write the saved zero if an axis has moved by more than this (saves flash writes)
+static void gyro_zero_save()                                                        // 2.7 2.7.039
+{                                                                                   // 2.7
+  osHoop_preferences.putBytes("gyro_zero", gyro_bias, sizeof(gyro_bias));          // 2.7
+}                                                                                   // 2.7
 bool dragon_gyro_dead = false;                                                      // 2.7 no gyro: stop trying (avoids i2c error spam)
 bool sensor_found = false;                                                          // 2.7 true if the motion sensor answered at start-up; if not, no sensor code runs (no i2c errors)
 bool dragon_use_gyro = true;                                                        // 2.7 switch: true = spin from the gyro, false = speed slider as before; saved as "dragon_gyro"
 float aX, aY, aZ, aSqrt, gX, gY, gZ, mDirection, mX, mY, mZ;
 
+static void diag_say(const char *m);                                                 // 2.7 defined further down
+// 2.7.046 Connection password, optional. While one is saved ("conn_pass"), every new connection starts // 2.7
+// locked: nothing it writes is acted on until it sends *pw=TEXT with the right password. *npw=TEXT sets // 2.7
+// a new one and *npw= removes it. Replies go only to the phone that asked: a linked prop acts on what it // 2.7
+// is sent, and would save a message starting with 'p' as its Wi-Fi password.         // 2.7
+#define PASS_MIN 4                                                                   // 2.7
+#define PASS_MAX 16                                                                  // 2.7
+#define PASS_CONNS 10                                                                // 2.7 connections remembered; one that doesn't fit stays locked
+static char conn_pass[PASS_MAX + 1] = "";                                            // 2.7 "" = no password: everything works as before 2.7.046
+static int pass_open[PASS_CONNS] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1};         // 2.7 connections that have sent the right one
+static void pass_load()                                                              // 2.7 at start-up
+{                                                                                    // 2.7
+  String p = osHoop_preferences.getString("conn_pass", "");                          // 2.7
+  strlcpy(conn_pass, p.c_str(), sizeof(conn_pass));                                  // 2.7
+}                                                                                    // 2.7
+// 2.7.047 Forgotten password: switch the prop on three times in a row, each time off again within // 2.7
+// PASS_START_MS, and the third switch-on removes the password and nothing else. Only a power-on counts, not // 2.7
+// a restart by the software, a crash or an update. Nothing is counted or saved while no password is set. // 2.7
+#define PASS_STARTS 3                                                                // 2.7
+#define PASS_START_MS 5000                                                           // 2.7 on for longer than this: the count goes back to 0
+static bool pass_removed = false;                                                    // 2.7 this start removed it: flash green once the LEDs are ready
+static void pass_starts_clear()                                                      // 2.7
+{                                                                                    // 2.7
+  if (osHoop_preferences.getInt("pass_starts", 0)) osHoop_preferences.putInt("pass_starts", 0); // 2.7
+}                                                                                    // 2.7
+static void pass_starts_timer(void *) { pass_starts_clear(); }                       // 2.7 the prop has stayed on
+static void pass_starts_check()                                                      // 2.7 first thing at start-up, before the LEDs light
+{                                                                                    // 2.7
+  if (conn_pass[0] == 0) return;                                                     // 2.7 no password: start-up as before
+  int n = osHoop_preferences.getInt("pass_starts", 0);                               // 2.7
+  if (rtc_get_reset_reason(0) == 1)                                                  // 2.7 1 = power-on
+  {                                                                                  // 2.7
+    n++;                                                                             // 2.7
+    if (n >= PASS_STARTS && osHoop_preferences.remove("conn_pass"))                  // 2.7
+    {                                                                                // 2.7
+      conn_pass[0] = 0;                                                              // 2.7
+      pass_removed = true;                                                           // 2.7
+      pass_starts_clear();                                                           // 2.7
+      Serial.println("Connection password removed: switched on three times");        // 2.7
+      return;                                                                        // 2.7
+    }                                                                                // 2.7
+    osHoop_preferences.putInt("pass_starts", n);                                     // 2.7
+  }                                                                                  // 2.7
+  if (n == 0) return;                                                                // 2.7
+  esp_timer_create_args_t args = {};                                                 // 2.7
+  args.callback = pass_starts_timer;                                                 // 2.7
+  args.name = "pass_starts";                                                         // 2.7
+  esp_timer_handle_t timer = NULL;                                                   // 2.7
+  if (esp_timer_create(&args, &timer) != ESP_OK || esp_timer_start_once(timer, PASS_START_MS * 1000ULL) != ESP_OK) // 2.7
+    pass_starts_clear();                                                             // 2.7 can't time it: don't count, or ordinary starts would add up
+}                                                                                    // 2.7
+static void pass_removed_flash()                                                     // 2.7 three green flashes, on the LEDs the battery level uses
+{                                                                                    // 2.7
+  if (!pass_removed) return;                                                         // 2.7
+  for (int f = 0; f < 6; f++)                                                        // 2.7
+  {                                                                                  // 2.7
+    for (int i = 0; i < number_leds; i++) leds[i] = (f % 2 == 0 && i < 23) ? CRGB(0, 255, 0) : CRGB(0, 0, 0); // 2.7
+    FastLED.show();                                                                  // 2.7
+    delay(300);                                                                      // 2.7
+  }                                                                                  // 2.7
+}                                                                                    // 2.7
+static void pass_forget(int conn)                                                    // 2.7 this connection is new, or has ended
+{                                                                                    // 2.7
+  for (int i = 0; i < PASS_CONNS; i++) if (pass_open[i] == conn) pass_open[i] = -1;  // 2.7
+}                                                                                    // 2.7
+static void pass_unlock(int conn)                                                    // 2.7
+{                                                                                    // 2.7
+  pass_forget(conn);                                                                 // 2.7
+  for (int i = 0; i < PASS_CONNS; i++) if (pass_open[i] == -1) { pass_open[i] = conn; return; } // 2.7
+}                                                                                    // 2.7
+static bool pass_locked(int conn)                                                    // 2.7
+{                                                                                    // 2.7
+  if (conn_pass[0] == 0) return false;                                               // 2.7
+  for (int i = 0; i < PASS_CONNS; i++) if (pass_open[i] == conn) return false;       // 2.7
+  return true;                                                                       // 2.7
+}                                                                                    // 2.7
+static void pass_say(int conn, const char *m)                                        // 2.7 to that phone only
+{                                                                                    // 2.7
+  if (conn >= 0) pTxCharacteristic.notify((uint16_t)conn, (const uint8_t *)m, strlen(m)); // 2.7
+}                                                                                    // 2.7
+static void pass_say_set(int conn) { pass_say(conn, conn_pass[0] ? "pass set 1" : "pass set 0"); } // 2.7
+// Sees every message from a phone first. true = dealt with here, or refused.         // 2.7
+static bool pass_gate(int conn, const uint8_t *d, size_t len, bool uploading)        // 2.7
+{                                                                                    // 2.7
+  bool locked = pass_locked(conn);                                                   // 2.7
+  if (!locked && uploading) return false;                                            // 2.7 part of a picture or sequence, whatever it looks like
+  if (len >= 4 && !memcmp(d, "*pw=", 4))                                             // 2.7
+  {                                                                                  // 2.7
+    if (locked && (len - 4 != strlen(conn_pass) || memcmp(d + 4, conn_pass, len - 4))) pass_say(conn, "pass wrong"); // 2.7
+    else { if (locked) pass_unlock(conn); pass_say(conn, "pass ok"); }               // 2.7
+    return true;                                                                     // 2.7
+  }                                                                                  // 2.7
+  if (locked) { pass_say(conn, "pass needed"); return true; }                        // 2.7
+  if (len < 5 || memcmp(d, "*npw=", 5)) return false;                                // 2.7 an ordinary message
+  size_t n = len - 5;                                                                // 2.7
+  bool good = n == 0 || (n >= PASS_MIN && n <= PASS_MAX);                            // 2.7
+  for (size_t i = 0; i < n; i++) if (d[5 + i] < 0x20 || d[5 + i] > 0x7E) good = false; // 2.7
+  if (!good) { pass_say(conn, "pass err"); return true; }                            // 2.7
+  char p[PASS_MAX + 1];                                                              // 2.7
+  memcpy(p, d + 5, n); p[n] = 0;                                                     // 2.7
+  bool saved = true;                                                                 // 2.7
+  if (n) saved = osHoop_preferences.putString("conn_pass", p) == n;                  // 2.7
+  else if (conn_pass[0]) saved = osHoop_preferences.remove("conn_pass");             // 2.7
+  if (!saved) { pass_say(conn, "pass err"); return true; }                           // 2.7 not written: keep the one there was
+  memcpy(conn_pass, p, n + 1);                                                       // 2.7
+  pass_starts_clear();                                                               // 2.7 2.7.047 a new password starts from 0
+  for (int i = 0; i < PASS_CONNS; i++) pass_open[i] = -1;                            // 2.7 any other phone needs the new one
+  pass_unlock(conn);                                                                 // 2.7
+  pass_say_set(conn);                                                                // 2.7
+  return true;                                                                       // 2.7
+}                                                                                    // 2.7
+// 2.7.045 Standby (the rest rainbow) settings, from the app: *drest=ON,SECS,SENS. Saved as "dragon_rest". // 2.7
+static volatile int rest_play = 1;                                                   // 2.7 1 = standby plays, 0 = never
+static volatile int rest_secs = DRAGON_REST_MS / 1000;                               // 2.7 still for this many seconds first, 1 to 60
+static volatile int rest_sens = 5;                                                   // 2.7 1 to 9: higher = a smaller movement ends it; 5 = DRAGON_REST_GYRO_DPS and DRAGON_REST_ACCEL_G
+#define REST_ACCEL_MIN_G 0.08f                                                       // 2.7 never less than this, or the sensor's own noise would count as moving
+static void rest_say()                                                               // 2.7 "rest 1,5,5": the app looks for exactly this text
+{                                                                                    // 2.7
+  char m[24];                                                                        // 2.7
+  snprintf(m, sizeof(m), "rest %d,%d,%d", (int)rest_play, (int)rest_secs, (int)rest_sens); // 2.7
+  diag_say(m);                                                                  // 2.7
+}                                                                                    // 2.7
+static void rest_load()                                                              // 2.7 at start-up; as before 2.7.045 if never saved
+{                                                                                    // 2.7
+  int v = osHoop_preferences.getInt("dragon_rest", -1);                              // 2.7 on * 10000 + seconds * 100 + sensitivity
+  if (v < 0) return;                                                                 // 2.7
+  rest_play = v / 10000 ? 1 : 0; rest_secs = constrain(v / 100 % 100, 1, 60); rest_sens = constrain(v % 100, 1, 9); // 2.7
+}                                                                                    // 2.7
+// 2.7.051 Dragon size, from the app's Prop settings: *dsize=UNLIT,FULL in tenths of a mm. UNLIT is across // 2.7
+// the centre with no LEDs (inner edge of LED 0 to the one opposite), FULL is across the outer edges of the // 2.7
+// last LEDs. Saved as "dragon_size", used from the next start-up. Never set: DRAGON_HUB_GAP, as before. // 2.7
+#define DSIZE_UNLIT 372                                                              // 2.7 the 30-LED staff
+#define DSIZE_FULL  4500                                                             // 2.7
+float dragon_hub_gap = DRAGON_HUB_GAP;                                               // 2.7 also read by Bitmap.cpp
+static volatile int dsize_unlit = DSIZE_UNLIT, dsize_full = DSIZE_FULL;              // 2.7 saved values, reported by j?
+static bool dsize_ok(int unlit, int full) { return unlit >= 0 && unlit <= 3000 && full >= 500 && full <= 20000 && unlit < full; } // 2.7
+static float dsize_gap(int unlit, int full, int n)                                   // 2.7 staff centre to the middle of LED 0, in LED spacings
+{                                                                                    // 2.7
+  float spacing = (full - unlit) / 2.0f / (n - 1 + 2 * DRAGON_LED_HALF);             // 2.7 tenths of a mm from one LED to the next
+  return unlit / 2.0f / spacing + DRAGON_LED_HALF;                                   // 2.7
+}                                                                                    // 2.7
+static void dsize_say()                                                              // 2.7 "size 372,4500": the app looks for exactly this text
+{                                                                                    // 2.7
+  char m[24];                                                                        // 2.7
+  snprintf(m, sizeof(m), "size %d,%d", (int)dsize_unlit, (int)dsize_full);           // 2.7
+  diag_say(m);                                                                       // 2.7
+}                                                                                    // 2.7
+static void dsize_load()                                                             // 2.7 at start-up, once number_leds is known
+{                                                                                    // 2.7
+  int v = osHoop_preferences.getInt("dragon_size", -1);                              // 2.7 unlit * 100000 + full
+  if (v < 0 || number_leds < 1 || !dsize_ok(v / 100000, v % 100000)) return;         // 2.7
+  dsize_unlit = v / 100000; dsize_full = v % 100000;                                 // 2.7
+  dragon_hub_gap = dsize_gap(dsize_unlit, dsize_full, number_leds);                  // 2.7
+}                                                                                    // 2.7
+static void dsize_command(const char *a)                                             // 2.7 the text after "*dsize="
+{                                                                                    // 2.7
+  int unlit = 0, full = 0, end = 0;                                                  // 2.7
+  if (sscanf(a, "%d,%d%n", &unlit, &full, &end) != 2 || a[end] != 0 || !dsize_ok(unlit, full)) { diag_say("size err"); return; } // 2.7 nothing changed
+  osHoop_preferences.putInt("dragon_size", unlit * 100000 + full);                   // 2.7 used from the next start-up; the app restarts the prop
+  dsize_unlit = unlit; dsize_full = full;                                            // 2.7
+  dsize_say();                                                                       // 2.7
+}                                                                                    // 2.7
+static void rest_command(const char *a)                                              // 2.7 the text after "*drest="
+{                                                                                    // 2.7
+  int on = 0, secs = 0, sens = 0, end = 0;                                           // 2.7
+  if (prop_type != "d") { diag_say("rest: dragon only"); return; }              // 2.7
+  if (sscanf(a, "%d,%d,%d%n", &on, &secs, &sens, &end) != 3 || a[end] != 0 || on < 0 || on > 1 || secs < 1 || secs > 60 || sens < 1 || sens > 9) // 2.7
+  { diag_say("rest err"); return; }                                             // 2.7 nothing changed
+  if (on != rest_play || secs != rest_secs || sens != rest_sens) osHoop_preferences.putInt("dragon_rest", on * 10000 + secs * 100 + sens); // 2.7 kept for the next start-up
+  rest_play = on; rest_secs = secs; rest_sens = sens;                                // 2.7 used at once by dragon_rest_tick()
+  rest_say();                                                                        // 2.7
+}                                                                                    // 2.7
 #ifdef SENSOR_DIAG                                                                  // 2.7
 // Start-up check of the motion sensor on SDA MPU9250_SDA_PIN / SCL MPU9250_SCL_PIN. // 2.7
 // Looks for a device at the usual sensor addresses, reads the chip ID and prints   // 2.7
@@ -613,7 +813,9 @@ static void sensor_diag()                                                       
     } else Serial.println("Sensor diag: reading failed");                           // 2.7
     delay(100);                                                                     // 2.7
   }                                                                                 // 2.7
-  if (good > 0) {                                                                   // 2.7 still at start-up: this is the gyro's zero
+  if (good > 0 && gyro_zero_from_saved)                                             // 2.7 2.7.039 saved zero in use: only print what was read (the staff may be moving)
+    Serial.printf("Sensor diag: gyro now x %.1f y %.1f z %.1f deg/s (saved zero kept)\n", gsum[0] / good, gsum[1] / good, gsum[2] / good); // 2.7
+  else if (good > 0) {                                                              // 2.7 still at start-up: this is the gyro's zero (2.7.039: only when none was saved)
     for (int k = 0; k < 3; k++) gyro_bias[k] = gsum[k] / good;                      // 2.7
     Serial.printf("Sensor diag: gyro zero x %.1f y %.1f z %.1f deg/s (taken off the Bluetooth readings)\n", gyro_bias[0], gyro_bias[1], gyro_bias[2]); // 2.7
   }                                                                                 // 2.7
@@ -694,9 +896,13 @@ static void gyro_ble_command(char c)                                            
     if (prop_type == "d" || prop_type == "f") snprintf(m, sizeof(m), dragon_swap23 ? "pins: 2-3 swapped" : (dragon_spokes == 4 ? "pins: 4 spokes" : "pins: 3 spokes")); // 2.7 2.7.011: says if *dpins has swapped them
     else snprintf(m, sizeof(m), "pins%d data%d clk%d", led_pins, led_data_pin, led_clock_pin); // 2.7 which pins the strip is on
     gyro_ble_send(m);                                                               // 2.7
+    if (prop_type == "d" && osHoop_preferences.getBool("dragon_swap24", false)) gyro_ble_send(dragon_spokes == 4 ? "pins: 2-4 swapped" : "2-4 swap (4 spk)"); // 2.7 2.7.038 *dpins4 saved (with 3 spokes it waits for 4-spoke mode)
     if (prop_type == "1") gyro_ble_send(led_poi128 ? "fast driver on" : "fast driver off");  // 2.7
     gyro_ble_send(dragon_use_gyro ? (dragon_gyro_dead ? "gyro on, no reply" : "using gyro") : "using slider"); // 2.7 was the only reply: which spin source
     if (prop_type == "d") dragon_up_say();                                           // 2.7 2.7.017 also for the app's About prop page
+    if (prop_type == "d") rest_say();                                                // 2.7 2.7.045 standby settings, for the app
+    pass_say_set(rx_conn);                                                           // 2.7 2.7.046 is there a connection password? every prop type
+    dsize_say();                                                                     // 2.7 2.7.051 every prop type, as the spokes
     gyro_ble_send(dragon_spokes_saved == 4 ? "spokes 4" : "spokes 3");               // 2.7 2.7.037 every prop type: the app looks for exactly this text
   }                                                                                 // 2.7
   else if (c == '0') gyro_ble_on = image_ble_on = false;                                           // 2.7 was: if (c == '0')
@@ -729,6 +935,20 @@ static float gyro_axis_now()                                                    
 }                                                                                    // 2.7
 static void gyro_zero()                                                             // 2.7 average of 50 readings (a quarter of a second)
 {                                                                                   // 2.7
+  if (osHoop_preferences.getBytesLength("gyro_zero") == sizeof(gyro_bias))          // 2.7 2.7.039 a zero was saved: use it, no need to keep still
+  {                                                                                 // 2.7
+    int ok = 0;                                                                     // 2.7
+    for (int i = 0; i < 3 && ok == 0; i++) { if (mySensor.gyroUpdate() == 0) ok++; else delay(5); } // 2.7 is the gyro answering? (as below, up to 3 tries)
+    if (ok == 0) {                                                                  // 2.7
+      dragon_gyro_dead = true;                                                      // 2.7
+      Serial.println("Dragon gyro: no readings, using the speed slider");           // 2.7
+      return;                                                                       // 2.7
+    }                                                                               // 2.7
+    osHoop_preferences.getBytes("gyro_zero", gyro_bias, sizeof(gyro_bias));         // 2.7
+    gyro_zero_from_saved = true;                                                    // 2.7
+    Serial.printf("Dragon gyro: saved zero x %.1f y %.1f z %.1f deg/s, spin axis %c\n", gyro_bias[0], gyro_bias[1], gyro_bias[2], "xyz"[dragon_spin_axis]); // 2.7
+    return;                                                                         // 2.7
+  }                                                                                 // 2.7
   float s[3] = {0, 0, 0}; int n = 0;                                                // 2.7
   for (int i = 0; i < 50; i++) {                                                    // 2.7
     if (mySensor.gyroUpdate() == 0) { s[0] += mySensor.gyroX(); s[1] += mySensor.gyroY(); s[2] += mySensor.gyroZ(); n++; } // 2.7
@@ -737,14 +957,153 @@ static void gyro_zero()                                                         
   }                                                                                 // 2.7
   if (n > 0) {                                                                      // 2.7
     for (int k = 0; k < 3; k++) gyro_bias[k] = s[k] / n;                            // 2.7
-    Serial.printf("Dragon gyro: zero x %.1f y %.1f z %.1f deg/s, spin axis %c\n", gyro_bias[0], gyro_bias[1], gyro_bias[2], "xyz"[dragon_spin_axis]); // 2.7
+    gyro_zero_save();                                                               // 2.7 2.7.039 first time: keep it for the next start-ups
+    Serial.printf("Dragon gyro: zero x %.1f y %.1f z %.1f deg/s, spin axis %c (saved)\n", gyro_bias[0], gyro_bias[1], gyro_bias[2], "xyz"[dragon_spin_axis]); // 2.7
   } else {                                                                          // 2.7
     dragon_gyro_dead = true;                                                        // 2.7
     Serial.println("Dragon gyro: no readings, using the speed slider");             // 2.7
   }                                                                                 // 2.7
 }                                                                                   // 2.7
+// 2.7.056 Live Motion: the staff's angle for the app's 3D page. "*live=1" starts it, "*live=0" stops it. // 2.7
+// Dragon only, off until asked for, and it ends when that phone disconnects or a Wi-Fi update starts.  // 2.7
+// About 25 times a second: "Q", then w x y z of the angle (4 hex digits each, value x 32767, two's       // 2.7
+// complement), then the turning speed in deg/s (3 hex digits). The angle takes a direction on the sensor // 2.7
+// to the same direction in the room, z up. Which way it faces starts anywhere and drifts slowly.         // 2.7
+#define LIVE_READ_US 8000      // 2.7 reads the gyro itself only if nothing else has for this long
+#define LIVE_SEND_MS 40        // 2.7
+static volatile bool live_on = false, live_task_on = false, live_fresh = false;     // 2.7
+static volatile int live_conn = -1;                                                 // 2.7 the phone that asked
+static portMUX_TYPE live_mux = portMUX_INITIALIZER_UNLOCKED;                        // 2.7
+static float live_q[4] = {1, 0, 0, 0}, live_dps = 0;                                // 2.7 w x y z, only changed by the playing loop
+static float live_out[5];                                                           // 2.7 copy for the sending task
+static float live_w[3];                                                             // 2.7 last gyro reading, rad/s
+static uint32_t live_gyro_us = 0, live_accel_us = 0;                                // 2.7
+static volatile bool live_start = true;                                             // 2.7 the next accelerometer reading sets the tilt
+static void live_mul(const float *a, const float *b, float *r)                      // 2.7 r = a * b, made exactly 1 long
+{                                                                                   // 2.7
+  float q[4] = { a[0]*b[0] - a[1]*b[1] - a[2]*b[2] - a[3]*b[3], a[0]*b[1] + a[1]*b[0] + a[2]*b[3] - a[3]*b[2], // 2.7
+                 a[0]*b[2] - a[1]*b[3] + a[2]*b[0] + a[3]*b[1], a[0]*b[3] + a[1]*b[2] - a[2]*b[1] + a[3]*b[0] }; // 2.7
+  float n = sqrtf(q[0]*q[0] + q[1]*q[1] + q[2]*q[2] + q[3]*q[3]);                   // 2.7
+  if (!(n > 0.5f)) return;                                                          // 2.7
+  for (int k = 0; k < 4; k++) r[k] = q[k] / n;                                      // 2.7
+}                                                                                   // 2.7
+static void live_turn(float x, float y, float z, float *r)                          // 2.7 a turn of |x y z| radians about x y z
+{                                                                                   // 2.7
+  float a = sqrtf(x*x + y*y + z*z), s = a > 1e-6f ? sinf(a / 2) / a : 0.5f;         // 2.7
+  r[0] = cosf(a / 2); r[1] = x * s; r[2] = y * s; r[3] = z * s;                     // 2.7
+}                                                                                   // 2.7
+static void live_gyro()                                                             // 2.7 straight after a good gyroUpdate()
+{                                                                                   // 2.7
+  if (!live_on) return;                                                             // 2.7
+  uint32_t t = micros(), dt = t - live_gyro_us;                                     // 2.7
+  live_gyro_us = t;                                                                 // 2.7
+  float d[3] = { gyro_bias[0] - mySensor.gyroX(), gyro_bias[1] - mySensor.gyroY(), gyro_bias[2] - mySensor.gyroZ() }, w[3]; // 2.7 the library gives every reading with its sign reversed
+  live_dps = sqrtf(d[0]*d[0] + d[1]*d[1] + d[2]*d[2]);                              // 2.7
+  for (int k = 0; k < 3; k++) w[k] = d[k] * (float)PI / 180.0f;                     // 2.7
+  if (!live_start && dt < 500000)                                                   // 2.7
+  {                                                                                 // 2.7
+    float s = dt / 2000000.0f, q[4];                                                // 2.7 the average of this reading and the last, for the time between them
+    live_turn((w[0] + live_w[0]) * s, (w[1] + live_w[1]) * s, (w[2] + live_w[2]) * s, q); // 2.7
+    live_mul(live_q, q, live_q);                                                    // 2.7
+  }                                                                                 // 2.7
+  else live_start = true;                                                           // 2.7 a long gap: set the tilt again
+  for (int k = 0; k < 3; k++) live_w[k] = w[k];                                     // 2.7
+  if (live_start) return;                                                           // 2.7
+  portENTER_CRITICAL(&live_mux);                                                    // 2.7
+  for (int k = 0; k < 4; k++) live_out[k] = live_q[k];                              // 2.7
+  live_out[4] = live_dps;                                                           // 2.7
+  live_fresh = true;                                                                // 2.7
+  portEXIT_CRITICAL(&live_mux);                                                     // 2.7
+}                                                                                   // 2.7
+static void live_accel()                                                            // 2.7 straight after a good accelUpdate(): keeps the tilt right
+{                                                                                   // 2.7
+  if (!live_on) return;                                                             // 2.7
+  uint32_t t = micros(); float dt = (t - live_accel_us) / 1000000.0f;               // 2.7
+  live_accel_us = t;                                                                // 2.7
+  float a[3] = { -mySensor.accelX(), -mySensor.accelY(), -mySensor.accelZ() };      // 2.7 signs put right, as above
+  float g = sqrtf(a[0]*a[0] + a[1]*a[1] + a[2]*a[2]);                               // 2.7
+  if (g < 0.1f || (!live_start && (g < 0.9f || g > 1.1f))) return;                  // 2.7 being swung or thrown: that isn't gravity
+  float x = a[0] / g, y = a[1] / g, z = a[2] / g, q[4];                             // 2.7 up, as the sensor feels it
+  if (live_start)                                                                   // 2.7
+  {                                                                                 // 2.7
+    if (z > -0.999f) { q[0] = 1 + z; q[1] = y; q[2] = -x; q[3] = 0; }               // 2.7 the shortest turn that takes up to z
+    else { q[0] = 0; q[1] = 1; q[2] = 0; q[3] = 0; }                                // 2.7 upside down
+    const float none[4] = {1, 0, 0, 0};                                             // 2.7
+    float n = sqrtf(q[0]*q[0] + q[1]*q[1] + q[2]*q[2]);                             // 2.7
+    for (int k = 0; k < 3; k++) q[k] /= n;                                          // 2.7
+    live_mul(q, none, live_q);                                                      // 2.7
+    live_gyro_us = t; live_w[0] = live_w[1] = live_w[2] = 0;                        // 2.7
+    live_start = false;                                                             // 2.7
+    return;                                                                         // 2.7
+  }                                                                                 // 2.7
+  const float *p = live_q;                                                          // 2.7 the same direction in the room: should be 0 0 1
+  float rx = (1 - 2*(p[2]*p[2] + p[3]*p[3])) * x + 2*(p[1]*p[2] - p[0]*p[3]) * y + 2*(p[1]*p[3] + p[0]*p[2]) * z; // 2.7
+  float ry = 2*(p[1]*p[2] + p[0]*p[3]) * x + (1 - 2*(p[1]*p[1] + p[3]*p[3])) * y + 2*(p[2]*p[3] - p[0]*p[1]) * z; // 2.7
+  float part = fminf(dt, 0.1f) / (live_dps < 10 ? 0.5f : 2.0f);                     // 2.7 slowly, and slower still while it moves
+  live_turn(ry * part, -rx * part, 0, q);                                           // 2.7 towards z
+  live_mul(q, live_q, live_q);                                                      // 2.7
+}                                                                                   // 2.7
+static void live_tick()                                                             // 2.7 called often; only reads what the picture code hasn't just read
+{                                                                                   // 2.7
+  if (!live_on) return;                                                             // 2.7
+  uint32_t t = micros();                                                            // 2.7
+  static uint32_t tried = 0;                                                        // 2.7
+  if (t - tried < LIVE_READ_US) return;                                             // 2.7
+  bool gyro = t - live_gyro_us >= LIVE_READ_US, accel = live_start || t - live_accel_us >= 5 * LIVE_READ_US; // 2.7
+  if (!gyro && !accel) return;                                                      // 2.7
+  tried = t;                                                                        // 2.7
+  if (accel && mySensor.accelUpdate() == 0) live_accel();                           // 2.7
+  if (gyro && mySensor.gyroUpdate() == 0) live_gyro();                              // 2.7
+}                                                                                   // 2.7
+static void live_idle(uint32_t ms)                                                  // 2.7 nothing is playing: a wait that keeps reading, ended early by a command
+{                                                                                   // 2.7
+  char was = command, was_seq = sequence_player_command;                            // 2.7
+  for (uint32_t t = millis(); live_on && millis() - t < ms && command == was && sequence_player_command == was_seq; ) { live_tick(); delay(2); } // 2.7
+}                                                                                   // 2.7
+static void live_task(void *)                                                       // 2.7 sends, so that a busy Bluetooth queue can't hold the LEDs up
+{                                                                                   // 2.7
+ again:;                                                                            // 2.7
+  while (live_on)                                                                   // 2.7
+  {                                                                                 // 2.7
+    delay(LIVE_SEND_MS);                                                            // 2.7
+    int conn = live_conn;                                                           // 2.7
+    if (!live_fresh || conn < 0 || ble_answering || pass_locked(conn) || incoming_pattern || incoming_sequence) continue; // 2.7
+    float v[5];                                                                     // 2.7
+    portENTER_CRITICAL(&live_mux);                                                  // 2.7
+    for (int k = 0; k < 5; k++) v[k] = live_out[k];                                 // 2.7
+    live_fresh = false;                                                             // 2.7
+    portEXIT_CRITICAL(&live_mux);                                                   // 2.7
+    char m[24];                                                                     // 2.7
+    snprintf(m, sizeof(m), "Q%04X%04X%04X%04X%03X", (unsigned)(uint16_t)(int16_t)lroundf(v[0] * 32767), (unsigned)(uint16_t)(int16_t)lroundf(v[1] * 32767), // 2.7
+             (unsigned)(uint16_t)(int16_t)lroundf(v[2] * 32767), (unsigned)(uint16_t)(int16_t)lroundf(v[3] * 32767), (unsigned)fminf(v[4], 4095)); // 2.7
+    if (live_on) pass_say(conn, m);                                                 // 2.7
+  }                                                                                 // 2.7
+  live_task_on = false;                                                             // 2.7
+  if (live_on) { live_task_on = true; goto again; }                                 // 2.7 started again just as this was ending
+  vTaskDelete(NULL);                                                                // 2.7
+}                                                                                   // 2.7
+static void live_forget(int conn) { if (conn == live_conn) { live_on = false; live_conn = -1; } } // 2.7 that phone has gone
+static void live_command(const char *a, int conn)                                   // 2.7 the text after "*live="
+{                                                                                   // 2.7
+  if (strcmp(a, "1")) { live_on = false; live_conn = -1; pass_say(conn, "live off"); return; } // 2.7
+  if (prop_type != "d") { pass_say(conn, "live dragon only"); return; }             // 2.7
+  if (sensor_type != 'm' || !sensor_found || dragon_gyro_dead) { pass_say(conn, "live no sensor"); return; } // 2.7
+  live_conn = conn;                                                                 // 2.7
+  live_fresh = false;                                                               // 2.7
+  if (!live_on) live_start = true;                                                  // 2.7
+  live_on = true;                                                                   // 2.7
+  if (!live_task_on)                                                                // 2.7
+  {                                                                                 // 2.7
+    live_task_on = true;                                                            // 2.7
+    if (xTaskCreatePinnedToCore(live_task, "live", 3072, NULL, 1, NULL, 0) != pdPASS) { live_task_on = live_on = false; pass_say(conn, "live no memory"); return; } // 2.7
+  }                                                                                 // 2.7
+  char m[12] = "live on ?";                                                         // 2.7
+  m[8] = "xyz"[dragon_spin_axis];                                                   // 2.7
+  pass_say(conn, m);                                                                // 2.7
+}                                                                                   // 2.7
 static void dragon_gyro_tick()                                                      // 2.7 called often; reads at most every DRAGON_GYRO_MS
 {                                                                                   // 2.7
+  live_tick();                                                                      // 2.7 2.7.056
   if (!currentBitmap.dragon || sensor_type != 'm' || dragon_gyro_dead || !dragon_use_gyro) { dragon_gyro_ok = false; return; } // 2.7 switched off: speed slider
   uint32_t now = millis();                                                          // 2.7
   if (now - dragon_gyro_ms < DRAGON_GYRO_MS) return;                                // 2.7
@@ -753,6 +1112,7 @@ static void dragon_gyro_tick()                                                  
     dragon_gyro_rps = DRAGON_GYRO_SIGN * gyro_axis_now() / 360.0f * (dragon_up_set ? dragon_up_trim : 1.0f); // 2.7 2.7.016 speed error learned from gravity; 2.7.013 zero already taken off; deg/s -> turns/s
     dragon_gyro_ok = true;                                                          // 2.7
     dragon_gyro_good_ms = now;                                                      // 2.7
+    live_gyro();                                                                    // 2.7 2.7.056
   } else if (now - dragon_gyro_good_ms > 200) {                                     // 2.7 no good reading for 0.2 s
     dragon_gyro_ok = false;                                                         // 2.7 back to the slider
     if (now - dragon_gyro_good_ms > 2000) {                                         // 2.7 2 s of failures: give up
@@ -929,6 +1289,45 @@ bool dragon_resting = false;                                                    
 static uint32_t dragon_rest_read_ms = 0, dragon_still_since_ms = 0;                 // 2.7
 static float dragon_rest_ref[3] = {0, 0, 0};                                        // 2.7 accelerometer reading when it last moved
 static bool dragon_rest_have_ref = false;                                           // 2.7
+// 2.7.045 Standby has its own still clock, using the app's settings. The one above is now only for the // 2.7
+// gyro re-zero, which keeps its fixed time and limits whatever standby is set to.    // 2.7
+static uint32_t standby_since_ms = 0;                                               // 2.7
+static float standby_ref[3] = {0, 0, 0};                                            // 2.7
+// 2.7.039 Rest re-zero: raw gyro readings (zero not taken off) added up while the staff is still. // 2.7
+static float rz_sum[3], rz_gmin[3], rz_gmax[3], rz_amin[3], rz_amax[3];             // 2.7
+static int rz_n = 0;                                                                // 2.7
+static bool rz_done = false;                                                        // 2.7 already re-zeroed during this rest
+static void rest_rezero_reset() { rz_n = 0; rz_done = false; }                      // 2.7 moved: start again
+static void rest_rezero_add(const float *a, const float *raw)                       // 2.7
+{                                                                                   // 2.7
+  for (int k = 0; k < 3; k++) {                                                     // 2.7
+    if (rz_n == 0) { rz_sum[k] = 0; rz_gmin[k] = rz_gmax[k] = raw[k]; rz_amin[k] = rz_amax[k] = a[k]; } // 2.7
+    rz_sum[k] += raw[k];                                                            // 2.7
+    rz_gmin[k] = fminf(rz_gmin[k], raw[k]); rz_gmax[k] = fmaxf(rz_gmax[k], raw[k]); // 2.7
+    rz_amin[k] = fminf(rz_amin[k], a[k]);   rz_amax[k] = fmaxf(rz_amax[k], a[k]);   // 2.7
+  }                                                                                 // 2.7
+  rz_n++;                                                                           // 2.7
+}                                                                                   // 2.7
+static void rest_rezero_finish()                                                    // 2.7 called once when the staff has been at rest DRAGON_REST_MS
+{                                                                                   // 2.7
+  rz_done = true;                                                                   // 2.7 once per rest, whatever happens
+  if (rz_n < GYRO_ZERO_MIN_READS) return;                                           // 2.7
+  for (int k = 0; k < 3; k++)                                                       // 2.7 truly still? (a slow steady turn or a hand holding it fails this)
+    if (rz_gmax[k] - rz_gmin[k] > GYRO_ZERO_SPREAD_DPS || rz_amax[k] - rz_amin[k] > GYRO_ZERO_ACCEL_G) { // 2.7
+#ifdef DRAGON_DEBUG                                                                 // 2.7
+      Serial.println("Dragon gyro: at rest but not still enough, zero not changed");  // 2.7
+#endif                                                                              // 2.7
+      return;                                                                       // 2.7
+    }                                                                               // 2.7
+  bool changed = false;                                                             // 2.7
+  for (int k = 0; k < 3; k++) {                                                     // 2.7
+    float z = rz_sum[k] / rz_n;                                                     // 2.7
+    if (fabsf(z - gyro_bias[k]) > GYRO_ZERO_SAVE_DPS) changed = true;               // 2.7
+    gyro_bias[k] = z;                                                               // 2.7
+  }                                                                                 // 2.7
+  if (changed) gyro_zero_save();                                                    // 2.7 only write when it has really moved
+  Serial.printf("Dragon gyro: re-zeroed at rest x %.1f y %.1f z %.1f deg/s%s\n", gyro_bias[0], gyro_bias[1], gyro_bias[2], changed ? " (saved)" : ""); // 2.7
+}                                                                                   // 2.7
 static void dragon_rest_tick()                                                      // 2.7 called once per frame while a dragon pattern plays
 {                                                                                   // 2.7
   uint32_t now = millis();                                                          // 2.7
@@ -936,20 +1335,33 @@ static void dragon_rest_tick()                                                  
   if (now - dragon_rest_read_ms < DRAGON_REST_READ_MS) return;                      // 2.7
   dragon_rest_read_ms = now;                                                        // 2.7
   bool moving = true;                                                               // 2.7 a failed read counts as moving
+  bool stirred = true;                                                              // 2.7 2.7.045 the same, for standby
   uint32_t up_us = micros();                                                         // 2.7 2.7.016 when the accelerometer is read
   if (mySensor.accelUpdate() == 0 && mySensor.gyroUpdate() == 0) {                  // 2.7
     float a[3] = { mySensor.accelX(), mySensor.accelY(), mySensor.accelZ() };       // 2.7
     float g[3] = { mySensor.gyroX() - gyro_bias[0], mySensor.gyroY() - gyro_bias[1], mySensor.gyroZ() - gyro_bias[2] }; // 2.7
+    float raw[3] = { mySensor.gyroX(), mySensor.gyroY(), mySensor.gyroZ() };       // 2.7 2.7.039 for the rest re-zero
+    stirred = !dragon_rest_have_ref;                                                // 2.7 2.7.045
+    float limit = powf(2.0f, (5 - rest_sens) / 2.0f);                               // 2.7 1 at the middle setting: the same limits as the re-zero
+    float limit_g = fmaxf(DRAGON_REST_ACCEL_G * limit, REST_ACCEL_MIN_G);           // 2.7
     moving = !dragon_rest_have_ref;                                                 // 2.7 first reading: start the clock
     dragon_up_tick(a, g, up_us);                                                     // 2.7 2.7.016 upright pictures, from the same readings
+    live_accel(); live_gyro();                                                       // 2.7 2.7.056 and the same readings again
     for (int k = 0; k < 3; k++) {                                                   // 2.7
       if (fabsf(g[k]) > DRAGON_REST_GYRO_DPS) moving = true;                        // 2.7 turning
       if (fabsf(a[k] - dragon_rest_ref[k]) > DRAGON_REST_ACCEL_G) moving = true;    // 2.7 tilted, pushed or shaken
+      if (fabsf(g[k]) > DRAGON_REST_GYRO_DPS * limit) stirred = true;               // 2.7 2.7.045
+      if (fabsf(a[k] - standby_ref[k]) > limit_g) stirred = true;                   // 2.7
     }                                                                               // 2.7
+    if (stirred) for (int k = 0; k < 3; k++) standby_ref[k] = a[k];                 // 2.7 2.7.045
     if (moving) { for (int k = 0; k < 3; k++) dragon_rest_ref[k] = a[k]; dragon_rest_have_ref = true; } // 2.7
+    else if (!rz_done) rest_rezero_add(a, raw);                                     // 2.7 2.7.039 still: add to the rest re-zero
   }                                                                                 // 2.7
-  if (moving) dragon_still_since_ms = now;                                          // 2.7
+  if (stirred) standby_since_ms = now;                                              // 2.7 2.7.045
+  if (moving) { dragon_still_since_ms = now; rest_rezero_reset(); }                 // 2.7 2.7.039 also starts the re-zero again
   bool resting = (now - dragon_still_since_ms >= DRAGON_REST_MS);                   // 2.7
+  if (resting && !rz_done) rest_rezero_finish();                                    // 2.7 2.7.039 once each time it comes to rest
+  resting = rest_play && now - standby_since_ms >= (uint32_t)rest_secs * 1000;       // 2.7 2.7.045 from here on it means standby
 #ifdef DRAGON_DEBUG                                                                 // 2.7
   if (resting != dragon_resting)                                                    // 2.7
     Serial.println(resting ? "Dragon: at rest, playing the rainbow run" : "Dragon: moving, back to the sequence"); // 2.7
@@ -1830,7 +2242,7 @@ Serial.println("<");
       File pattern_file;
 
     #ifdef HOOP_DEBUG
-      Serial.println("Processing Pattern.");
+      // Serial.println("Processing Pattern."); // 2.7 2.7.044 removed: printed for every piece of an upload
     #endif
 
 
@@ -2115,6 +2527,18 @@ Serial.println(display_image_parameters);
           return;                                                                    // 2.7 nothing else to do with this message
         }                                                                            // 2.7
                                                                                      // 2.7
+        if (rxValue.compare(0, 6, "*live=") == 0)                                    // 2.7 2.7.056 dragon: the staff's angle for the app's Live Motion page
+        {                                                                            // 2.7
+          live_command(rxValue.c_str() + 6, rx_conn);                                // 2.7
+          return;                                                                    // 2.7 nothing else to do with this message
+        }                                                                            // 2.7
+                                                                                     // 2.7
+        if (rxValue.compare(0, 7, "*drest=") == 0)                                   // 2.7 2.7.045 dragon: standby on/off, seconds, sensitivity
+        {                                                                            // 2.7
+          rest_command(rxValue.c_str() + 7);                                         // 2.7
+          return;                                                                    // 2.7 nothing else to do with this message
+        }                                                                            // 2.7
+                                                                                     // 2.7
         if (rxValue.compare(0, 7, "*dtrim=") == 0)                                   // 2.7 2.7.021 dragon: turn the upright picture a little, e.g. *dtrim=5 or *dtrim=-5 (the app's slider)
         {                                                                            // 2.7
           const char *v = chr + 7;                                                   // 2.7
@@ -2132,6 +2556,12 @@ Serial.println(display_image_parameters);
           return;                                                                    // 2.7 nothing else to do with this message
         }                                                                            // 2.7
                                                                                      // 2.7
+        if (rxValue.compare(0, 7, "*dsize=") == 0)                                   // 2.7 2.7.051 dragon: centre and full diameter. Any prop type, as *dspokes
+        {                                                                            // 2.7
+          dsize_command(rxValue.c_str() + 7);                                        // 2.7
+          return;                                                                    // 2.7 nothing else to do with this message
+        }                                                                            // 2.7
+                                                                                     // 2.7
         if (rxValue.compare(0, 9, "*dspokes=") == 0)                                 // 2.7 2.7.037 dragon: 3 or 4 spokes. Any prop type: a new prop is still type h when the app sends this
         {                                                                            // 2.7
           if (rxValue == "*dspokes=3" || rxValue == "*dspokes=4")                    // 2.7
@@ -2142,6 +2572,25 @@ Serial.println(display_image_parameters);
             diag_say(dragon_spokes_saved == 4 ? "spokes 4" : "spokes 3");            // 2.7
           }                                                                          // 2.7
           else diag_say("spokes: 3 or 4");                                           // 2.7
+          return;                                                                    // 2.7 nothing else to do with this message
+        }                                                                            // 2.7
+                                                                                     // 2.7
+        if (rxValue == "*dpins4")                                                    // 2.7 2.7.038 diagnostics screen: 4-spoke dragon, swap the spoke 2 and spoke 4 pins
+        {                                                                            // 2.7
+          if (prop_type != "d")                                                      // 2.7
+          {                                                                          // 2.7
+            Serial.println("Dragon pins: not changed, only for the dragon staff (type d)"); // 2.7
+            diag_say("dpins4: dragon only");                                         // 2.7
+          }                                                                          // 2.7
+          else                                                                       // 2.7
+          {                                                                          // 2.7
+            bool swap = !osHoop_preferences.getBool("dragon_swap24", false);         // 2.7 each *dpins4 changes it over
+            osHoop_preferences.putBool("dragon_swap24", swap);                       // 2.7 kept for the next start-up
+            Serial.printf("Dragon pins: spokes 2 and 4 %s (used with 4 spokes), restarting\n", swap ? "swapped" : "normal"); // 2.7
+            diag_say(swap ? "2-4 swapped, restart" : "2-4 normal, restart");         // 2.7 20 characters at most
+            delay(500);                                                              // 2.7 same as *dpins
+            esp_restart();                                                           // 2.7 the pins are only set at start-up
+          }                                                                          // 2.7
           return;                                                                    // 2.7 nothing else to do with this message
         }                                                                            // 2.7
                                                                                      // 2.7
@@ -2343,9 +2792,10 @@ Serial.println(display_image_parameters);
               incoming_pattern=true;
               pattern_data_lost=false;
               current_byte=0;
+              upload_bar_last = -1; // 2.7 2.7.048
               upload_begin(true); // 2.7 2.7.031
               last_command=command;
-              command='f';
+              command='z'; // 2.7 2.7.048 was 'f', the green flash: the upload bar shows instead
 
 
             }
@@ -2451,7 +2901,7 @@ Serial.println(display_image_parameters);
               osHoop_preferences.remove("hoopname");         // back to "my Prop" // 2.7
               osHoop_preferences.remove("prop_type");        // back to "h" (Hoop) // 2.7
               osHoop_preferences.remove("number_leds");      // back to 288 // 2.7
-              osHoop_preferences.remove("brightness");       // back to 5 // 2.7
+              osHoop_preferences.remove("brightness");       // back to 6 // 2.7
               osHoop_preferences.remove("power_at_start");   // back to "y" // 2.7
               osHoop_preferences.remove("c_prop_name");      // no linked multi-prop // 2.7
               osHoop_preferences.remove("connect_to_prop");  // back to "n" // 2.7
@@ -2683,13 +3133,17 @@ hard_restart();
             Serial.print("Player seq : ");
             Serial.println( chr[1] );
             #endif
-            if (sequence_player_command=='p' || sequence_player_command=='s' || sequence_player_command=='a' )
+            if (sequence_player_command=='s' && chr[1]=='p') {} // 2.7 2.7.054 already stopped: stays stopped, so play starts from the beginning
+            else // 2.7
+            { // 2.7
+            if (sequence_player_command=='p' || sequence_player_command=='s' || (sequence_player_command=='a' && chr[1]!='a') ) // 2.7 2.7.054 a second play doesn't hide the stop or pause before it
             {
               
               sequence_player_last_command=sequence_player_command;
             }
 
             sequence_player_command=chr[1];
+            } // 2.7
           }
 
           if (chr[0] == 'q' && chr[1] == 'p'  )
@@ -2915,13 +3369,13 @@ hard_restart();
             if (chr[0] == 's' && chr[1] == 's'  )
             {
               #ifdef HOOP_DEBUG
-              Serial.print("Random seq");
+              Serial.print("Sequence stop"); // 2.7 2.7.054 was "Random seq"
 
               Serial.println(chr[0]);
               Serial.println(chr[1]);
               #endif
               command = chr[0];
-              command1 = chr[1];
+              command1 = '\0'; // 2.7 2.7.054 was chr[1], which started a random pattern when no sequence was playing. "ss" is the app's stop button
             }
 
 
@@ -2961,10 +3415,12 @@ hard_restart();
               if (chr[1]=='5')
               {
                 #ifdef HOOP_DEBUG
-                Serial.println("Setting Brightness 255!");
+                Serial.println("Setting Brightness 5!"); // 2.7 was 255
                 #endif
                 FastLED.setBrightness(BRIGHTNESS5); 
-              }                   
+              }
+              if (chr[1]=='6') FastLED.setBrightness(BRIGHTNESS6); // 2.7 2.7.040
+              if (chr[1]=='7') FastLED.setBrightness(BRIGHTNESS7); // 2.7 2.7.040                   
             
               
             }
@@ -3207,29 +3663,244 @@ hard_restart();
         }
   }
 
+// 2.7.049 A linked prop hears everything the lead prop sends, including replies meant for the phone, and // 2.7
+// used to run all of it as commands ("pins: 3 spokes" was saved as its Wi-Fi password). Only these are for // 2.7
+// it: '@' and a sequence step (pictures, fades, no light, random), "st" (stop) and "sp" (pause). // 2.7
+static bool lead_command(const uint8_t *d, size_t len)                               // 2.7
+{                                                                                    // 2.7
+  if (len > 1 && d[0] == '@') return true;                                           // 2.7 send_pattern_ble()
+  return len == 2 && d[0] == 's' && (d[1] == 't' || d[1] == 'p');                    // 2.7 send_string_s()
+}                                                                                    // 2.7
+// ---- 2.7.055 Linked props in step ---- // 2.7
+// A linked prop tells the lead "^link1". Only then does the lead send it, and only it, two short messages: // 2.7
+//   "{-y<ms>"                the lead's millis() now, about once a second. The linked prop keeps the smallest // 2.7
+//                            difference from its own millis(): that message had the least Bluetooth delay.    // 2.7
+//   "{-n<end>,<start>;<json>" the next step, sent early: this one ends at <end>, the next is shown from <start>, // 2.7
+//                            both in the lead's millis().                                                   // 2.7
+// "@<json>" is still sent when a step starts, as before: props with older firmware follow that alone.      // 2.7
+#define LINK_AHEAD_MS 500      // 2.7 how early the next step is sent
+#define LINK_PRESS_MS 150      // 2.7 after a button (next, play...): the lead waits this long so both can start together
+#define LINK_JSON 256          // 2.7
+#define LINK_CONNS 4           // 2.7
+static bool wait_ms_left(uint32_t t) { return (int32_t)(t - millis()) > 0; }          // 2.7 t is still to come
+// -- the lead prop -- // 2.7
+bool fade_out(const char *); bool fade_in(const char *); bool no_light(const char *); // 2.7 further down
+bool hue__change(const char *); bool randomPattern(const char *); bool randomAll(const char *); // 2.7
+static int link_conns[LINK_CONNS] = {-1, -1, -1, -1};                                // 2.7 connections that sent "^link1"
+static volatile int link_n = 0;                                                      // 2.7 how many
+static volatile bool link_task_on = false;                                           // 2.7
+static void link_count() { int n = 0; for (int c : link_conns) if (c >= 0) n++; link_n = n; } // 2.7
+static void link_forget(int conn)                                                    // 2.7 this connection is new, or has ended
+{                                                                                    // 2.7
+  for (int &c : link_conns) if (c == conn) c = -1;                                   // 2.7
+  link_count();                                                                      // 2.7
+}                                                                                    // 2.7
+static void link_send(const char *m)                                                 // 2.7 to the linked props only, not the phone
+{                                                                                    // 2.7
+  for (int i = 0; i < LINK_CONNS; i++)                                               // 2.7
+  {                                                                                  // 2.7
+    int c = link_conns[i];                                                           // 2.7
+    if (c >= 0) pTxCharacteristic.notify((uint16_t)c, (const uint8_t *)m, strlen(m)); // 2.7
+  }                                                                                  // 2.7
+}                                                                                    // 2.7
+static void link_clock_task(void *)                                                  // 2.7 only runs while a prop is linked
+{                                                                                    // 2.7
+ again:;                                                                             // 2.7
+  int quick = 24;                                                                    // 2.7 a few quick ones first
+  int known = link_n;                                                                // 2.7
+  while (link_n > 0)                                                                 // 2.7
+  {                                                                                  // 2.7
+    if (link_n > known) quick = 24;                                                  // 2.7 another prop has linked
+    known = link_n;                                                                  // 2.7
+    char m[16];                                                                      // 2.7
+    snprintf(m, sizeof(m), "{-y%lu", (unsigned long)millis());                       // 2.7
+    link_send(m);                                                                    // 2.7
+    delay(quick > 0 ? 90 + random(0, 40) : 1000 + random(0, 100));                   // 2.7 uneven, so some fall just before a Bluetooth slot
+    if (quick > 0) quick--;                                                          // 2.7
+  }                                                                                  // 2.7
+  link_task_on = false;                                                              // 2.7
+  if (link_n > 0) { link_task_on = true; goto again; }                               // 2.7 one linked just as this was ending
+  vTaskDelete(NULL);                                                                 // 2.7
+}                                                                                    // 2.7
+static void link_add(int conn)                                                       // 2.7 "^link1" arrived
+{                                                                                    // 2.7
+  link_forget(conn);                                                                 // 2.7
+  for (int &c : link_conns) if (c < 0) { c = conn; break; }                          // 2.7
+  link_count();                                                                      // 2.7
+  if (link_n > 0 && !link_task_on)                                                   // 2.7
+  {                                                                                  // 2.7
+    link_task_on = true;                                                             // 2.7
+    if (xTaskCreatePinnedToCore(link_clock_task, "link_clock", 3072, NULL, 1, NULL, 0) != pdPASS) link_task_on = false; // 2.7 no memory: the linked prop follows "@" as before
+  }                                                                                  // 2.7
+}                                                                                    // 2.7
+static JsonDocument *link_doc = nullptr;                                             // 2.7 the sequence being played
+static int link_cs = 0, link_file = 0;                                               // 2.7 its step, and the step its picture is from
+static bool link_timed = false, link_sent = false, link_wait = false;                // 2.7 has an end / the next one has been sent / wait for link_start
+static uint32_t link_end = 0, link_start = 0, link_gap = 60;                         // 2.7 link_gap: time between two steps, as last measured
+static String link_msg;                                                              // 2.7 the next step as sent
+static bool link_send_next(uint32_t end, uint32_t start, const String &json)         // 2.7
+{                                                                                    // 2.7
+  char m[LINK_JSON + 32];                                                            // 2.7
+  int n = snprintf(m, sizeof(m), "{-n%lu,%lu;%s", (unsigned long)end, (unsigned long)start, json.c_str()); // 2.7
+  if (n <= 0 || n >= (int)sizeof(m)) return false;                                   // 2.7
+  for (int c : link_conns) if (c >= 0 && n > (int)pServer.getPeerMTU((uint16_t)c) - 3) return false; // 2.7 would be cut short: "@" alone, as before
+  link_send(m);                                                                      // 2.7
+  return true;                                                                       // 2.7
+}                                                                                    // 2.7
+// From the playing loops: near the end of a step, sends the next one. It is worked out as runsesh() will. // 2.7
+static void link_tick()                                                              // 2.7
+{                                                                                    // 2.7
+  if (!link_timed || link_sent || link_n <= 0 || (int32_t)(link_end - millis()) > LINK_AHEAD_MS) return; // 2.7
+  link_sent = true;                                                                  // 2.7
+  link_msg = "";                                                                     // 2.7
+  JsonDocument &doc = *link_doc;                                                     // 2.7
+  int last = (int)doc.size() - 1, n = link_cs >= last ? 0 : link_cs + 1;             // 2.7
+  const char *step = doc[n][0];                                                      // 2.7
+  if (step == nullptr) return;                                                       // 2.7
+  int from = n;                                                                      // 2.7
+  if (fade_out(step)) from = n == 0 ? last - 1 : n - 1;                              // 2.7
+  else if (fade_in(step)) from = n == 0 ? 1 : n == last ? 0 : n + 1;                 // 2.7
+  else if (no_light(step)) from = n;                                                 // 2.7
+  else if (hue__change(step)) from = n == 0 ? last - 1 : n - 1;                      // 2.7
+  else if (randomPattern(step) || randomAll(step)) from = link_file;                 // 2.7
+  if (from < 0 || from > last) return;                                               // 2.7
+  const char *file = doc[from][0];                                                   // 2.7
+  if (file == nullptr) return;                                                       // 2.7
+  doc[n][1] = file;                                                                  // 2.7 as runsesh() does before it sends "@"
+  String next;                                                                       // 2.7
+  serializeJson(doc[n], next);                                                       // 2.7
+  if (link_send_next(link_end, link_end + link_gap, next)) link_msg = next;          // 2.7
+}                                                                                    // 2.7
+static void link_begin(const String &json)                                           // 2.7 a step is about to start, just before its "@"
+{                                                                                    // 2.7
+  link_timed = false;                                                                // 2.7
+  link_wait = false;                                                                 // 2.7
+  if (link_n <= 0 || connectedRemote) return;                                        // 2.7
+  uint32_t now = millis();                                                           // 2.7
+  if (link_sent && link_msg.length() > 0 && link_msg == json && (int32_t)(now - link_end) >= 0 && now - link_end < 1000) // 2.7 as sent earlier
+  {                                                                                  // 2.7
+    link_start = link_end + link_gap;                                                // 2.7
+    link_wait = true;                                                                // 2.7
+    return;                                                                          // 2.7
+  }                                                                                  // 2.7
+  link_sent = false;                                                                 // 2.7
+  link_start = now + LINK_PRESS_MS;                                                  // 2.7 a button, or the first step
+  link_wait = link_send_next(now, link_start, json);                                 // 2.7
+}                                                                                    // 2.7
+// The picture is ready: waits for the moment agreed. true = it was agreed (fades then count from here). // 2.7
+static bool link_go(JsonDocument *doc, int cs, int file, uint32_t play_ms, bool forever) // 2.7
+{                                                                                    // 2.7
+  bool agreed = link_wait;                                                           // 2.7
+  if (agreed && link_sent) link_gap = constrain((int32_t)(millis() - link_end) + 5, 10, 400); // 2.7 for next time
+  while (link_wait && wait_ms_left(link_start) && command == 's' && sequence_player_command == 'a') { feed_hardware_watchdog(); delay(1); } // 2.7
+  link_wait = false;                                                                 // 2.7
+  link_doc = doc; link_cs = cs; link_file = file;                                    // 2.7
+  link_end = millis() + play_ms;                                                     // 2.7
+  link_sent = false;                                                                 // 2.7
+  link_timed = !forever && link_n > 0 && !connectedRemote;                           // 2.7
+  return agreed;                                                                     // 2.7
+}                                                                                    // 2.7
+// -- the linked prop -- // 2.7
+#define LINK_CLOCKS 32                                                               // 2.7
+#define LINK_CLOCKS_MIN 8                                                            // 2.7 fewer than this: not sure enough yet
+static uint32_t clock_diff[LINK_CLOCKS];                                             // 2.7 my millis() - the lead's, last ones heard
+static int clock_n = 0, clock_at = 0;                                                // 2.7
+static portMUX_TYPE link_mux = portMUX_INITIALIZER_UNLOCKED;                         // 2.7 heard on the Bluetooth task, used by the playing loop
+struct link_step { volatile bool set; bool timed; uint32_t end, start; char json[LINK_JSON]; }; // 2.7
+static link_step link_next = {};                                                     // 2.7
+static volatile bool link_paused = false;                                            // 2.7 the lead is paused: hold the LEDs as they are
+static bool my_wait = false; static uint32_t my_start = 0;                           // 2.7 show the picture from this moment
+static void link_reset()                                                             // 2.7 new connection, or lost
+{                                                                                    // 2.7
+  portENTER_CRITICAL(&link_mux); link_next.set = false; portEXIT_CRITICAL(&link_mux); // 2.7
+  clock_n = clock_at = 0; link_paused = false; my_wait = false;                      // 2.7
+}                                                                                    // 2.7
+static void clock_heard(uint32_t lead, uint32_t now)                                 // 2.7
+{                                                                                    // 2.7
+  clock_diff[clock_at] = now - lead;                                                 // 2.7
+  clock_at = (clock_at + 1) % LINK_CLOCKS;                                           // 2.7
+  if (clock_n < LINK_CLOCKS) clock_n++;                                              // 2.7
+}                                                                                    // 2.7
+static uint32_t clock_best()                                                         // 2.7 the smallest: least delay on the way
+{                                                                                    // 2.7
+  uint32_t best = clock_diff[0];                                                     // 2.7
+  for (int i = 1; i < clock_n; i++) if ((int32_t)(clock_diff[i] - best) < 0) best = clock_diff[i]; // 2.7
+  return best;                                                                       // 2.7
+}                                                                                    // 2.7
+static void link_heard(const uint8_t *d, size_t len)                                 // 2.7 everything the lead sends, on the Bluetooth task
+{                                                                                    // 2.7
+  uint32_t now = millis();                                                           // 2.7
+  char m[LINK_JSON + 32];                                                            // 2.7
+  if (len < 2 || len >= sizeof(m)) return;                                           // 2.7
+  memcpy(m, d, len); m[len] = 0;                                                     // 2.7
+  if (!strncmp(m, "{-y", 3)) { clock_heard(strtoul(m + 3, NULL, 10), now); return; } // 2.7
+  if (incoming_pattern || incoming_sequence) return;                                 // 2.7 the phone is sending this prop a picture
+  if (!strncmp(m, "{-n", 3))                                                         // 2.7
+  {                                                                                  // 2.7
+    char *p = NULL;                                                                  // 2.7
+    uint32_t end = strtoul(m + 3, &p, 10);                                           // 2.7
+    if (*p != ',' || clock_n < LINK_CLOCKS_MIN) return;                              // 2.7 "@" follows when it starts
+    uint32_t start = strtoul(p + 1, &p, 10), diff = clock_best();                    // 2.7
+    if (*p != ';' || strlen(p + 1) >= LINK_JSON) return;                             // 2.7
+    end += diff; start += diff;                                                      // 2.7 now in this prop's millis()
+    if (abs((int32_t)(end - now)) > 5000 || abs((int32_t)(start - now)) > 5000) return; // 2.7 can't be right
+    portENTER_CRITICAL(&link_mux);                                                   // 2.7
+    strcpy(link_next.json, p + 1); link_next.end = end; link_next.start = start; link_next.timed = true; link_next.set = true; // 2.7
+    portEXIT_CRITICAL(&link_mux);                                                    // 2.7
+    return;                                                                          // 2.7
+  }                                                                                  // 2.7
+  if (!lead_command(d, len)) return;                                                 // 2.7 2.7.049 anything else is for the phone
+  if (m[0] == '@')                                                                   // 2.7 this step starts now
+  {                                                                                  // 2.7
+    if (len - 1 >= LINK_JSON) return;                                                // 2.7
+    portENTER_CRITICAL(&link_mux);                                                   // 2.7
+    bool known = link_next.set && link_next.timed && !strcmp(link_next.json, m + 1); // 2.7
+    if (!known) { strcpy(link_next.json, m + 1); link_next.timed = false; link_next.start = now; } // 2.7
+    link_next.end = now;                                                             // 2.7
+    link_next.set = true;                                                            // 2.7
+    portEXIT_CRITICAL(&link_mux);                                                    // 2.7
+    link_paused = false;                                                             // 2.7
+    if (command != '@') command = '@';                                               // 2.7
+    return;                                                                          // 2.7
+  }                                                                                  // 2.7
+  portENTER_CRITICAL(&link_mux); link_next.set = false; portEXIT_CRITICAL(&link_mux); // 2.7 "st" or "sp": nothing is next
+  link_paused = m[1] == 'p' && command == '@';                                       // 2.7
+  if (m[1] == 't' && (command == '@' || command == 's')) command = 'o';              // 2.7 stopped: LEDs off (was: played its own sequence)
+}                                                                                    // 2.7
+// From the playing loops of the linked prop. true = stop this step, display_image_parameters is the next one. // 2.7
+static bool link_due()                                                               // 2.7
+{                                                                                    // 2.7
+  if (!connectedRemote) return false;                                                // 2.7
+  while (link_paused && command == '@' && connectedRemote && !(link_next.set && !wait_ms_left(link_next.end))) { feed_hardware_watchdog(); live_tick(); delay(2); } // 2.7 2.7.056 live_tick()
+  if (command != '@' || !link_next.set || wait_ms_left(link_next.end)) return false; // 2.7
+  static link_step now;                                                              // 2.7
+  portENTER_CRITICAL(&link_mux);                                                     // 2.7
+  bool got = link_next.set;                                                          // 2.7
+  if (got) { now.timed = link_next.timed; now.start = link_next.start; strcpy(now.json, link_next.json); } // 2.7
+  link_next.set = false;                                                             // 2.7
+  portEXIT_CRITICAL(&link_mux);                                                      // 2.7
+  if (!got) return false;                                                            // 2.7
+  if (!now.timed && current_display_image_parameters.equals(now.json)) return false; // 2.7 already playing it (or starts it again, if the LEDs were off)
+  display_image_parameters = now.json;                                               // 2.7
+  my_wait = now.timed; my_start = now.start;                                         // 2.7
+  return true;                                                                       // 2.7
+}                                                                                    // 2.7
+static bool link_my_go()                                                             // 2.7 the picture is ready: wait for the moment agreed. true = it was agreed
+{                                                                                    // 2.7
+  bool agreed = my_wait;                                                             // 2.7
+  my_wait = false;                                                                   // 2.7
+  while (agreed && wait_ms_left(my_start) && command == '@') { feed_hardware_watchdog(); delay(1); } // 2.7
+  return agreed;                                                                     // 2.7
+}                                                                                    // 2.7
+struct LinkQuiet : public Print { size_t write(uint8_t) override { return 1; } size_t write(const uint8_t *, size_t n) override { return n; } }; // 2.7
+static LinkQuiet link_quiet;                                                         // 2.7
+static Print &link_out() { if (connectedRemote) return link_quiet; return Serial; }  // 2.7 a linked prop doesn't print each step: it took about 0.1 s
 static void notifyCallback(
   BLERemoteCharacteristic& remoteCharacteristic,
   const uint8_t* pData,
   size_t length,
   BLESubscription kind) {
-    Serial.print("Notify callback for characteristic ");
-    Serial.print(remoteCharacteristic.getUUID().toString().c_str());
-    Serial.print(" of data length ");
-    Serial.println(length);
-    Serial.print("data: ");
-    Serial.println(mask_message((char*)pData).c_str());
-
-    String rX((char*)pData);
-    //rX=rX.substring(1,length-1);
-
-
-    rX=rX.substring(0,length);
-
-    Serial.print("rX: ");
-    Serial.println(mask_message(rX.c_str()).c_str());
-
-   // std::string
-    process_characteristic(std::string(rX.c_str(), rX.length()));
+    link_heard(pData, length); // 2.7 2.7.055 was: printed the message three times, then process_characteristic(). The printing alone held each step up
 }
 
 void onRemoteConnect() {
@@ -3240,6 +3911,7 @@ void onRemoteConnect() {
 
 void onRemoteDisconnect() {
     connectedRemote = false;
+    link_reset(); // 2.7 2.7.055
     doScanRemote = true;
     // jump back to sequence on a disconnect.
     last_command='s';
@@ -3455,7 +4127,12 @@ bool connectToServer() {
     if ( !doScanRemote)
     {
       if(pRemoteCharacteristic.canNotify())
+        { // 2.7 2.7.055
+        link_reset(); // 2.7
         pRemoteCharacteristic.subscribe(BLESubscription::Notify, notifyCallback);
+        BLERemoteCharacteristic to_lead = pRemoteService.getCharacteristic(BLEUUID(CHARACTERISTIC_UUID_RX)); // 2.7
+        if (to_lead) to_lead.writeValue(String("^link1")); // 2.7 this prop can keep in step. Older firmware ignores it
+    } // 2.7
     }
     else
     {
@@ -3528,8 +4205,11 @@ void restart_ble_if_required()
 }
 
 
-void onServerConnect()
+void onServerConnect(int conn) // 2.7 2.7.046 conn: which connection
 {
+    pass_forget(conn); // 2.7 2.7.046 starts locked, if there is a password
+    link_forget(conn); // 2.7 2.7.055
+    live_forget(conn); // 2.7 2.7.056
     deviceConnected = true;
     number_devices_connected++;
     ble_restart_required=true;
@@ -3539,6 +4219,9 @@ void onServerConnect()
 
 void onServerDisconnect(int conn) // 2.7 2.7.031 conn: which connection ended
 {
+    pass_forget(conn); // 2.7 2.7.046
+    link_forget(conn); // 2.7 2.7.055
+    live_forget(conn); // 2.7 2.7.056
     if (upload_lock) xSemaphoreTake(upload_lock, portMAX_DELAY);                      // 2.7 2.7.031
     if (conn == upload_conn)                                                          // 2.7 only the one that was sending (was: big uploads only, any device)
     {                                                                                 // 2.7
@@ -3569,8 +4252,9 @@ void onRxWrite(BLECharacteristic &characteristic, const BLEConnInfo &info)      
     const uint8_t *data = characteristic.getValue(&length);
     if (data && length) {
       int conn = info.getHandle();                                                    // 2.7 2.7.031
+      if (length == 6 && conn != upload_conn && !memcmp(data, "^link1", 6)) { link_add(conn); return; } // 2.7 2.7.055 a linked prop that can keep in step; no password needed, it only listens
       if (upload_lock) xSemaphoreTake(upload_lock, portMAX_DELAY);                    // 2.7
-      if (!upload_late_piece(conn, data, length))                                     // 2.7
+      if (!pass_gate(conn, data, length, incoming_pattern || incoming_sequence) && !upload_late_piece(conn, data, length))                                     // 2.7
       {                                                                               // 2.7
       if ((incoming_pattern || incoming_sequence) && !upload_piece) upload_piece = length; // 2.7
       ble_answering = true;                                                           // 2.7 2.7.032
@@ -3678,6 +4362,43 @@ void update_log(const char *fmt, ...)                                           
 #define UPDATE_LED_GREENS  5    // 2.7 LEDs 2-6
 #define UPDATE_LED_LEVEL   8    // 2.7 colour value at full brightness: about the updater's 255 at APA102 brightness 1/31
 #define UPDATE_LED_BLINK_MS 250 // 2.7 next green on/off time while data arrives
+// 2.7.050 All through an update, LED 8 of spoke 1 pulses from off to medium purple and back, every 2 // 2.7
+// seconds. Drawn from the update's own waits and downloads (no task of its own), so if it stops, the // 2.7
+// update is waiting for something. Props with fewer than 8 LEDs don't show it. // 2.7
+#define UPDATE_PULSE_LED   8    // 2.7 which LED, counted from 1
+#define UPDATE_PULSE_LEVEL 128  // 2.7 brightest: half of 255
+#define UPDATE_PULSE_MS    2000 // 2.7 off, up and back to off
+static bool update_pulse_on = false;                                                // 2.7
+static int update_pulse_shown = 0;                                                  // 2.7
+static void update_pulse_set()                                                      // 2.7 puts it in leds[]; the caller shows it
+{                                                                                   // 2.7
+  if (number_leds < UPDATE_PULSE_LED) return;                                       // 2.7
+  uint32_t x = millis() % UPDATE_PULSE_MS, half = UPDATE_PULSE_MS / 2;              // 2.7
+  if (x > half) x = UPDATE_PULSE_MS - x;                                            // 2.7
+  update_pulse_shown = update_pulse_on ? (int)(x * x * UPDATE_PULSE_LEVEL / (half * half)) : 0; // 2.7 squared: looks even to the eye
+  leds[UPDATE_PULSE_LED - 1] = CRGB(update_pulse_shown, 0, update_pulse_shown);     // 2.7
+}                                                                                   // 2.7
+static void update_pulse_tick()                                                     // 2.7 call often: redraws at most every 40 ms
+{                                                                                   // 2.7
+  static uint32_t last_ms = 0;                                                      // 2.7
+  if (!update_pulse_on || leds == NULL || number_leds < UPDATE_PULSE_LED || millis() - last_ms < 40) return; // 2.7
+  last_ms = millis();                                                               // 2.7
+  int before = update_pulse_shown;                                                  // 2.7
+  update_pulse_set();                                                               // 2.7
+  if (update_pulse_shown != before) FastLED.show(255);                              // 2.7
+}                                                                                   // 2.7
+void update_pulse_stop() { update_pulse_on = false; }                               // 2.7 the next thing drawn leaves it off
+void update_wait(int ms)                                                            // 2.7 delay(ms) that keeps the pulse going
+{                                                                                   // 2.7
+  uint32_t start = millis(), gone = 0;                                              // 2.7
+  while (gone < (uint32_t)ms)                                                       // 2.7
+  {                                                                                 // 2.7
+    update_pulse_tick();                                                            // 2.7
+    gone = millis() - start;                                                        // 2.7
+    if (gone < (uint32_t)ms) delay(ms - gone < 20 ? ms - gone : 20);                // 2.7
+    gone = millis() - start;                                                        // 2.7
+  }                                                                                 // 2.7
+}                                                                                   // 2.7
 static int update_led_last = -1;                                                    // 2.7 last frame drawn (filled * 2 + blink on), -1 = none
 void update_leds(int filled, bool blink)                                            // 2.7
 {                                                                                   // 2.7
@@ -3686,7 +4407,7 @@ void update_leds(int filled, bool blink)                                        
   if (filled > UPDATE_LED_GREENS) filled = UPDATE_LED_GREENS;                       // 2.7
   bool blink_on = blink && filled < UPDATE_LED_GREENS && ((millis() / UPDATE_LED_BLINK_MS) % 2 == 0); // 2.7 by time, not by chunks
   int frame = filled * 2 + (blink_on ? 1 : 0);                                      // 2.7
-  if (frame == update_led_last) return;                                             // 2.7 nothing changed: don't redraw
+  if (frame == update_led_last) { update_pulse_tick(); return; }                    // 2.7 nothing changed: don't redraw; 2.7.050 only the pulse
   update_led_last = frame;                                                          // 2.7
   bool three = (prop_type == "f" || prop_type == "d");                              // 2.7 spokes 2 and 3
   for (int i = 0; i < number_leds; i++)                                             // 2.7 every LED off first
@@ -3703,6 +4424,7 @@ void update_leds(int filled, bool blink)                                        
     else if (i - 1 < filled || (blink_on && i - 1 == filled))                       // 2.7 LEDs 2-6
       leds[i] = CRGB(0, UPDATE_LED_LEVEL, 0);                                       // 2.7 green
   }                                                                                 // 2.7
+  update_pulse_set();                                                               // 2.7 2.7.050
   FastLED.show(255);                                                                // 2.7 full scale, so the user's brightness setting doesn't dim it; setting unchanged
 }                                                                                   // 2.7
 // 2.7
@@ -3712,7 +4434,7 @@ void update_leds(int filled, bool blink)                                        
 #define UPDATE_BUSY_LED    5    // 2.7 which LED, counted from 1
 #define UPDATE_BUSY_LEVEL 128   // 2.7 half of 255
 static bool update_busy_lit = false;                                                // 2.7
-void update_busy_led(bool on)                                                       // 2.7
+static void update_busy_draw(bool on)                                               // 2.7 2.7.050 was update_busy_led()
 {                                                                                   // 2.7
   if (leds == NULL || number_leds < 1) return;                                      // 2.7 LEDs not set up
   update_busy_lit = on;                                                             // 2.7
@@ -3726,9 +4448,11 @@ void update_busy_led(bool on)                                                   
     if (three && leds_spoke_4 != NULL) leds_spoke_4[i] = CRGB::Black;               // 2.7 2.7.037
   }                                                                                 // 2.7
   if (on) leds[number_leds < UPDATE_BUSY_LED ? number_leds - 1 : UPDATE_BUSY_LED - 1] = CRGB(UPDATE_BUSY_LEVEL, 0, UPDATE_BUSY_LEVEL); // 2.7
+  update_pulse_set();                                                               // 2.7 2.7.050
   FastLED.show(255);                                                                // 2.7 full scale, as in update_leds(): the user's brightness setting doesn't change it
 }                                                                                   // 2.7
-void update_busy_blink() { update_busy_led(!update_busy_lit); }                     // 2.7 on / off, called about every half second
+void update_busy_led(bool on) { update_pulse_on = on; update_busy_draw(on); }       // 2.7 2.7.050 on: the update has begun; off: it has stopped, so the pulse stops too
+void update_busy_blink() { update_busy_draw(!update_busy_lit); }                    // 2.7 on / off, called about every half second
 
 void send_power_space()
 {
@@ -3802,6 +4526,45 @@ void send_pattern_ble(String tosend )
 
 }
 
+
+// 2.7.042 "Play forever". A time of HOLD_TIME_MS or more (1000000 seconds, the app's infinity sign) stays // 2.7
+// on that item until the app sends something else. Older firmware plays the same number for 11.5 days.     // 2.7
+#define HOLD_TIME_MS 1000000000L                                                        // 2.7
+static bool seq_hold = false;           // the item playing now has no end              // 2.7
+static String seq_hold_msg;             // what linked props were sent for it           // 2.7
+static int seq_hold_devs = 0;           // devices connected when last looked           // 2.7
+static uint32_t seq_hold_new_ms = 0;    // when another one connected                   // 2.7
+static int seq_hold_send = 0;           // sends still to do for it                     // 2.7
+// Called from the playing loops. true = stop playing this item. While an item is held it also does  // 2.7
+// the Bluetooth jobs that are otherwise done between items. Always false for an ordinary time.       // 2.7
+static bool hold_stop()                                                                 // 2.7
+{                                                                                       // 2.7
+  if (command == 's' && (sequence_player_command != 'a' || sequence_player_last_command != 'a')) return true; // 2.7 2.7.054 next, back, pause, stop: now for every item, so the rainbow, flash and sparkle steps stop too
+  live_tick();                                                                          // 2.7 2.7.056 also during the rainbow, flash and sparkle steps
+  if (command == 's') link_tick();                                                      // 2.7 2.7.055 the lead: send the next step early
+  if (command == '@' && link_due()) return true;                                        // 2.7 2.7.055 a linked prop: the next step
+  if (!seq_hold) return false;                                                          // 2.7
+  if (command == '@') return !current_display_image_parameters.equals(display_image_parameters); // 2.7 a linked or single pattern: another one has arrived
+  if (command != 's') return false;     // the loops stop for this themselves           // 2.7
+  if (sequence_player_command != 'a') return true; // next, back, pause, stop           // 2.7
+  if (incoming_pattern || incoming_sequence) return false;                              // 2.7
+  uint32_t now = millis();                                                              // 2.7
+  static uint32_t link_try_ms = 0;      // connecting to the other prop stops the picture for a few seconds, so only now and then // 2.7
+  bool link_try = doConnectRemote && (link_try_ms == 0 || now - link_try_ms > BLE_SCAN_NEXT_INTERVAL_MILLIS); // 2.7
+  if (link_try) link_try_ms = now | 1;                                                  // 2.7
+  if (link_try || (!doConnectRemote && !connectedRemote && ble_restart_required && now > ble_readvertise_time) // 2.7 let the phone connect again
+      || (!doConnectRemote && connect_to_prop && doScanRemote && !connectedRemote && number_devices_connected <= 0 && now > ble_scan_next)) do_ble(); // 2.7 look for the prop this one follows
+  int devs = number_devices_connected;                                                  // 2.7
+  if (devs > seq_hold_devs) { seq_hold_new_ms = now; seq_hold_send = 2; }                // 2.7 a phone or linked prop has just connected
+  seq_hold_devs = devs;                                                                 // 2.7
+  if (seq_hold_send > 0 && now - seq_hold_new_ms > (seq_hold_send == 2 ? 3000u : 10000u)) // 2.7 tell it what is playing, twice in case the first is too early
+  {                                                                                     // 2.7
+    if (seq_hold_send == 2) send_power_space();                                         // 2.7
+    seq_hold_send--;                                                                    // 2.7
+    if (seq_hold_msg.length() > 0) send_pattern_ble(seq_hold_msg);                      // 2.7
+  }                                                                                     // 2.7
+  return false;                                                                         // 2.7
+}                                                                                       // 2.7
 
 //v1.1  - moved into task to run constantly so web doesnt freeze.
 void web_task(void *pvParameters)
@@ -3886,8 +4649,46 @@ void writeColors(colorledsB *colors, uint16_t count)
   endFrame(count);
 }
 
+// 2.7.052 Start-up lights: a small battery gauge on LEDs 1 to 5 and a rainbow that runs out along the rest, // 2.7
+// then fades away and leaves the gauge. The old display (21 LEDs, mostly red when the reading is low, and // 2.7
+// the version in yellow) is still what 'p' shows. // 2.7
+#define START_GAUGE_LEDS 5                                                           // 2.7
+#define START_LIGHTS_MS  1500    // 2.7 as long as the old display was held
+#define START_LEVEL      45      // 2.7 brightness out of 255: the same as brightness 4
+void doBattery();                // 2.7 further down
+static bool battery_ask = false; // 2.7 true: doBattery() only works out the level
+static int battery_level = 1;    // 2.7 1 to 10
+static void start_lights_frame(uint32_t ms)                                          // 2.7 ms since it began
+{                                                                                    // 2.7
+  int lit = constrain((battery_level + 1) / 2, 1, START_GAUGE_LEDS);                 // 2.7
+  CRGB gauge = lit == 1 ? CRGB(255, 0, 0) : (lit == 2 ? CRGB(255, 110, 0) : CRGB(0, 255, 0)); // 2.7 red, amber, green
+  int first = START_GAUGE_LEDS + 1, room = number_leds - first;                      // 2.7 one LED off between them
+  float head = ms * (room + 8.0f) / 900;                                             // 2.7 reaches the end in 0.9 s, with an 8 LED soft front
+  float fade = ms > 1100 ? (ms >= START_LIGHTS_MS ? 0 : (START_LIGHTS_MS - ms) / 400.0f) : 1; // 2.7 gone over the last 0.4 s
+  for (int i = 0; i < number_leds; i++)                                              // 2.7
+  {                                                                                  // 2.7
+    CRGB c = CRGB(0, 0, 0);                                                          // 2.7
+    if (i < lit) c = gauge;                                                          // 2.7
+    else if (i >= first)                                                             // 2.7
+    {                                                                                // 2.7
+      float b = constrain((head - (i - first)) / 8.0f, 0.0f, 1.0f) * fade;           // 2.7
+      c = CHSV((uint8_t)((i - first) * 255 / room - ms / 5), 255, 255);              // 2.7 one rainbow along the LEDs, moving outwards
+      c.nscale8((uint8_t)(b * 255));                                                 // 2.7
+    }                                                                                // 2.7
+    leds[i] = c;                                                                     // 2.7
+  }                                                                                  // 2.7
+  FastLED.show(START_LEVEL);                                                         // 2.7
+}                                                                                    // 2.7
+static void start_lights()                                                           // 2.7
+{                                                                                    // 2.7
+  battery_ask = true; doBattery(); battery_ask = false;                              // 2.7
+  uint32_t start = millis(), ms;                                                     // 2.7
+  while ((ms = millis() - start) < START_LIGHTS_MS) { start_lights_frame(ms); delay(5); } // 2.7
+  start_lights_frame(START_LIGHTS_MS);                                               // 2.7 only the gauge left, until the first pattern
+}                                                                                    // 2.7
 void writeBattery(uint16_t count)
 {
+  if (battery_ask) { battery_level = count; return; }                                // 2.7 2.7.052
   //Serial.println("writeColors");
 
   // colorledsB colors;
@@ -4506,7 +5307,7 @@ void randomSingle(uint32_t runtime, uint16_t delayms)
   uint16_t randLED, r, r1, r2, r3, r4;
 
   int endtime=millis()+runtime;
-  while( (endtime>millis() && command == 's' ) || command == 'd' || (endtime>millis() && command == '@' ))
+  while( ((endtime>millis() && command == 's' ) || command == 'd' || (endtime>millis() && command == '@' )) && !hold_stop()) // 2.7 2.7.042
   {
     feed_hardware_watchdog();
     
@@ -4939,7 +5740,7 @@ void rgb_ble(uint32_t runtime, uint16_t delayms)
 
  
 
-  while( endtime>millis() )
+  while( endtime>millis() && !hold_stop()) // 2.7 2.7.042
   {
   
     for (uint16_t i = 0; i < number_leds; i++)
@@ -4999,7 +5800,7 @@ void rgb(uint32_t runtime, uint16_t delayms)
   // sent from ble command from master( endtime>millis() && command == '@' ) 
 
   int endtime=millis()+runtime;
-  while(( endtime>millis() && command == 's' ) || command == 'a'  )
+  while((( endtime>millis() && command == 's' ) || command == 'a'  ) && !hold_stop()) // 2.7 2.7.042
   {
 
     for (uint16_t i = 0; i < number_leds; i++)
@@ -5873,6 +6674,7 @@ void reclaim_pattern_buffer()
 
 void update_web()
 {
+  live_on = false; // 2.7 2.7.056 frees its memory for the update
 #ifdef HOOP_DEBUG
   Serial.println("Checking web");
   #endif
@@ -5880,9 +6682,11 @@ void update_web()
   blackit();
   update_busy_led(true);                                                            // 2.7 2.7.029
   update_log("Update: checking the saved Wi-Fi details");                          // 2.7
-  delay(500);                                                                       // 2.7 2.7.029 was delay(1000): now two halves with the light changing between them
+  wifiname=osHoop_preferences.getString("wifiname","");                              // 2.7 2.7.043 as saved now: these were only read at switch-on, so
+  wifipasswd=osHoop_preferences.getString("wifipasswd","");                          // 2.7 details the app had just sent were not used until a restart
+  update_wait(500);                                                                 // 2.7 2.7.050 was delay(500); 2.7.029 was delay(1000): now two halves with the light changing between them
   update_busy_blink();                                                              // 2.7
-  delay(500);                                                                       // 2.7
+  update_wait(500);                                                                 // 2.7 2.7.050 was delay(500)
 #ifdef HOOP_DEBUG
 
   Serial.print("Connecting to Web with params :-");
@@ -5949,7 +6753,7 @@ void update_web()
 
   //xTaskCreatePinnedToCore(web_task, "web_task", 6500, NULL, 1, NULL, ARDUINO_RUNNING_CORE1);
 
-  delay(500);
+  update_wait(500); // 2.7 2.7.050 was delay(500)
   update_refresh_updater();                                                         // 2.7 new updater from the server, if it differs
   update_log("Update: Wi-Fi OK, handing over to the updater");                     // 2.7
   if (!update_via_updater()) // 2.7 props with the updater slot: it does the download
@@ -6078,7 +6882,7 @@ void rainbow(uint32_t runtime, uint16_t delayms)
       FastLED.show();
     }
     */
-    while(( endtime>millis() && command == 's' ) || (command == 'r' && command1 == 'a') ) 
+    while((( endtime>millis() && command == 's' ) || (command == 'r' && command1 == 'a') ) && !hold_stop()) // 2.7 2.7.042
     {
 
 //Serial.println("Wiaiting");
@@ -6143,7 +6947,7 @@ Serial.print("setting green ");Serial.println(green);
 
 
      
-  while( (endtime>millis() && command == 's' ) || (command == 'r' && command1 == 'r') || (endtime>millis() && command == '@' )) 
+  while( ((endtime>millis() && command == 's' ) || (command == 'r' && command1 == 'r') || (endtime>millis() && command == '@' )) && !hold_stop()) // 2.7 2.7.042 
   {
   
     feed_hardware_watchdog();
@@ -6727,7 +7531,8 @@ static bool sequence_same_next(JsonDocument &doc, int cs, const char *now)      
   int last = (int)doc.size() - 1, n = cs;                                               // 2.7
   switch (sequence_player_command)                                                      // 2.7
   {                                                                                     // 2.7
-    case 'a': if (sequence_player_last_command != 'p') n = (cs >= last || sequence_player_last_command == 's') ? 0 : cs + 1; break; // 2.7
+    case 'a': if (seq_hold && sequence_player_last_command != 's') break;               // 2.7 2.7.042 held: the same one again
+              if (sequence_player_last_command != 'p') n = (cs >= last || sequence_player_last_command == 's') ? 0 : cs + 1; break; // 2.7
     case 'f': n = (cs >= last) ? 0 : cs + 1; break;                                     // 2.7
     case 'c': n = (cs == 0) ? last : cs - 1; break;                                     // 2.7
     case 'r': n = 0; break;                                                             // 2.7
@@ -6741,6 +7546,13 @@ static bool sequence_same_next(JsonDocument &doc, int cs, const char *now)      
   else if (fade_in(step)) step = doc[n == last && n != 0 ? 0 : n + 1][0];               // 2.7 and this the one after
   return step != nullptr && strcmp(step, now) == 0;                                     // 2.7
 }                                                                                       // 2.7
+// 2.7.041 A pattern's time is seconds, now with fractions ("1.5", "0.25"). Returns whole milliseconds. // 2.7
+static long time_ms(JsonVariantConst seconds)                                           // 2.7
+{                                                                                       // 2.7
+  double s = seconds.as<double>();                                                      // 2.7 2.7.042
+  if (s >= 1000000.0) return 1000000000L; // play forever (HOLD_TIME_MS); more would not fit  // 2.7
+  return lround(s * 1000.0);                                                            // 2.7
+}                                                                                       // 2.7
 static bool image_same_next()                                                           // 2.7 2.7.035 single picture: only its speed or brightness changed?
 {                                                                                       // 2.7
   if (command != '@') return false;                                                     // 2.7
@@ -6749,12 +7561,14 @@ static bool image_same_next()                                                   
 }                                                                                       // 2.7
 void run_ble_pattern()
 {
+  link_due(); // 2.7 2.7.055 a step from the lead goes into display_image_parameters
+  Print &Serial = link_out(); // 2.7 2.7.055 no printing here on a linked prop, so it is ready sooner
 
 Serial.println("*********************************************In run_ble_pattern");
 Serial.println("display_image_parameters  are ");
 Serial.println(display_image_parameters);
 
-    delay(10);
+    if (!connectedRemote) delay(10); // 2.7 2.7.055 not on a linked prop
     yield();
 
     DynamicJsonDocument jsonDoc(256);
@@ -6812,12 +7626,12 @@ Serial.println(display_image_parameters);
 
      //   char* sfile;
         long sbrightness=0;
-        long stime=0;
+        long stime_ms=0; // 2.7 2.7.041 was stime, in whole seconds
         // loop will restart to 0
 
     //  while (command=='s')
      // {
-        delay(10);
+        if (!connectedRemote) delay(10); // 2.7 2.7.055 not on a linked prop
         
 
         // only check to restart ble after every pattern has run, keep the leds running perfectly.
@@ -6850,7 +7664,8 @@ Serial.println(display_image_parameters);
 
             const char* sfileCurrent= jsonDoc[0];
             const char* sfileSpecial= jsonDoc[1];
-            stime= jsonDoc[2];
+            stime_ms= time_ms(jsonDoc[2]); // 2.7 2.7.041
+            seq_hold= stime_ms >= HOLD_TIME_MS; // 2.7 2.7.042
             sbrightness= jsonDoc[3];
 
        //     Serial.println(jsonDoc[cs].size());
@@ -6858,7 +7673,7 @@ Serial.println(display_image_parameters);
              Serial.println( "running pattern with params - @");
              Serial.println( sfile);
              Serial.println( sfileSpecial);
-             Serial.println( stime);
+             Serial.println( stime_ms/1000.0); // 2.7 2.7.041
              Serial.println( sbrightness);
              
         //     Serial.println( jsonDoc[4]);
@@ -6906,7 +7721,7 @@ String sFiletoPlay;
              Serial.println("Found a Fade out");
              fadeout=true;
              fadestart=millis();
-             fade_start_bright=255*(((double)sbrightness)/5);
+             fade_start_bright=fade_level(sbrightness); // 2.7 2.7.040
              Serial.print("bright starts at ");
              Serial.println(fade_start_bright);
              sFiletoPlay="/"+String(sfileSpecial);
@@ -6919,7 +7734,7 @@ String sFiletoPlay;
                 Serial.println("Found a Fade in");
                 fadein=true;
                 fadestart=millis();
-                fade_end_bright=255*(((double)sbrightness)/5);
+                fade_end_bright=fade_level(sbrightness); // 2.7 2.7.040
                 Serial.print("bright starts at 0");
                 Serial.print("bright ends at");
                 Serial.println(fade_end_bright);
@@ -7072,9 +7887,9 @@ String sFiletoPlay;
            Serial.print(" at brightness ");
            Serial.print(sbrightness);
            Serial.print(" for ");
-           Serial.print(stime);   
+           Serial.print(stime_ms/1000.0); // 2.7 2.7.041
            Serial.println(" seconds.");     
-           printf("current free heap: %d, minimum ever free heap: %d\n", xPortGetFreeHeapSize(), xPortGetMinimumEverFreeHeapSize());   
+           if (!connectedRemote) printf("current free heap: %d, minimum ever free heap: %d\n", xPortGetFreeHeapSize(), xPortGetMinimumEverFreeHeapSize());   
       
           unsigned long timeis=millis()/1000;
      Serial.print("Current run time in seconds: ");
@@ -7168,20 +7983,27 @@ String sFiletoPlay;
               case 5:
                 FastLED.setBrightness(BRIGHTNESS5);
                 break; 
+              case 6: // 2.7 2.7.040
+                FastLED.setBrightness(BRIGHTNESS6); // 2.7
+                break; // 2.7
+              case 7: // 2.7 2.7.040
+                FastLED.setBrightness(BRIGHTNESS7); // 2.7
+                break; // 2.7
             }
  
+           if (link_my_go() && (fadein || fadeout)) fadestart=millis(); // 2.7 2.7.055 a linked prop: start with the lead
            if (Israinbow(jsonDoc[0]))
            {
               Serial.println("Running rainbow");    
 
-             rainbow(stime*1000,10);
+             rainbow(stime_ms,10); // 2.7 2.7.041
            }
            else
            {
              if (Isrrotate(jsonDoc[0]))
              {
                Serial.println("Running R Rotate rainbow");    
-               rainbowrotate(stime*1000,10);
+               rainbowrotate(stime_ms,10); // 2.7 2.7.041
              }
              else
              {
@@ -7189,8 +8011,8 @@ String sFiletoPlay;
                {
                  Serial.println("Running flash rgb"); 
                  Serial.println("stime");   
-                 Serial.println(stime);   
-                 rgb_ble(stime*1000, 20);
+                 Serial.println(stime_ms/1000.0); // 2.7 2.7.041
+                 rgb_ble(stime_ms, 20); // 2.7 2.7.041
                }
                else
                {
@@ -7199,7 +8021,7 @@ String sFiletoPlay;
                 if (Issparkles(jsonDoc[0]))
                 {
                   Serial.println("Running sparkles");    
-                  randomSingle(stime*1000, 1);
+                  randomSingle(stime_ms, 1); // 2.7 2.7.041
                 }
                 else
                 {
@@ -7209,7 +8031,7 @@ String sFiletoPlay;
                   
                 
                 
-                    [[maybe_unused]] int endtime=millis()+(stime*1000); // 2.7 marked unused (compiler warning), no change
+                    [[maybe_unused]] int endtime=millis()+stime_ms; // 2.7 marked unused (compiler warning), no change
 
 
               /*      Serial.print("Current millis is ");
@@ -7217,7 +8039,7 @@ String sFiletoPlay;
                     Serial.print("Playing pattern until");
                     Serial.println(endtime);
                   */
-                    while(  command == '@' && current_display_image_parameters.equals(display_image_parameters))   
+                    while(  command == '@' && !link_due() && current_display_image_parameters.equals(display_image_parameters)) // 2.7 2.7.055 link_due()
                     //while( endtime>millis() && command == 's' && sequence_player_command=='a' )
                     {
 
@@ -7238,7 +8060,7 @@ String sFiletoPlay;
                           if (fadeout)
                           {
                             double bright;
-                            bright=fade_start_bright*(1-((double)(millis()-fadestart)/(double)(stime*1000)));
+                            bright=fade_start_bright*(1-((double)(millis()-fadestart)/(double)stime_ms)); // 2.7 2.7.041
 
                         //   bright=fade_start_bright-(fade_start_bright*((cbrt  (fade_start_bright-bright))/cbrt (fade_start_bright)));
                               bright=fade_start_bright-(fade_start_bright*((pow((fade_start_bright-bright),1.0/10.0))/pow((fade_start_bright),1.0/10.0)));
@@ -7257,7 +8079,7 @@ String sFiletoPlay;
                             if (fadein)
                             {
                               double bright;
-                              bright=fade_end_bright*(((double)(millis()-fadestart)/(double)(stime*1000)));
+                              bright=fade_end_bright*(((double)(millis()-fadestart)/(double)stime_ms)); // 2.7 2.7.041
                               bright=fade_end_bright-(fade_end_bright*((pow((fade_end_bright-bright),1.0/10.0))/pow((fade_end_bright),1.0/10.0)));
                               FastLED.setBrightness(bright);
                      //         Serial.println("fade in");
@@ -7473,10 +8295,11 @@ void runsesh()
 
         [[maybe_unused]] const char* sfile="fire_purple_comet_r"; // 2.7 was char* (compiler warnings), not used
         long sbrightness=0;
-        long stime=0;
+        long stime_ms=0; // 2.7 2.7.041 was stime, in whole seconds
         // loop will restart to 0
         int cs=jsonDoc.size();
         int sequence_array_size=jsonDoc.size()-1;
+        seq_hold=false; // 2.7 2.7.042 always begin with the first item
 
 
       while (command=='s')
@@ -7517,7 +8340,8 @@ void runsesh()
             
             #endif 
 
-        switch (sequence_player_command)
+        char seq_cmd=sequence_player_command; // 2.7 2.7.054 the button dealt with in this pass; one that arrives later waits for the next pass
+        switch (seq_cmd) // 2.7 2.7.054
         {
           case 'c':
             if (cs==0) 
@@ -7551,6 +8375,7 @@ void runsesh()
             break; 
           case 's':
             not_sent_seq_stop_pause=true;
+            cs=0; // 2.7 2.7.054 play starts from the beginning
             blackit();
             #ifdef HOOP_DEBUG
             Serial.print("\033[1;32mseq stop >>>>\033[0m");
@@ -7559,7 +8384,7 @@ void runsesh()
             break;             
           case 'a':
           // if last command was pause , dont move on pattern.
-            if (sequence_player_last_command!='p')
+            if (sequence_player_last_command!='p' && !(seq_hold && sequence_player_last_command!='s')) // 2.7 2.7.042 a held item is played again, not passed
             {
               if (cs>=sequence_array_size || sequence_player_last_command=='s') 
               {
@@ -7601,6 +8426,10 @@ void runsesh()
             sequence_player_command=sequence_player_last_command;
             break;                              
         } 
+        char seq_state=(seq_cmd=='a' || seq_cmd=='p' || seq_cmd=='s') ? seq_cmd : sequence_player_last_command; // 2.7 2.7.054 playing, paused or stopped, for the whole of this pass
+        if (seq_state!='a') link_sent=false; // 2.7 2.7.055 paused or stopped: the step sent early isn't next any more
+        if (live_on && seq_state!='a') live_idle(400); // 2.7 2.7.056 paused or stopped: keep reading the sensor
+        if (cs<0 || cs>sequence_array_size) cs=0; // 2.7 2.7.054 there is no such item (paused before the sequence had begun)
        
 
         
@@ -7647,7 +8476,9 @@ void runsesh()
 
             const char* sfileCurrent= jsonDoc[cs][0];
             
-            stime= jsonDoc[cs][2];
+            stime_ms= time_ms(jsonDoc[cs][2]); // 2.7 2.7.041
+            seq_hold= stime_ms >= HOLD_TIME_MS; // 2.7 2.7.042 play forever
+            seq_hold_msg=""; seq_hold_send=0; seq_hold_devs=number_devices_connected; // 2.7
             sbrightness= jsonDoc[cs][3];
 
        //     Serial.println(jsonDoc[cs].size());
@@ -7689,7 +8520,7 @@ void runsesh()
              Serial.println("Found a Fade out");
              fadeout=true;
              fadestart=millis();
-             fade_start_bright=255*(((double)sbrightness)/5);
+             fade_start_bright=fade_level(sbrightness); // 2.7 2.7.040
              Serial.print("bright starts at ");
              Serial.println(fade_start_bright);
              current_file=previous_file;
@@ -7702,7 +8533,7 @@ void runsesh()
                 Serial.println("Found a Fade in");
                 fadein=true;
                 fadestart=millis();
-                fade_end_bright=255*(((double)sbrightness)/5);
+                fade_end_bright=fade_level(sbrightness); // 2.7 2.7.040
                 Serial.print("bright starts at 0");
                 Serial.print("bright ends at");
                 Serial.println(fade_end_bright);
@@ -7852,7 +8683,7 @@ Serial.print("sfile ");
            Serial.print(" at brightness ");
            Serial.print(sbrightness);
            Serial.print(" for ");
-           Serial.print(stime);   
+           Serial.print(stime_ms/1000.0); // 2.7 2.7.041
            Serial.println(" seconds.");     
            printf("current free heap: %d, minimum ever free heap: %d\n", xPortGetFreeHeapSize(), xPortGetMinimumEverFreeHeapSize());   
       
@@ -7861,7 +8692,7 @@ Serial.print("sfile ");
      Serial.println(timeis);
            
        #endif
-           if (sequence_player_command=='s')
+           if (seq_state=='s') // 2.7 2.7.054
            {  
                 if ( not_sent_seq_stop_pause)
                 {
@@ -7873,7 +8704,7 @@ Serial.print("sfile ");
            else
            { 
              
-             if (sequence_player_command=='p')
+             if (seq_state=='p') // 2.7 2.7.054
              {
                if ( not_sent_seq_stop_pause)
                 {
@@ -7890,6 +8721,8 @@ Serial.print("sfile ");
                 serializeJson(jsonDoc[cs], tosend);
                 
 
+                if (seq_hold) seq_hold_msg=tosend; // 2.7 2.7.042 for a prop that links up later
+                link_begin(tosend); // 2.7 2.7.055 linked props: when it starts
                 send_pattern_ble(tosend);
               }
            }
@@ -7980,23 +8813,30 @@ Serial.print("sfile ");
               case 5:
                 FastLED.setBrightness(BRIGHTNESS5);
                 break; 
+              case 6: // 2.7 2.7.040
+                FastLED.setBrightness(BRIGHTNESS6); // 2.7
+                break; // 2.7
+              case 7: // 2.7 2.7.040
+                FastLED.setBrightness(BRIGHTNESS7); // 2.7
+                break; // 2.7
             }
  
+           if (seq_state=='a' && link_go(&jsonDoc, cs, current_file, stime_ms, seq_hold) && (fadein || fadeout)) fadestart=millis(); // 2.7 2.7.055 start with the linked props
            if (Israinbow(jsonDoc[cs][0]))
            {
-                     rainbow(stime*1000,10);
+                     if (seq_state=='a') rainbow(stime_ms,10); // 2.7 2.7.041, 2.7.054
            }
            else
            {
              if (Isrrotate(jsonDoc[cs][0]))
              {
-               rainbowrotate(stime*1000,10);
+               if (seq_state=='a') rainbowrotate(stime_ms,10); // 2.7 2.7.041, 2.7.054
              }
              else
              {
                if (Isflashrbg(jsonDoc[cs][0]))
                {
-                 rgb(stime*1000, 20);
+                 if (seq_state=='a') rgb(stime_ms, 20); // 2.7 2.7.041, 2.7.054
                }
                else
                {
@@ -8004,7 +8844,7 @@ Serial.print("sfile ");
                
                 if (Issparkles(jsonDoc[cs][0]))
                 {
-                  randomSingle(stime*1000, 1);
+                  if (seq_state=='a') randomSingle(stime_ms, 1); // 2.7 2.7.041, 2.7.054
                 }
                 else
                 {
@@ -8014,7 +8854,7 @@ Serial.print("sfile ");
                   
                 
                 
-                    int endtime=millis()+(stime*1000);
+                    int endtime=millis()+stime_ms; // 2.7 2.7.041
 
 
               /*      Serial.print("Current millis is ");
@@ -8022,7 +8862,7 @@ Serial.print("sfile ");
                     Serial.print("Playing pattern until");
                     Serial.println(endtime);
                   */
-                    while( endtime>millis() && command == 's' && sequence_player_command=='a' )
+                    while( endtime>millis() && command == 's' && seq_state=='a' && sequence_player_command=='a' && !hold_stop()) // 2.7 2.7.042, 2.7.054
                     {
 
                         if ( millis() > ble_readvertise_time && ble_restart_required)
@@ -8041,7 +8881,7 @@ Serial.print("sfile ");
                           if (fadeout)
                           {
                             double bright;
-                            bright=fade_start_bright*(1-((double)(millis()-fadestart)/(double)(stime*1000)));
+                            bright=fade_start_bright*(1-((double)(millis()-fadestart)/(double)stime_ms)); // 2.7 2.7.041
 
                         //   bright=fade_start_bright-(fade_start_bright*((cbrt  (fade_start_bright-bright))/cbrt (fade_start_bright)));
                               bright=fade_start_bright-(fade_start_bright*((pow((fade_start_bright-bright),1.0/10.0))/pow((fade_start_bright),1.0/10.0)));
@@ -8060,7 +8900,7 @@ Serial.print("sfile ");
                             if (fadein)
                             {
                               double bright;
-                              bright=fade_end_bright*(((double)(millis()-fadestart)/(double)(stime*1000)));
+                              bright=fade_end_bright*(((double)(millis()-fadestart)/(double)stime_ms)); // 2.7 2.7.041
                               bright=fade_end_bright-(fade_end_bright*((pow((fade_end_bright-bright),1.0/10.0))/pow((fade_end_bright),1.0/10.0)));
                               FastLED.setBrightness(bright);
                      //         Serial.println("fade in");
@@ -8200,6 +9040,12 @@ Serial.print("sfile ");
     case 5:
       FastLED.setBrightness(BRIGHTNESS5);
       break; 
+    case 6: // 2.7 2.7.040
+      FastLED.setBrightness(BRIGHTNESS6); // 2.7
+      break; // 2.7
+    case 7: // 2.7 2.7.040
+      FastLED.setBrightness(BRIGHTNESS7); // 2.7
+      break; // 2.7
   }
 
 }
@@ -8446,7 +9292,9 @@ void run_command()
       #ifdef HOOP_DEBUG
       Serial.println("z - run nothing");
       #endif 
-      delay(100);
+      if (live_on) live_idle(400); // 2.7 2.7.056
+      else if (!connectedRemote) delay(100); // 2.7 2.7.055
+      else { char was = command; for (int i = 0; i < 100 && command == was; i++) delay(1); } // 2.7 a linked prop starts as soon as the lead does
       yield();
       break; 
     default:
@@ -8716,6 +9564,8 @@ void setup()
   Serial.println("Loading config file");
 #endif
 	osHoop_preferences.begin("osHoop", false);
+  pass_load();                                                                       // 2.7 2.7.046 connection password; 2.7.047 moved up here from below
+  pass_starts_check();                                                               // 2.7 2.7.047 forgotten password: saved before the LEDs light
   number_leds=osHoop_preferences.getInt("number_leds",288);
   #ifdef HOOP_DEBUG
 	Serial.println("number_leds=" + String(number_leds));
@@ -8742,7 +9592,7 @@ void setup()
 	Serial.println(("wifipasswd=" + mask_password(wifipasswd.c_str())).c_str());  
   #endif
 
-  brightness=osHoop_preferences.getInt("brightness",5);
+  brightness=osHoop_preferences.getInt("brightness",6); // 2.7 2.7.040 default was 5; a saved number is used as it is
   #ifdef HOOP_DEBUG
 	Serial.println("brightness=" + String( brightness));  
   #endif
@@ -8794,6 +9644,8 @@ void setup()
   Serial.printf("LED strip: pins%d (data GPIO %d, clock GPIO %d)\n", led_pins, led_data_pin, led_clock_pin); // 2.7
   dragon_spokes_saved = (osHoop_preferences.getInt("dragon_spokes", 3) == 4) ? 4 : 3;   // 2.7 2.7.037 *dspokes: anything but 4 is 3, as before
   dragon_spokes = (prop_type == "d") ? dragon_spokes_saved : 3;                         // 2.7 2.7.037
+  dsize_load();                                                                      // 2.7 2.7.051 dragon centre size
+  rest_load();                                                                       // 2.7 2.7.045 standby settings
   fire_load();                                                                       // 2.7 2.7.027 Fire Dragon: this prop's saved colours, or the defaults
   lab_load();                                                                           // 2.7 Image Lab: this prop's saved values, or the type defaults
 
@@ -8811,6 +9663,7 @@ void setup()
   else                                                                                  // 2.7
   FastLED.addLeds<APA102, DATA_PIN_1, CLOCK_PIN_1, BGR>(leds, number_leds);
 
+  pass_removed_flash();                                                              // 2.7 2.7.047 only when this start removed the password
   if (power_at_start=="y")
   {
     #ifdef HOOP_DEBUG
@@ -8823,12 +9676,11 @@ void setup()
       #endif
         //for (int f=0;f<10;f++)
         //{
-        doBattery();
+        start_lights(); // 2.7 2.7.052 was doBattery() and delay(1500)
  #ifdef HOOP_DEBUG
         Serial.print("Start up time is ");
         Serial.println(millis());
       #endif
-        delay(1500);
         //}
         #ifdef HOOP_DEBUG
         Serial.print(" END Battery Voltage ");
@@ -8969,12 +9821,15 @@ void setup()
     {                                                                                   // 2.7
       dragon_swap23 = osHoop_preferences.getBool("dragon_swap23", false);            // 2.7 2.7.011 *dpins: normal if never set, as before
       Serial.printf("Dragon pins: spokes 2 and 3 %s\n", dragon_swap23 ? "swapped" : "normal"); // 2.7
-      FastLED.addLeds(new DragonSpokeLeds(dragon_swap23 ? DATA_PIN_3 : DATA_PIN_2, dragon_swap23 ? CLOCK_PIN_3 : CLOCK_PIN_2, 1), leds_spoke_2, number_leds); // 2.7 dragon staff: fast driver, spoke 2 of the group (2.7.008)
+      dragon_swap24 = (dragon_spokes == 4) && osHoop_preferences.getBool("dragon_swap24", false); // 2.7 2.7.038 *dpins4: only with 4 spokes, normal if never set
+      if (dragon_spokes == 4) Serial.printf("Dragon pins: spokes 2 and 4 %s\n", dragon_swap24 ? "swapped" : "normal"); // 2.7
+      uint8_t s2_data = dragon_swap23 ? DATA_PIN_3 : DATA_PIN_2, s2_clock = dragon_swap23 ? CLOCK_PIN_3 : CLOCK_PIN_2; // 2.7 2.7.038 spoke 2 pins, as before
+      FastLED.addLeds(new DragonSpokeLeds(dragon_swap24 ? DATA_PIN_4 : s2_data, dragon_swap24 ? CLOCK_PIN_4 : s2_clock, 1), leds_spoke_2, number_leds); // 2.7 dragon staff: fast driver, spoke 2 of the group (2.7.008); 2.7.038 spoke 4's pins if *dpins4
       FastLED.addLeds(new DragonSpokeLeds(dragon_swap23 ? DATA_PIN_2 : DATA_PIN_3, dragon_swap23 ? CLOCK_PIN_2 : CLOCK_PIN_3, 2), leds_spoke_3, number_leds); // 2.7 spoke 3 of the group (2.7.008)
       if (dragon_spokes == 4)                                                        // 2.7 2.7.037
       {                                                                              // 2.7
         leds_spoke_4 = (CRGB *)malloc(number_leds * 4);                              // 2.7 as the other spokes
-        FastLED.addLeds(new DragonSpokeLeds(DATA_PIN_4, CLOCK_PIN_4, 3), leds_spoke_4, number_leds);// 2.7 spoke 4 of the group
+        FastLED.addLeds(new DragonSpokeLeds(dragon_swap24 ? s2_data : DATA_PIN_4, dragon_swap24 ? s2_clock : CLOCK_PIN_4, 3), leds_spoke_4, number_leds);// 2.7 spoke 4 of the group; 2.7.038 spoke 2's pins if *dpins4
       }                                                                              // 2.7
       Serial.printf("Dragon spokes: %d\n", dragon_spokes);                           // 2.7
     }                                                                                   // 2.7
@@ -9015,7 +9870,7 @@ void setup()
   pServer = BLE.createServer();
   // esp_bt_controller_mem_release(ESP_BT_MODE_CLASSIC_BT);
 
-  pServer.onConnect([](BLEServer &, const BLEConnInfo &) { onServerConnect(); });
+  pServer.onConnect([](BLEServer &, const BLEConnInfo &info) { onServerConnect(info.getHandle()); }); // 2.7 2.7.046 says which one
   pServer.onDisconnect([](BLEServer &, const BLEConnInfo &info, uint8_t) { onServerDisconnect(info.getHandle()); }); // 2.7 2.7.031 says which one
 
   // Create the BLE Service
@@ -9102,6 +9957,12 @@ void setup()
     case 5:
       FastLED.setBrightness(BRIGHTNESS5);
       break; 
+    case 6: // 2.7 2.7.040
+      FastLED.setBrightness(BRIGHTNESS6); // 2.7
+      break; // 2.7
+    case 7: // 2.7 2.7.040
+      FastLED.setBrightness(BRIGHTNESS7); // 2.7
+      break; // 2.7
   }
   if (SPIFFS.exists(UPLOAD_TMP)) SPIFFS.remove(UPLOAD_TMP); // 2.7 left from a big upload that never finished
   if (currentBitmap.dragon) dragon_startup_begin(); // 2.7 dragon staff start-up rainbow; 2.7.022 runs while the rest of setup() carries on
@@ -9169,6 +10030,46 @@ else // 2.7 back on
   //show_leds();
 }
 
+// 2.7.048 While a picture is being uploaded: LED 1 and LED 10 of spoke 1 purple, and a rainbow that // 2.7
+// fills the LEDs between them as the data arrives. Drawn from loop(), never from the Bluetooth task, and // 2.7
+// only when another LED is due (at most 9 times in an upload), so it doesn't hold the data up. // 2.7
+#define UPLOAD_BAR_LEDS 10                                                           // 2.7
+static bool upload_bar_on = false;                                                   // 2.7 it is on the LEDs now
+static void upload_bar_draw(int filled)                                              // 2.7 -1 = every LED off
+{                                                                                    // 2.7
+  if (dragon_startup_on) dragon_startup_stop();                                      // 2.7 the dragon's rainbow must not draw over it
+  CRGB *spokes[4] = { leds, leds_spoke_2, leds_spoke_3, leds_spoke_4 };              // 2.7 NULL if the prop doesn't have it
+  for (int s = 0; s < 4; s++)                                                        // 2.7
+    if (spokes[s] != NULL) for (int i = 0; i < number_leds; i++) spokes[s][i] = CRGB::Black; // 2.7
+  int n = number_leds < UPLOAD_BAR_LEDS ? number_leds : UPLOAD_BAR_LEDS;             // 2.7
+  if (filled >= 0)                                                                   // 2.7
+  {                                                                                  // 2.7
+    for (int i = 1; i <= filled && i < n - 1; i++) leds[i] = CHSV((uint8_t)((i - 1) * 160 / (UPLOAD_BAR_LEDS - 3)), 255, 255); // 2.7 red to blue
+    leds[0] = leds[n - 1] = CRGB(255, 0, 255);                                       // 2.7 purple
+  }                                                                                  // 2.7
+  FastLED.show(BRIGHTNESS4);                                                         // 2.7 the middle brightness, whatever the slider is set to
+}                                                                                    // 2.7
+static void upload_bar_tick()                                                        // 2.7
+{                                                                                    // 2.7
+  if (leds == NULL || number_leds < 1) return;                                       // 2.7
+  int room = (number_leds < UPLOAD_BAR_LEDS ? number_leds : UPLOAD_BAR_LEDS) - 2, filled; // 2.7 LEDs between the purple ones
+  if (room < 0) room = 0;                                                            // 2.7
+  if (incoming_pattern) filled = number_bytes > 0 ? (int)((int64_t)current_byte * room / number_bytes) : 0; // 2.7
+  else if (upload_bar_on && command == '@') filled = room;                           // 2.7 all here, about to play
+  else return;                                                                       // 2.7
+  if (filled > room) filled = room;                                                  // 2.7
+  if (filled <= upload_bar_last) return;                                             // 2.7 nothing new to show
+  upload_bar_last = filled;                                                          // 2.7
+  upload_bar_on = true;                                                              // 2.7
+  upload_bar_draw(filled);                                                           // 2.7
+}                                                                                    // 2.7
+static void upload_bar_end()                                                         // 2.7 finished or stopped: LEDs off, as after the green flash
+{                                                                                    // 2.7
+  if (!upload_bar_on || incoming_pattern) return;                                    // 2.7
+  upload_bar_on = false;                                                             // 2.7
+  upload_bar_draw(-1);                                                               // 2.7
+}                                                                                    // 2.7
+
 void loop()
 {
 #ifdef SENSOR_DIAG // 2.7
@@ -9188,7 +10089,7 @@ dragon_gyro_tick(); // 2.7 spin rate from the gyro for the dragon
   upload_check(); // 2.7 2.7.031 drops an upload that has stopped part way
   if ( incoming_pattern || incoming_sequence)
   {
-    delay(500);  
+    for (int i = 0; i < 25; i++) { upload_bar_tick(); delay(20); } // 2.7 2.7.048 was delay(500): the same wait, with the upload bar kept up to date
     yield();
   }
   else
@@ -9205,6 +10106,7 @@ dragon_gyro_tick(); // 2.7 spin rate from the gyro for the dragon
 
   if (prop_type=="f" || prop_type=="d")do_accel(); // 2.7 motion sensor reads back on (2 Dec)
    
+  upload_bar_end(); // 2.7 2.7.048
   run_command();
 
 }

@@ -1,0 +1,15 @@
+menu "T-Watch remote"
+
+    choice WATCH_VERSION
+        prompt "T-Watch 2020 version"
+        default WATCH_V1
+        help
+            If the screen stays dark with V1, try V3. There is no setting for a V2.
+
+        config WATCH_V1
+            bool "V1"
+        config WATCH_V3
+            bool "V3"
+    endchoice
+
+endmenu

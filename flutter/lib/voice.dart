@@ -23,6 +23,7 @@ import 'package:speech_to_text/speech_to_text.dart';
 
 import 'package:PixelProps/app_theme.dart';
 import 'package:PixelProps/appbar.dart';
+import 'package:PixelProps/constants.dart' as Constants; // 2.7 top brightness
 import 'package:PixelProps/ui_kit.dart';
 
 class Voice {
@@ -177,7 +178,7 @@ class VoiceCommand {
   final String heard;
   final String? pattern; // a name from the prop's list
   final String? wanted; // the name that was said (for notFound)
-  final int? brightness; // 1-5
+  final int? brightness; // 1-7 (1-5 on older firmware)
   final int? speed; // percent, 1-100
 
   static const Map<String, int> _units = {
@@ -312,7 +313,7 @@ class VoiceCommand {
     int? bright;
     int? speed;
     final b = RegExp(r'\b(?:brightness|bright)\s+(\d+)').firstMatch(t);
-    if (b != null) bright = int.parse(b[1]!).clamp(1, 5);
+    if (b != null) bright = int.parse(b[1]!).clamp(1, Constants.maxBrightness()); // 2.7 was 5
     final s = RegExp(r'\bspeed\s+(\d+)').firstMatch(t);
     if (s != null) speed = int.parse(s[1]!).clamp(1, 100);
 
@@ -523,7 +524,7 @@ class _VoicePageState extends State<VoicePage> {
           children: [
             _line('Change pattern to cloud 5', 'plays Cloud5'),
             _line('Play fire brightness 3 speed 80', 'plays Fire at brightness 3, speed 80%'),
-            _line('Brightness 4', 'brightness 1 to 5, straight away'),
+            _line('Brightness 4', 'brightness 1 to ${Constants.maxBrightness()}, straight away'), // 2.7
             _line('Speed 60', 'plays the last pattern again at 60%'),
             _line('Next pattern  /  Previous pattern', 'steps through the patterns on the prop'),
             _line('Lights off  /  Lights on', 'the same as the LEDs on/off switch'),

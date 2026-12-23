@@ -436,11 +436,18 @@ ST = 'images/build/led-dragon-staff-'
 # Each viewer is a <div class="viewer" data-model="..."> box. While data-model is empty it shows the poster photo and
 # "3D model coming soon". To switch on real 3D later: put the exported model file (e.g. models/dragon/staff-end.stl or .glb)
 # in data-model and add one viewer script that finds .viewer[data-model] boxes and draws the model in them.
-def viewer(poster, alt, model='', note='3D model coming soon: you\'ll be able to turn it and zoom in.', big=False, solo=False, link='', link_text=''):
+def viewer(poster, alt, model='', note='3D model coming soon: you\'ll be able to turn it and zoom in.', big=False, solo=False, link='', link_text='', pieces=''):
     # solo: hidden until the 3D model has loaded (used where a photo already sits underneath)
     # link: the page with the large model and details, shown as a link under the view. Without one (the page itself), a "Full screen" button appears once the 3D has loaded.
-    return (f'<div class="viewer{" big" if big else ""}{" solo" if solo else ""}" data-model="{E(URLQ(model))}" role="group" aria-label="{E(alt)}">'
+    # pieces: show each piece in its own colour. The name must be listed in PIECES in js/stl-viewer.js; put a pieces_key() under the view.
+    return (f'<div class="viewer{" big" if big else ""}{" solo" if solo else ""}" data-model="{E(URLQ(model))}"{" data-pieces=" + pieces if pieces else ""} role="group" aria-label="{E(alt)}">'
             f'<img src="{E(poster)}" alt="" loading="lazy"><span class="vnote">{note}</span></div>' + (vmore(link, link_text) if link else ''))
+
+
+def pieces_key(pieces, names):
+    """The colour key under a full prop view. Hidden until the 3D has loaded; js/stl-viewer.js adds the coloured dots."""
+    return (f'<ul data-pieces-key="{pieces}" aria-label="What each colour is" hidden style="flex-flow: row wrap; gap: 8px 20px; margin: 12px 0 0; padding: 0; list-style: none">'
+            + ''.join(f'<li data-piece="{k}" style="display: flex; align-items: center; gap: 8px; margin: 0">{n}</li>' for k, n in names) + '</ul>')
 
 
 VIEW_PART = 'View larger, with full details'
@@ -1159,7 +1166,9 @@ model_page = dict(simple=True, noindex=True,
         dict(title='The whole staff', id='model', steps=[
             dict(title='The LED dragon staff in 3D', nophoto=True,
                  text=['Drag to turn it, scroll or pinch to zoom. This is one end of the three-spoke staff. Building one? Follow the <a href="build-led-dragon-staff.html">dragon staff build guide</a>.'],
-                 html=viewer(DRAGON_POSTER, '3D model of the LED dragon staff', DRAGON_MODEL, note='3D model coming soon: you\'ll be able to turn the staff and zoom in.', big=True))]),
+                 html=viewer(DRAGON_POSTER, '3D model of the LED dragon staff', DRAGON_MODEL, note='3D model coming soon: you\'ll be able to turn the staff and zoom in.', big=True, pieces='dragon-3-spoke')
+                      + pieces_key('dragon-3-spoke', [(k, f'<a href="{PART_PAGE(p)}">{H(p["name"])}</a>') for k, p in (('hub', DRAGON_PARTS[0]), ('lid', DRAGON_PARTS[1]))]
+                                   + [('tubes', 'Spoke tubes'), ('inside', 'Inside the spoke and hub')]))]),
         dict(title='The printed parts', id='parts', steps=[
             dict(title='Pick a part', img_html=viewer(DRAGON_POSTER, 'The printed parts of the LED dragon staff', note='Click a part to see it on its own.'),
                  text=['Click a part to see it in 3D, download it and see how to print it. Each part has its own link, so you can share it.'],
@@ -1232,9 +1241,9 @@ def _public_pages(drafts=False):
 
 SITEMAP_GROUPS = [
     ('Getting started', ['index.html', 'build-your-first-led-prop.html', 'install-firmware-and-app.html', 'web-flasher.html', 'esp32-serial-monitor.html']),
-    ('Guides and tools', ['esp32-led-prop-firmware.html', 'diy-led-pixel-prop-hardware.html', 'led-prop-app.html',
+    ('Guides and tools', ['esp32-led-prop-firmware.html', 'diy-led-pixel-prop-hardware.html', 'led-prop-app.html', 'led-prop-pixel-link.html', 'led-prop-bluetooth-transmitter.html',
                           'wire-apa102-hd107-leds-to-esp32.html', 'led-prop-battery-and-power.html', 'balance-a-spinning-led-prop.html']),
-    ('About and community', ['about.html', 'led-prop-gallery.html', 'led-pixel-prop-videos.html', 'now-and-next.html', 'progress.html']),
+    ('About and community', ['about.html', 'led-prop-gallery.html', 'led-pixel-prop-videos.html', 'now-and-next.html', 'progress.html', 'support-pixel-props.html']),
 ]
 def make_site_map():
     pages = _public_pages()

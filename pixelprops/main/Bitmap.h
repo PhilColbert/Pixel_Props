@@ -48,6 +48,7 @@ struct OLED_Colour
 // Dragon staff (prop type 'd') full-circle image settings                      // 2.7
 #define DRAGON_HUB_GAP   3.04f  // distance from staff centre to LED 0, in LED spacings: 21.11 mm / 6.944 mm (30 LEDs, centres 21.11 to 222.50 mm) // 2.7 was 5.76 (40 mm), before that 7.2
 #define DRAGON_LED_HALF  0.36f  // half an LED's width in LED spacings: 2.5 mm / 6.944 mm. Image edge = outer edge of the last LED (225.00 mm) // 2.7
+extern float dragon_hub_gap;    // the hub gap in use: DRAGON_HUB_GAP, or worked out from the saved size (*dsize) at start-up in main.cpp // 2.7 2.7.051
 #define DRAGON_SPOKES_MAX 4     // room for 4 spokes                              // 2.7 2.7.037 was DRAGON_SPOKES 3
 extern int dragon_spokes;       // spokes in use, 3 (120 degrees apart) or 4 (90), set at start-up in main.cpp // 2.7 2.7.037
 #define DRAGON_MIN_RPS   0.25f  // turns per second at the slowest speed (y)   // 2.7

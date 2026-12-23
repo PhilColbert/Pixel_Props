@@ -49,7 +49,7 @@ void WiFi_setup()
 
   update_busy_blink(); // 2.7 2.7.029 flashing light while connecting
   WiFi.mode(WIFI_OFF);
-  delay(500);
+  update_wait(500); // 2.7 2.7.050 was delay(500): the same wait, with LED 8 pulsing
   update_busy_blink(); // 2.7
 
 
@@ -82,7 +82,7 @@ void WiFi_setup()
     WiFi.status();
     WiFi.mode(WIFI_MODE_STA);
 
-delay(100);
+update_wait(100); // 2.7 2.7.050 was delay(100)
     const char* ssid     = hoopSsid;
     const char* password = hoopPassword;
     WiFi.begin(ssid, password);
@@ -91,7 +91,7 @@ delay(100);
     int timeout=0, attempts=0;
 
     while (WiFi.status() != WL_CONNECTED) {
-      delay(500);
+      update_wait(500); // 2.7 2.7.050 was delay(500)
       update_busy_blink(); // 2.7 2.7.029
       timeout++;
       attempts++;

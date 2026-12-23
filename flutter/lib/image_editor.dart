@@ -40,7 +40,7 @@ const int _defaultColumns = 96;
 const int _dragonSize = dragonSize; // dragon images are always 71 x 71 (new hardware, 30 LEDs per spoke; was 64 for the old hardware)
 // The hub in the middle has no LEDs: the inner 18.61 mm of the 225.00 mm radius
 // (image edge = outer edge of the last LED), so 18.61 / 225 x 35.5 = 2.94 pixels. Was 6 (old 40 mm hub).
-const double _dragonHubRadius = 18.61 / 225.0 * (dragonSize / 2);
+double get _dragonHubRadius => Constants.dragonHubPart() * (dragonSize / 2); // 2.7 from the prop's own size; was always 18.61 / 225.0
 const Color _gridLines = Color(0xFF4A5568);
 const Color _danger = Color(0xFFFF6B6B);
 
@@ -1427,7 +1427,7 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
               Wrap(                                                            // 2.7
                 spacing: 6,                                                    // 2.7
                 children: [                                                    // 2.7
-                  for (final o in const [(20, 'A little'), (40, 'Medium'), (70, 'A lot')]) // 2.7
+                  for (final o in const [(20, 'A little'), (40, 'Medium'), (70, 'A lot'), (200, 'Extreme')]) // 2.7 Extreme: under about 80% of full brightness
                     choiceChip(                                                // 2.7
                       label: o.$2,                                             // 2.7
                       selected: limit == o.$1,                                 // 2.7
@@ -1436,7 +1436,9 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
                 ],                                                             // 2.7
               ),                                                               // 2.7
               const SizedBox(height: 6),                                       // 2.7
-              const HintText('"A lot" also clears dim colours, not just near-black.'), // 2.7
+              HintText(limit == 200 // 2.7
+                  ? '"Extreme" clears every dim or half-bright pixel, so only full, bright colours are left.' // 2.7
+                  : '"A lot" also clears dim colours, not just near-black.'), // 2.7
             ],                                                                 // 2.7
           ),                                                                   // 2.7
           actions: [                                                           // 2.7

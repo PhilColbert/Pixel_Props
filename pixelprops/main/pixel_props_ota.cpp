@@ -32,6 +32,7 @@
 #define PIXEL_PROPS_FILENAME "/downloads/hoopfx.bin" // 2.7 testing: same name as the old props (was /downloads/pixel_props.bin)
 #define PIXEL_PROPS_DEV_FILENAME "/downloads/pixel_props.bin"
 #define PIXEL_PROPS_URL "www.ledhoop.co.uk"
+#define UPDATER_URL "www.pixelprops.co.uk" // 2.7 2.7.053 hoopfx.bin (the updater) comes from here, address looked up by name
 #define BUFFSIZE 1024
 #define TEXT_BUFFSIZE 1024
 
@@ -89,7 +90,7 @@ static void wait_for_app_reply(void)
            && esp_timer_get_time() - start_us < APP_REPLY_LIMIT_MS * 1000LL) {
         update_send_to_app("{-ouD");
         for (int i = 0; i < 10 && !app_replied; ++i) {   /* about 1 second */
-            vTaskDelay(pdMS_TO_TICKS(100));
+            update_wait(100); // 2.7 2.7.050 was vTaskDelay: the same wait, with LED 8 pulsing
         }
     }
     waiting_for_app_reply = false;
@@ -307,12 +308,31 @@ static bool read_past_http_header(char text[], int total_len, esp_ota_handle_t u
     return false;
 }
 
+/* 2.7 2.7.053 Look up the address of the website that has hoopfx.bin. false = not found */ // 2.7
+static bool updater_server_address(struct in_addr *address) // 2.7
+{ // 2.7
+    struct addrinfo hints; // 2.7
+    struct addrinfo *found = NULL; // 2.7
+    memset(&hints, 0, sizeof(hints)); // 2.7
+    hints.ai_family = AF_INET; // 2.7
+    hints.ai_socktype = SOCK_STREAM; // 2.7
+    int err = getaddrinfo(UPDATER_URL, PIXEL_PROPS_SERVER_PORT, &hints, &found); // 2.7
+    if (err != 0 || found == NULL) { // 2.7
+        printf("Update: can't find %s (error %d)\n", UPDATER_URL, err); // 2.7
+        if (found) freeaddrinfo(found); // 2.7
+        return false; // 2.7
+    } // 2.7
+    *address = ((struct sockaddr_in *)found->ai_addr)->sin_addr; // 2.7
+    freeaddrinfo(found); // 2.7
+    return true; // 2.7
+} // 2.7
+
 static bool connect_to_http_server(bool pixel_props_live)
 {
     ESP_LOGI(TAG, "Server IP: %s Server Port:%s", PIXEL_PROPS_SERVER_IP, PIXEL_PROPS_SERVER_PORT);
     if (pixel_props_live)
     {
-       snprintf(http_request, sizeof(http_request), "GET %s HTTP/1.1\r\nHost: %s:%s \r\n\r\n", PIXEL_PROPS_FILENAME, PIXEL_PROPS_URL, PIXEL_PROPS_SERVER_PORT);
+       snprintf(http_request, sizeof(http_request), "GET %s HTTP/1.1\r\nHost: %s:%s \r\n\r\n", PIXEL_PROPS_FILENAME, UPDATER_URL, PIXEL_PROPS_SERVER_PORT); // 2.7 2.7.053
     }
     else
     {
@@ -334,6 +354,10 @@ static bool connect_to_http_server(bool pixel_props_live)
     memset(&sock_info, 0, sizeof(struct sockaddr_in));
     sock_info.sin_family = AF_INET;
     sock_info.sin_addr.s_addr = inet_addr(PIXEL_PROPS_SERVER_IP);
+    if (pixel_props_live && !updater_server_address(&sock_info.sin_addr)) { // 2.7 2.7.053
+        close(socket_id); // 2.7
+        return false; // 2.7
+    } // 2.7
     sock_info.sin_port = htons(atoi(PIXEL_PROPS_SERVER_PORT));
 
     // connect to http server
@@ -352,6 +376,7 @@ static bool connect_to_http_server(bool pixel_props_live)
 static void __attribute__((noreturn)) task_fatal_error()
 {
     ESP_LOGE(TAG, "Exiting task due to fatal error...");
+    update_pulse_stop(); // 2.7 2.7.050
     update_leds(0, false); // 2.7 error: only the two purples
     stop_status_timer();
     update_send_to_app("{-ouF");
@@ -580,7 +605,7 @@ void update_refresh_updater(void) // 2.7
     bool local_ok = updater_slot_ok(slot, &local); // 2.7
     if (local_ok) update_log("Updater: on this prop: version %.32s", local.version); // 2.7
     else update_log("Updater: the one on this prop is missing or damaged"); // 2.7
-    update_log("Updater: checking %s on the server", PIXEL_PROPS_FILENAME); // 2.7
+    update_log("Updater: checking %s%s", UPDATER_URL, PIXEL_PROPS_FILENAME); // 2.7 2.7.053
     int s = socket(AF_INET, SOCK_STREAM, 0); // 2.7
     if (s < 0) { update_log("Updater: no socket - keeping the current updater"); return; } // 2.7
     struct timeval tv = { UPDATER_REFRESH_TIMEOUT_S, 0 }; // 2.7
@@ -588,7 +613,10 @@ void update_refresh_updater(void) // 2.7
     struct sockaddr_in addr; // 2.7
     memset(&addr, 0, sizeof(addr)); // 2.7
     addr.sin_family = AF_INET; // 2.7
-    addr.sin_addr.s_addr = inet_addr(PIXEL_PROPS_SERVER_IP); // 2.7
+    if (!updater_server_address(&addr.sin_addr)) { // 2.7 2.7.053
+        update_log("Updater: can't find %s - keeping the current updater", UPDATER_URL); // 2.7
+        close(s); return; // 2.7
+    } // 2.7
     addr.sin_port = htons(atoi(PIXEL_PROPS_SERVER_PORT)); // 2.7
     if (connect(s, (struct sockaddr *)&addr, sizeof(addr)) != 0) { // 2.7
         update_log("Updater: can't reach the server (errno %d) - keeping the current updater", errno); // 2.7
@@ -596,7 +624,7 @@ void update_refresh_updater(void) // 2.7
     } // 2.7
     char req[160]; // 2.7
     snprintf(req, sizeof(req), "GET %s HTTP/1.1\r\nHost: %s:%s \r\nConnection: close\r\n\r\n", // 2.7
-             PIXEL_PROPS_FILENAME, PIXEL_PROPS_URL, PIXEL_PROPS_SERVER_PORT); // 2.7
+             PIXEL_PROPS_FILENAME, UPDATER_URL, PIXEL_PROPS_SERVER_PORT); // 2.7 2.7.053
     if (send(s, req, strlen(req), 0) < 0) { // 2.7
         update_log("Updater: request failed (errno %d) - keeping the current updater", errno); // 2.7
         close(s); return; // 2.7

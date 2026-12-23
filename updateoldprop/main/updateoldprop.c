@@ -48,6 +48,7 @@
 #include "nvs_flash.h"
 #include "nvs.h"
 #include "lwip/sockets.h"
+#include "lwip/netdb.h" // 2.7 getaddrinfo
 #include "httpget.h"
 #include "esp_attr.h"
 #include "esp_rom_crc.h"
@@ -61,8 +62,7 @@ static const char *TAG = "updateoldprop";
 // ---- Settings ------------------------------------------------------------
 
 #define UPDATER_NAME   "updateoldprop"           // must match project() in CMakeLists.txt
-#define SERVER_IP      "37.128.187.9"            // same server as the main firmware
-#define SERVER_HOST    "www.ledhoop.co.uk"
+#define SERVER_HOST    "www.pixelprops.co.uk"    // 2.7 looked up by name (was www.ledhoop.co.uk at the fixed address 37.128.187.9)
 #define PP_PATH        "/downloads/pixel_props.bin"   // main firmware (old props fetch hoopfx.bin = this updater)
 
 // Refuse the firmware if its header says a bigger flash than the chip has
@@ -167,6 +167,13 @@ static uint8_t s_buf[4096];
 #define LED_DIAG     1      // 1 = print on the serial monitor how many LEDs are lit and why, 0 = off // 2.7
 #define LED_USE      1      // 1 = 7-LED display (red, 5 green progress, red), 0 = switch all LEDs off at start-up and leave them off // 2.7
 
+// LED 8 pulses from off to medium purple and back, every 2 seconds, for as long as the updater runs. // 2.7.050
+// Drawn from the updater's own waits and download loop, so if it stops, it is waiting for something. // 2.7.050
+#define LED_PULSE       8     // which LED, counted from 1; not shown if the prop has fewer // 2.7.050
+#define LED_PULSE_LEVEL 128   // brightest: half of 255, at LED_PULSE_BRIGHT // 2.7.050
+#define LED_PULSE_BRIGHT 31   // this LED's own APA102 brightness, the same as the main firmware's // 2.7.050
+#define LED_PULSE_MS    2000  // 2.7.050
+
 static int  s_led_n = 0;
 static int  s_led_strips = 0;
 static const uint8_t LED_PINS[3][2] = {
@@ -204,21 +211,47 @@ static void led_bar(int lit, uint8_t r, uint8_t g, uint8_t b)
 // Updater display: LED 1 red, LEDs 2-6 green progress, LED 7 red, every other LED // 2.7
 // on every strip off. 'filled' greens are lit; with 'blink' the next green is lit too // 2.7
 // (it blinks while data is arriving). // 2.7
+static int  s_filled = 0;      // what led_frame() last drew // 2.7.050
+static bool s_blink = false;   // 2.7.050
+static void led_one(uint32_t dm, uint32_t cm, int i, int filled, bool blink) // LED i of the first strip // 2.7.050
+{ // 2.7.050
+    uint8_t r = 0, g = 0, b = 0, bright = LED_BRIGHT; // 2.7.050
+    if (i == 0 || i == LED_SHOW - 1) r = 255; // 2.7.050
+    else if (i < LED_SHOW && (i - 1 < filled || (blink && i - 1 == filled))) g = 255; // 2.7.050
+    else if (i == LED_PULSE - 1) { // 2.7.050
+        uint32_t x = (xTaskGetTickCount() * portTICK_PERIOD_MS) % LED_PULSE_MS, half = LED_PULSE_MS / 2; // 2.7.050
+        if (x > half) x = LED_PULSE_MS - x; // 2.7.050
+        r = b = (uint8_t)(x * x * LED_PULSE_LEVEL / (half * half));   // squared: looks even to the eye // 2.7.050
+        bright = LED_PULSE_BRIGHT; // 2.7.050
+    } // 2.7.050
+    led_byte(dm, cm, 0xE0 | bright); // 2.7.050
+    led_byte(dm, cm, b); // 2.7.050
+    led_byte(dm, cm, g); // 2.7.050
+    led_byte(dm, cm, r); // 2.7.050
+} // 2.7.050
+// Redraws the first 8 LEDs only (well under 1 ms); the rest keep what they show. Call often. // 2.7.050
+static void led_pulse(void) // 2.7.050
+{ // 2.7.050
+    static TickType_t last = 0; // 2.7.050
+    if (!s_led_strips || s_led_n < LED_PULSE || xTaskGetTickCount() - last < pdMS_TO_TICKS(40)) return; // 2.7.050
+    last = xTaskGetTickCount(); // 2.7.050
+    uint32_t dm = 1UL << LED_PINS[0][0], cm = 1UL << LED_PINS[0][1]; // 2.7.050
+    for (int i = 0; i < 4; i++) led_byte(dm, cm, 0x00); // 2.7.050
+    for (int i = 0; i < LED_PULSE; i++) led_one(dm, cm, i, s_filled, s_blink); // 2.7.050
+    for (int i = 0; i < 5; i++) led_byte(dm, cm, 0x00); // 2.7.050
+} // 2.7.050
 static void led_frame(int filled, bool blink) // 2.7
 { // 2.7
+    s_filled = filled; s_blink = blink; // 2.7.050
     for (int s = 0; s < s_led_strips; s++) { // 2.7
         uint32_t dm = 1UL << LED_PINS[s][0], cm = 1UL << LED_PINS[s][1]; // 2.7
         for (int i = 0; i < 4; i++) led_byte(dm, cm, 0x00); // 2.7
         for (int i = 0; i < s_led_n; i++) { // 2.7
-            uint8_t r = 0, g = 0; // 2.7
-            if (s == 0 && i < LED_SHOW) { // 2.7
-                if (i == 0 || i == LED_SHOW - 1) r = 255; // 2.7
-                else if (i - 1 < filled || (blink && i - 1 == filled)) g = 255; // 2.7
-            } // 2.7
+            if (s == 0) { led_one(dm, cm, i, filled, blink); continue; } // was worked out here // 2.7.050
             led_byte(dm, cm, 0xE0 | LED_BRIGHT); // 2.7
             led_byte(dm, cm, 0); // 2.7
-            led_byte(dm, cm, g); // 2.7
-            led_byte(dm, cm, r); // 2.7
+            led_byte(dm, cm, 0); // 2.7
+            led_byte(dm, cm, 0); // 2.7
         } // 2.7
         for (int i = 0; i < 4 + (s_led_n + 15) / 16; i++) led_byte(dm, cm, 0x00); // 2.7
     } // 2.7
@@ -276,6 +309,7 @@ static void led_init(void)
 #endif // 2.7
 }
 
+static void wait_ms(int ms);   // further down // 2.7.050
 static void led_flash(int times, uint8_t r, uint8_t g, uint8_t b)
 {
     (void)r; (void)g; (void)b;   // the 7-LED display shows only the two reds here // 2.7
@@ -283,8 +317,8 @@ static void led_flash(int times, uint8_t r, uint8_t g, uint8_t b)
     led_diag(0, "%s (was %d flashes)", (r && g && b) ? "done, starting the firmware" : "going back to the old firmware", times); // 2.7
     for (int i = 0; i < times; i++) {
         // display stays as it is; same timing as before // 2.7
-        vTaskDelay(pdMS_TO_TICKS(300));
-        vTaskDelay(pdMS_TO_TICKS(300));
+        wait_ms(300); // was vTaskDelay: the same wait, with LED 8 pulsing // 2.7.050
+        wait_ms(300); // 2.7.050
     }
 }
 
@@ -293,7 +327,16 @@ static void led_busy(void)    { if (s_led_strips) { led_frame(0, false); led_dia
 
 // ---- Small helpers -------------------------------------------------------
 
-static void wait_ms(int ms) { vTaskDelay(pdMS_TO_TICKS(ms)); }
+static void wait_ms(int ms)   // the same wait as before, in 40 ms pieces with LED 8 pulsing // 2.7.050
+{ // 2.7.050
+    TickType_t left = pdMS_TO_TICKS(ms); // 2.7.050
+    do { // 2.7.050
+        led_pulse(); // 2.7.050
+        TickType_t n = left < pdMS_TO_TICKS(40) ? left : pdMS_TO_TICKS(40); // 2.7.050
+        vTaskDelay(n); // 2.7.050
+        left -= n; // 2.7.050
+    } while (left > 0); // 2.7.050
+} // 2.7.050
 
 static void restart_now(const char *why)
 {
@@ -456,7 +499,12 @@ static bool wifi_up(void)
         ESP_ERROR_CHECK(esp_wifi_start());
         s_wifi_started = true;
     }
-    EventBits_t b = xEventGroupWaitBits(s_wifi_ev, WIFI_GOT_IP, pdFALSE, pdTRUE, pdMS_TO_TICKS(WIFI_TIMEOUT_MS));
+    EventBits_t b; // 2.7.050
+    TickType_t t0 = xTaskGetTickCount(); // 2.7.050
+    do {   // the same wait as before, in 40 ms pieces with LED 8 pulsing // 2.7.050
+        led_pulse(); // 2.7.050
+        b = xEventGroupWaitBits(s_wifi_ev, WIFI_GOT_IP, pdFALSE, pdTRUE, pdMS_TO_TICKS(40)); // 2.7.050
+    } while (!(b & WIFI_GOT_IP) && xTaskGetTickCount() - t0 < pdMS_TO_TICKS(WIFI_TIMEOUT_MS)); // 2.7.050
     if (!(b & WIFI_GOT_IP)) { ESP_LOGE(TAG, "Wi-Fi did not connect"); return false; }
     ESP_LOGI(TAG, "Wi-Fi connected");
     return true;
@@ -510,6 +558,25 @@ static void pp_close(http_conn_t *c)
     if (c->sock >= 0) { close(c->sock); c->sock = -1; }
 }
 
+// Look up the server's address by name (the main firmware does the same for hoopfx.bin). // 2.7
+static bool server_address(struct in_addr *address) // 2.7
+{ // 2.7
+    struct addrinfo hints; // 2.7
+    struct addrinfo *found = NULL; // 2.7
+    memset(&hints, 0, sizeof(hints)); // 2.7
+    hints.ai_family = AF_INET; // 2.7
+    hints.ai_socktype = SOCK_STREAM; // 2.7
+    int err = getaddrinfo(SERVER_HOST, "80", &hints, &found); // 2.7
+    if (err != 0 || found == NULL) { // 2.7
+        ESP_LOGE(TAG, "Can't find " SERVER_HOST " (error %d)", err); // 2.7
+        if (found) freeaddrinfo(found); // 2.7
+        return false; // 2.7
+    } // 2.7
+    *address = ((struct sockaddr_in *)found->ai_addr)->sin_addr; // 2.7
+    freeaddrinfo(found); // 2.7
+    return true; // 2.7
+} // 2.7
+
 static http_conn_t *pp_open(int64_t *len)
 {
     http_conn_t *c = &s_http;
@@ -526,7 +593,10 @@ static http_conn_t *pp_open(int64_t *len)
     memset(&a, 0, sizeof(a));
     a.sin_family = AF_INET;
     a.sin_port = htons(80);
-    a.sin_addr.s_addr = inet_addr(SERVER_IP);
+    if (!server_address(&a.sin_addr)) { // 2.7 was inet_addr(SERVER_IP)
+        pp_close(c); // 2.7
+        return NULL; // 2.7
+    } // 2.7
     if (connect(c->sock, (struct sockaddr *)&a, sizeof(a)) != 0) {
         ESP_LOGE(TAG, "Can't reach server");
         pp_close(c);
@@ -723,6 +793,7 @@ static bool download_pp(void)
             int fill = (int)(total * LED_GREENS / len); // 2.7
             int blink = fill < LED_GREENS && ((xTaskGetTickCount() * portTICK_PERIOD_MS / 250) & 1); // 2.7
             if (fill != last_fill || blink != last_blink) { led_frame(fill, blink); last_blink = blink; } // 2.7
+            led_pulse(); // 2.7.050
             if (fill != last_fill) { last_fill = fill; led_diag(fill, "downloading, %ld of %ld bytes", (long)total, (long)len); } // 2.7
         }
         if (len > 0) {

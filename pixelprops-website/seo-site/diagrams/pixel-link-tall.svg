@@ -1,0 +1,150 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 1120" width="600" height="1120" role="img" aria-labelledby="t d" font-family="Inter, system-ui, sans-serif">
+<title id="t">Pixel Link: LED props connected to each other by Bluetooth</title>
+<desc id="d">A dragon staff in the middle is the leader. Dashed Bluetooth lines with arrows go from it to three followers: a hoop, poi and fans.</desc>
+<rect width="600" height="1120" rx="20" fill="#0B0D10"/>
+<text x="300" y="54" fill="#E9EEF5" font-size="31" font-weight="800" text-anchor="middle">One prop leads, the others follow</text>
+<text x="300" y="90" fill="#8A96A8" font-size="25" font-weight="500" text-anchor="middle">Dashed lines are Bluetooth</text>
+<rect x="110" y="120" width="460" height="310" rx="16" fill="#151A21" stroke="#40E0FF" stroke-width="3"/>
+<text x="340" y="170" fill="#40E0FF" font-size="36" font-weight="800" text-anchor="middle">Leader</text>
+<g transform="translate(178 142) scale(2.5)">
+<path d="M34,55 H96" fill="none" stroke="#8A96A8" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M54,55 H76" fill="none" stroke="#3A4556" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M34,55 L5,55" fill="none" stroke="#3A4556" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="22" cy="55" r="3.8" fill="#FF4D4D"/>
+<circle cx="13.5" cy="55" r="3.8" fill="#FF8A3D"/>
+<circle cx="5" cy="55" r="3.8" fill="#FFC23D"/>
+<path d="M34,55 L48.5,26.4" fill="none" stroke="#3A4556" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="40" cy="43.7" r="3.8" fill="#FFC23D"/>
+<circle cx="44.2" cy="35.1" r="3.8" fill="#3DDC84"/>
+<circle cx="48.5" cy="26.4" r="3.8" fill="#40E0FF"/>
+<path d="M34,55 L48.5,83.6" fill="none" stroke="#3A4556" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="40" cy="66.3" r="3.8" fill="#40E0FF"/>
+<circle cx="44.2" cy="74.9" r="3.8" fill="#6E7BFF"/>
+<circle cx="48.5" cy="83.6" r="3.8" fill="#B98CFF"/>
+<circle cx="34" cy="55" r="8" fill="#E9EEF5"/>
+<path d="M96,55 L125,55" fill="none" stroke="#3A4556" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="108" cy="55" r="3.8" fill="#FF4D4D"/>
+<circle cx="116.5" cy="55" r="3.8" fill="#FF8A3D"/>
+<circle cx="125" cy="55" r="3.8" fill="#FFC23D"/>
+<path d="M96,55 L81.5,83.6" fill="none" stroke="#3A4556" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="90" cy="66.3" r="3.8" fill="#FFC23D"/>
+<circle cx="85.8" cy="74.9" r="3.8" fill="#3DDC84"/>
+<circle cx="81.5" cy="83.6" r="3.8" fill="#40E0FF"/>
+<path d="M96,55 L81.5,26.4" fill="none" stroke="#3A4556" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="90" cy="43.7" r="3.8" fill="#40E0FF"/>
+<circle cx="85.8" cy="35.1" r="3.8" fill="#6E7BFF"/>
+<circle cx="81.5" cy="26.4" r="3.8" fill="#B98CFF"/>
+<circle cx="96" cy="55" r="8" fill="#E9EEF5"/>
+</g>
+<text x="340" y="408" fill="#8A96A8" font-size="25" font-weight="500" text-anchor="middle">Dragon staff</text>
+<path d="M98,275 H50 V985 H80" fill="none" stroke="#40E0FF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 10"/>
+<path d="M62,561 H80" fill="none" stroke="#40E0FF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 10"/>
+<path d="M104,561 L85.8,574.0 L85.8,548.0 Z" fill="#40E0FF"/>
+<rect x="110" y="466" width="460" height="190" rx="16" fill="#151A21" stroke="#273140" stroke-width="2"/>
+<g transform="translate(136 484) scale(1.4)">
+<circle cx="65" cy="55" r="48" fill="none" stroke="#3A4556" stroke-width="11"/>
+<circle cx="113" cy="55" r="4" fill="#FF4D4D"/>
+<circle cx="111.4" cy="67.4" r="4" fill="#FF8A3D"/>
+<circle cx="106.6" cy="79" r="4" fill="#FFC23D"/>
+<circle cx="98.9" cy="88.9" r="4" fill="#3DDC84"/>
+<circle cx="89" cy="96.6" r="4" fill="#40E0FF"/>
+<circle cx="77.4" cy="101.4" r="4" fill="#6E7BFF"/>
+<circle cx="65" cy="103" r="4" fill="#B98CFF"/>
+<circle cx="52.6" cy="101.4" r="4" fill="#FF4D4D"/>
+<circle cx="41" cy="96.6" r="4" fill="#FF8A3D"/>
+<circle cx="31.1" cy="88.9" r="4" fill="#FFC23D"/>
+<circle cx="23.4" cy="79" r="4" fill="#3DDC84"/>
+<circle cx="18.6" cy="67.4" r="4" fill="#40E0FF"/>
+<circle cx="17" cy="55" r="4" fill="#6E7BFF"/>
+<circle cx="18.6" cy="42.6" r="4" fill="#B98CFF"/>
+<circle cx="23.4" cy="31" r="4" fill="#FF4D4D"/>
+<circle cx="31.1" cy="21.1" r="4" fill="#FF8A3D"/>
+<circle cx="41" cy="13.4" r="4" fill="#FFC23D"/>
+<circle cx="52.6" cy="8.6" r="4" fill="#3DDC84"/>
+<circle cx="65" cy="7" r="4" fill="#40E0FF"/>
+<circle cx="77.4" cy="8.6" r="4" fill="#6E7BFF"/>
+<circle cx="89" cy="13.4" r="4" fill="#B98CFF"/>
+<circle cx="98.9" cy="21.1" r="4" fill="#FF4D4D"/>
+<circle cx="106.6" cy="31" r="4" fill="#FF8A3D"/>
+<circle cx="111.4" cy="42.6" r="4" fill="#FFC23D"/>
+</g>
+<text x="340" y="558" fill="#E9EEF5" font-size="32" font-weight="700" text-anchor="start">Follower</text>
+<text x="340" y="594" fill="#8A96A8" font-size="25" font-weight="500" text-anchor="start">Hoop</text>
+<path d="M62,773 H80" fill="none" stroke="#40E0FF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 10"/>
+<path d="M104,773 L85.8,786.0 L85.8,760.0 Z" fill="#40E0FF"/>
+<rect x="110" y="678" width="460" height="190" rx="16" fill="#151A21" stroke="#273140" stroke-width="2"/>
+<g transform="translate(136 696) scale(1.4)">
+<g transform="rotate(8 34 8)">
+<circle cx="34" cy="8" r="7" fill="none" stroke="#8A96A8" stroke-width="3"/>
+<path d="M34,15 V48" fill="none" stroke="#8A96A8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="25" y="46" width="18" height="62" rx="9" fill="#1C232D" stroke="#8A96A8" stroke-width="2"/>
+<circle cx="34" cy="56" r="4" fill="#FF4D4D"/>
+<circle cx="34" cy="64.4" r="4" fill="#FF8A3D"/>
+<circle cx="34" cy="72.8" r="4" fill="#FFC23D"/>
+<circle cx="34" cy="81.2" r="4" fill="#3DDC84"/>
+<circle cx="34" cy="89.6" r="4" fill="#40E0FF"/>
+<circle cx="34" cy="98" r="4" fill="#6E7BFF"/>
+</g>
+<g transform="rotate(-8 92 8)">
+<circle cx="92" cy="8" r="7" fill="none" stroke="#8A96A8" stroke-width="3"/>
+<path d="M92,15 V48" fill="none" stroke="#8A96A8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="83" y="46" width="18" height="62" rx="9" fill="#1C232D" stroke="#8A96A8" stroke-width="2"/>
+<circle cx="92" cy="56" r="4" fill="#3DDC84"/>
+<circle cx="92" cy="64.4" r="4" fill="#40E0FF"/>
+<circle cx="92" cy="72.8" r="4" fill="#6E7BFF"/>
+<circle cx="92" cy="81.2" r="4" fill="#B98CFF"/>
+<circle cx="92" cy="89.6" r="4" fill="#FF4D4D"/>
+<circle cx="92" cy="98" r="4" fill="#FF8A3D"/>
+</g>
+</g>
+<text x="340" y="770" fill="#E9EEF5" font-size="32" font-weight="700" text-anchor="start">Follower</text>
+<text x="340" y="806" fill="#8A96A8" font-size="25" font-weight="500" text-anchor="start">Poi</text>
+<path d="M104,985 L85.8,998.0 L85.8,972.0 Z" fill="#40E0FF"/>
+<rect x="110" y="890" width="460" height="190" rx="16" fill="#151A21" stroke="#273140" stroke-width="2"/>
+<g transform="translate(136 908) scale(1.4)">
+<g transform="rotate(0 32 88)">
+<path d="M29.4,74.6 L3.1,20.7" fill="none" stroke="#3A4556" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="22.4" cy="60.2" r="3.6" fill="#FF4D4D"/>
+<circle cx="17.5" cy="50.3" r="3.6" fill="#FF8A3D"/>
+<circle cx="12.7" cy="40.5" r="3.6" fill="#FFC23D"/>
+<circle cx="7.9" cy="30.6" r="3.6" fill="#3DDC84"/>
+<circle cx="3.1" cy="20.7" r="3.6" fill="#40E0FF"/>
+<path d="M32,74 L32,14" fill="none" stroke="#3A4556" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="32" cy="58" r="3.6" fill="#FFC23D"/>
+<circle cx="32" cy="47" r="3.6" fill="#3DDC84"/>
+<circle cx="32" cy="36" r="3.6" fill="#40E0FF"/>
+<circle cx="32" cy="25" r="3.6" fill="#6E7BFF"/>
+<circle cx="32" cy="14" r="3.6" fill="#B98CFF"/>
+<path d="M34.6,74.6 L60.9,20.7" fill="none" stroke="#3A4556" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="41.6" cy="60.2" r="3.6" fill="#40E0FF"/>
+<circle cx="46.5" cy="50.3" r="3.6" fill="#6E7BFF"/>
+<circle cx="51.3" cy="40.5" r="3.6" fill="#B98CFF"/>
+<circle cx="56.1" cy="30.6" r="3.6" fill="#FF4D4D"/>
+<circle cx="60.9" cy="20.7" r="3.6" fill="#FF8A3D"/>
+<circle cx="32" cy="92" r="12" fill="#0B0D10" stroke="#8A96A8" stroke-width="5"/>
+</g>
+<g transform="rotate(0 98 88)">
+<path d="M95.4,74.6 L69.1,20.7" fill="none" stroke="#3A4556" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="88.4" cy="60.2" r="3.6" fill="#3DDC84"/>
+<circle cx="83.5" cy="50.3" r="3.6" fill="#40E0FF"/>
+<circle cx="78.7" cy="40.5" r="3.6" fill="#6E7BFF"/>
+<circle cx="73.9" cy="30.6" r="3.6" fill="#B98CFF"/>
+<circle cx="69.1" cy="20.7" r="3.6" fill="#FF4D4D"/>
+<path d="M98,74 L98,14" fill="none" stroke="#3A4556" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="98" cy="58" r="3.6" fill="#6E7BFF"/>
+<circle cx="98" cy="47" r="3.6" fill="#B98CFF"/>
+<circle cx="98" cy="36" r="3.6" fill="#FF4D4D"/>
+<circle cx="98" cy="25" r="3.6" fill="#FF8A3D"/>
+<circle cx="98" cy="14" r="3.6" fill="#FFC23D"/>
+<path d="M100.6,74.6 L126.9,20.7" fill="none" stroke="#3A4556" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="107.6" cy="60.2" r="3.6" fill="#FF4D4D"/>
+<circle cx="112.5" cy="50.3" r="3.6" fill="#FF8A3D"/>
+<circle cx="117.3" cy="40.5" r="3.6" fill="#FFC23D"/>
+<circle cx="122.1" cy="30.6" r="3.6" fill="#3DDC84"/>
+<circle cx="126.9" cy="20.7" r="3.6" fill="#40E0FF"/>
+<circle cx="98" cy="92" r="12" fill="#0B0D10" stroke="#8A96A8" stroke-width="5"/>
+</g>
+</g>
+<text x="340" y="982" fill="#E9EEF5" font-size="32" font-weight="700" text-anchor="start">Follower</text>
+<text x="340" y="1018" fill="#8A96A8" font-size="25" font-weight="500" text-anchor="start">Fans</text>
+</svg>

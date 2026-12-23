@@ -425,7 +425,7 @@ void Bitmap::setDragon(CRGB *spoke1, CRGB *spoke2, CRGB *spoke3, CRGB *spoke4, i
   dragon_leds = leds_per_spoke;                                                  // 2.7
   dragon = (spoke1 != nullptr && spoke2 != nullptr && spoke3 != nullptr && (dragon_spokes < 4 || spoke4 != nullptr) && leds_per_spoke > 0); // 2.7
 #ifdef DRAGON_DEBUG                                                              // 2.7
-  Serial.printf("Dragon: mode %s, %d LEDs per spoke, hub gap %.1f LEDs\n", dragon ? "ON" : "OFF", leds_per_spoke, DRAGON_HUB_GAP); // 2.7
+  Serial.printf("Dragon: mode %s, %d LEDs per spoke, hub gap %.1f LEDs\n", dragon ? "ON" : "OFF", leds_per_spoke, dragon_hub_gap); // 2.7
 #endif                                                                           // 2.7
 }                                                                                // 2.7
 
@@ -713,7 +713,7 @@ void Bitmap::dragonDraw(const uint8_t *img)                                     
   float cx = (width - 1) * 0.5f;                                                 // 2.7
   float cy = (dragon_h - 1) * 0.5f;                                              // 2.7 was height
   float half = (width < dragon_h ? width : dragon_h) * 0.5f;                     // 2.7 was height
-  float scale = half / (DRAGON_HUB_GAP + (dragon_leds - 1) + DRAGON_LED_HALF);   // 2.7 image edge at the last LED's outer edge; was DRAGON_HUB_GAP + dragon_leds
+  float scale = half / (dragon_hub_gap + (dragon_leds - 1) + DRAGON_LED_HALF);   // 2.7 image edge at the last LED's outer edge; was DRAGON_HUB_GAP + dragon_leds
 
   for (int s = 0; s < dragon_spokes; s++) {                                      // 2.7
     float a = (with_spokes ? 0 : dragon_angle) + s * (2.0f * PI / dragon_spokes) // 2.7 spoke angle 2.7.027 fire can turn with the spokes
@@ -721,7 +721,7 @@ void Bitmap::dragonDraw(const uint8_t *img)                                     
     float c = cosf(a), sn = sinf(a);                                             // 2.7
     for (int i = 0; i < dragon_leds; i++) {                                      // 2.7 LED 0 is at the hub end
       if (dragon_eo && (i & 1)) { dragon_spoke[s][i] = CRGB::Black; continue; }  // 2.7 2.7.028 Image Lab: every other LED off
-      float r = (DRAGON_HUB_GAP + (dragon_flip ? dragon_leds - 1 - i : i)) * scale; // 2.7 2.7.028 flip: hub and tip swapped (was i)
+      float r = (dragon_hub_gap + (dragon_flip ? dragon_leds - 1 - i : i)) * scale; // 2.7 2.7.028 flip: hub and tip swapped (was i)
       int x = (int)lroundf(cx + r * c);                                          // 2.7
       int y = (int)lroundf(cy + r * sn);                                         // 2.7
       dragon_spoke[s][i] = dragonPixel(img, x, y);                               // 2.7
