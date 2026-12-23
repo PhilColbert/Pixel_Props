@@ -9,20 +9,20 @@ Last updated: 15 December 2026, checked against the code.
 **** My dump of stuff
 
 
-move patterns to pixelprops
-soem cards missing headers- check
+move patterns to pixelprops\
+soem cards missing headers- check\
 
-sound controller - waitin on hardware
+sound controller - waitin on hardware\
 
+\
+Environment for esp32/s3 ( more space needed for s3 - look for more space overall )\
+Move to dma and one clk wire - Gemini has micro and dma access…. Be good to share clk?\
 
-Environment for esp32/s3 ( more space needed for s3 - look for more space overall )
-Move to dma and one clk wire - Gemini has micro and dma access…. Be good to share clk?
+Paid app subscriptyion - move app into private github ?\
+Add practice ends to site for sale \
 
-Paid app subscriptyion - move app into private github ?
-Add practice ends to site for sale 
-
-anbythign in app to patent - oR AM I violating any
-look into dmx to prop patent and cheap dmx controller
+anbythign in app to patent - oR AM I violating any\
+look into dmx to prop patent and cheap dmx controller\
 
 ## Firmware
 
